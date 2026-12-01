@@ -103,6 +103,7 @@ namespace IronHorizon::Sim
         for (int mi = 0; mi < int(m_moves.size()); ++mi)
         {
             const Movement& m = m_moves[mi];
+            if (!m.train || m.train->Cars().empty()) continue;
             for (const Train::Car& car : m.train->Cars())
             {
                 const double half = car.spec.length * 0.5;
@@ -140,6 +141,7 @@ namespace IronHorizon::Sim
         std::vector<int> inside(m_stretches.size(), 0);
         for (int mi = 0; mi < int(m_moves.size()); ++mi)
         {
+            if (!m_moves[mi].train || m_moves[mi].train->Cars().empty()) continue;
             const int dir = m_moves[mi].westbound ? -1 : 1;
             for (int k = 0; k < int(m_blockUsers.size()); ++k)
             {

@@ -77,6 +77,10 @@ namespace IronHorizon
         void DestroyConsist(AZStd::vector<CarView>& views);
         void BuildAiTrain(double headAt);
         void CheckCollision();
+        void UncoupleHere();
+        void CoupleUp();
+        void CheckWork();
+        Sim::TrackNetwork::Place PlaceOn(const Sim::TrackNetwork& route, double distance) const { return route.Locate(distance); }
         void UpdateCamera(float dt);
         void DrawHud();
         void PlaceLights(const AZ::Transform& loco);
@@ -114,6 +118,19 @@ namespace IronHorizon
         AZStd::unique_ptr<Sim::Train> m_ai;
         AZStd::vector<CarView> m_aiCars;
         Sim::AutoDriver m_aiDriver;
+        // cars you've set out, each standing on its own route (lined as it was when you left it)
+        struct Cut
+        {
+            AZStd::unique_ptr<Sim::TrackNetwork> route;
+            AZStd::unique_ptr<Sim::Train> train;
+            AZStd::vector<CarView> views;
+            int move = -1;
+        };
+        AZStd::vector<AZStd::unique_ptr<Cut>> m_cuts;
+        int m_keep = 4;                  // uncouple behind this many cars (behind the engine)
+        // the work: set out these cars in that siding, between those main-line distances
+        struct Work { AZStd::string text; AZStd::vector<int> cars; int siding; double from, to; bool done = false; };
+        AZStd::vector<Work> m_work;
         double m_aiStartBelowTop = 2500.0;  // m below the summit siding on the south face when the level starts
         double m_aiLimit = 17.9;         // 40 mph
 

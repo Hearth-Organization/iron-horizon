@@ -147,6 +147,17 @@ namespace IronHorizon
         BuildTrain(m_startAt);
         BuildAiTrain(m_track->Siding(0).to + m_aiStartBelowTop);
         m_playerMove = m_railway->Add(m_train.get(), m_track.get(), false);
+        {
+            // the first job: leave the last four hoppers in the summit siding
+            Work job;
+            const auto& cars = m_train->Cars();
+            for (size_t i = cars.size() >= 4 ? cars.size() - 4 : 0; i < cars.size(); ++i) job.cars.push_back(cars[i].id);
+            job.text = "Set out your last 4 cars in the summit siding";
+            job.siding = 0;
+            job.from = m_track->Siding(0).from;
+            job.to = m_track->Siding(0).to;
+            m_work.push_back(job);
+        }
         m_aiMove = m_railway->Add(m_ai.get(), m_aiRoute.get(), true);
         m_controls.reverser = Sim::Reverser::Neutral;
         // Real distances: the mountains across the valley are miles away, so the camera sees that far.
@@ -175,6 +186,8 @@ namespace IronHorizon
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
         m_signalViews.clear();
         DestroyConsist(m_aiCars);
+        for (auto& cut : m_cuts) DestroyConsist(cut->views);
+        m_cuts.clear();
         m_railway.reset();
         m_ai.reset();
         m_aiTrack.reset();
@@ -369,6 +382,13 @@ namespace IronHorizon
             const Sim::SidingSpec& spec = m_track->Siding(i);
             aiOn = hi > spec.from - 5.0 && lo < spec.to + 5.0;
         }
+        for (auto& cut : m_cuts)
+        {
+            if (cut->train->Cars().empty()) continue;
+            const double a = cut->route->Locate(cut->train->HeadPosition()).main, b = cut->route->Locate(cut->train->TailPosition()).main;
+            const Sim::SidingSpec& spec = m_track->Siding(i);
+            aiOn = aiOn || (AZ::GetMax(a, b) > spec.from - 5.0 && AZ::GetMin(a, b) < spec.to + 5.0);
+        }
         if (aiOn || (!before && !past))
         {
             m_message = AZStd::string::format("%s: the train is on the switch", m_track->Siding(i).name);
@@ -528,10 +548,88 @@ namespace IronHorizon
         m_messageUntil = m_time + 6;
     }
 
+    void TestLineComponent::UncoupleHere()
+    {
+        // behind the engine (and tender) and m_keep cars, standing still
+        int engine = 0;
+        while (engine + 1 < int(m_train->Cars().size()) && (m_train->Cars()[engine + 1].isTender)) ++engine;
+        const int index = engine + m_keep;
+        if (std::fabs(m_train->Speed()) > 0.05 || index + 1 >= int(m_train->Cars().size()))
+        {
+            m_message = std::fabs(m_train->Speed()) > 0.05 ? "Stop first to uncouple" : "No cars behind there";
+            m_messageUntil = m_time + 3;
+            return;
+        }
+        auto cut = AZStd::make_unique<Cut>();
+        cut->route = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        for (int i = 0; i < m_track->SidingCount(); ++i) cut->route->Line(i, m_track->Lined(i));
+        cut->train = AZStd::unique_ptr<Sim::Train>(m_train->Uncouple(index, *cut->route).release());
+        cut->views.assign(m_cars.begin() + index + 1, m_cars.end());
+        m_cars.erase(m_cars.begin() + index + 1, m_cars.end());
+        cut->move = m_railway->Add(cut->train.get(), cut->route.get(), false);
+        m_message = AZStd::string::format("Uncoupled: %zu cars left standing", cut->train->Cars().size());
+        m_messageUntil = m_time + 4;
+        m_cuts.push_back(AZStd::move(cut));
+    }
+
+    void TestLineComponent::CoupleUp()
+    {
+        // backing onto standing cars: couple when the knuckles meet (same track, by main-line distance)
+        if (m_train->Speed() > -0.02) return;
+        const auto& tail = m_train->Cars().back();
+        const Sim::TrackNetwork::Place us = m_track->Locate(tail.position - tail.spec.length * 0.5);
+        for (size_t c = 0; c < m_cuts.size(); ++c)
+        {
+            Cut& cut = *m_cuts[c];
+            if (cut.train->Cars().empty()) continue;
+            const auto& head = cut.train->Cars().front();
+            const Sim::TrackNetwork::Place them = cut.route->Locate(head.position + head.spec.length * 0.5);
+            if (them.siding != us.siding || std::fabs(them.main - us.main) > 0.5) continue;
+            const Sim::Train::Coupling how = m_train->CoupleBehind(*cut.train, true);
+            for (CarView& view : cut.views) m_cars.push_back(view);
+            cut.views.clear();
+            m_railway->SetTrain(cut.move, nullptr);
+            m_message = how == Sim::Train::Coupling::Hard ? "HARD COUPLING: over 4 mph" : "Coupled";
+            m_messageUntil = m_time + 4;
+            m_cuts.erase(m_cuts.begin() + c);
+            return;
+        }
+    }
+
+    void TestLineComponent::CheckWork()
+    {
+        for (Work& job : m_work)
+        {
+            if (job.done) continue;
+            bool all = !job.cars.empty();
+            for (int id : job.cars)
+            {
+                bool placed = false;
+                for (auto& cut : m_cuts)
+                {
+                    const Sim::Train::Car* car = cut->train->FindCar(id);
+                    if (!car) continue;
+                    const Sim::TrackNetwork::Place a = cut->route->Locate(car->position - car->spec.length * 0.5);
+                    const Sim::TrackNetwork::Place b = cut->route->Locate(car->position + car->spec.length * 0.5);
+                    placed = std::fabs(car->speed) < 0.05 && a.siding == job.siding && b.siding == job.siding &&
+                             AZ::GetMin(a.main, b.main) >= job.from && AZ::GetMax(a.main, b.main) <= job.to;
+                }
+                all = all && placed;
+            }
+            if (all)
+            {
+                job.done = true;
+                m_message = AZStd::string::format("Job done: %s", job.text.c_str());
+                m_messageUntil = m_time + 6;
+            }
+        }
+    }
+
     void TestLineComponent::PlaceTrain()
     {
         PlaceCars(*m_train, *m_track, m_cars);
         if (m_ai) PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
+        for (auto& cut : m_cuts) PlaceCars(*cut->train, *cut->route, cut->views);
     }
 
     void TestLineComponent::PlaceCars(const Sim::Train& train, const Sim::Track& track, AZStd::vector<CarView>& views)
@@ -581,6 +679,14 @@ namespace IronHorizon
             m_power = m_power == Power::Diesel ? Power::Steam : Power::Diesel;
             BuildTrain(m_train->HeadPosition());
             if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+            for (Work& job : m_work)
+            {
+                // the new train's last four cars take over the job
+                if (job.done) continue;
+                job.cars.clear();
+                const auto& cars = m_train->Cars();
+                for (size_t i = cars.size() >= 4 ? cars.size() - 4 : 0; i < cars.size(); ++i) job.cars.push_back(cars[i].id);
+            }
             return true;
         }
         if ((id == Key::EditTab || id == Key::AlphanumericC) && began)
@@ -592,6 +698,9 @@ namespace IronHorizon
         if (id == Key::EditSpace) { c.horn = held; c.steam.whistle = held; return true; }
         if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
         if (id == Key::AlphanumericT && began) { ThrowNextSwitch(); return true; }
+        if (id == Key::NavigationPageUp && began) { m_keep = AZ::GetMin(m_keep + 1, int(m_train->Cars().size()) - 1); return true; }
+        if (id == Key::NavigationPageDown && began) { m_keep = AZ::GetMax(m_keep - 1, 0); return true; }
+        if (id == Key::AlphanumericU && began) { UncoupleHere(); return true; }
         if (id == Key::AlphanumericH && began) { c.headlight = !c.headlight; return true; }
         if (id == Key::AlphanumericX) { c.sand = held; return true; }
         if (id == Key::EditBackspace && began) { c.emergency = !c.emergency; return true; }
@@ -703,7 +812,13 @@ namespace IronHorizon
         {
             m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
         }
+        for (auto& cut : m_cuts)
+        {
+            cut->train->Step(dt, Sim::Controls{}, m_weather);
+        }
+        CoupleUp();
         CheckCollision();
+        CheckWork();
         m_odometer += std::fabs(m_train->HeadPosition() - before);
         PlaceTrain();
         ShowSignals();
@@ -907,6 +1022,12 @@ namespace IronHorizon
             line(AZStd::string::format("Westbound freight: %.1f mi %s, %.0f mph%s", std::fabs(them.main - us.main) / MetresPerMile,
                 them.main > us.main ? "ahead" : "behind", std::fabs(m_ai->Speed()) * Mph,
                 them.siding >= 0 ? (std::fabs(m_ai->Speed()) < 0.05 ? ", waiting in the siding" : ", in the siding") : ""), dim);
+        }
+        line(AZStd::string::format("Uncouple behind car %d (PgUp/PgDn, U)%s", m_keep,
+            m_cuts.empty() ? "" : AZStd::string::format("  ·  %zu cut%s standing", m_cuts.size(), m_cuts.size() == 1 ? "" : "s").c_str()), dim);
+        for (const Work& job : m_work)
+        {
+            line(AZStd::string::format("%s %s", job.done ? "[done]" : "[job]", job.text.c_str()), job.done ? AZ::Color(0.45f, 1.0f, 0.6f, 1.0f) : amber);
         }
         if (m_time < m_messageUntil)
         {

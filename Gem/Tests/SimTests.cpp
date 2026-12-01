@@ -4,6 +4,7 @@
 #include "Sim/Train.h"
 #include "Sim/Signals.h"
 #include "Sim/Railway.h"
+#include "Sim/Session.h"
 
 #include <cmath>
 #include <cstdio>
@@ -300,6 +301,73 @@ int main()
         Check(westWaited, "the westbound waits in the summit siding");
         Check(eastPassed, "the eastbound goes by on the main and over the top");
         Check(westOnAfter, "then the westbound pulls out and heads down the north face (s)", t);
+    }
+
+    // ---- Switching: uncouple, set out, couple up, a job ----
+    {
+        Train train = MakeTrain(level, 10, true, 2000);
+        std::vector<int> rear;
+        for (size_t i = 7; i < train.Cars().size(); ++i) rear.push_back(train.Cars()[i].id);
+        Session session;
+        Job job;
+        job.text = "Set out the last 4 cars between 6,000 and 6,400 m";
+        job.cars = rear;
+        job.from = 6000;
+        job.to = 6400;
+        session.Add(job);
+        // pull down so the rear 4 sit inside the place, stop
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.throttle = 3;
+        Run(train, [&](double) { return c; }, [&] { return train.Cars()[7].position + train.Cars()[7].spec.length / 2 > 5560; }, 900);
+        Controls stop;
+        stop.trainBrake = 0.7;
+        Run(train, [&](double) { return stop; }, [&] { return train.Speed() == 0; }, 300);
+        Check(train.Cars()[7].position < 6400 && train.Cars().back().position > 6000, "the train stops with the last 4 cars in the place");
+        auto cut = train.Uncouple(6);
+        Check(cut->Cars().size() == 4 && train.Cars().size() == 7, "uncoupled behind the 6th car: 4 cars stand on their own");
+        const double cutAt = cut->Cars().front().position;
+        // release and pull away; the cut's brakes hold it
+        c.throttle = 4;
+        double t = 0;
+        while (t < 75) { train.Step(0.05, c); cut->Step(0.05, Controls{}); session.Update({&train, cut.get()}, t); t += 0.05; }
+        Check(std::fabs(cut->Cars().front().position - cutAt) < 0.5, "the cut stays put, its brakes on in emergency (m moved)", cut->Cars().front().position - cutAt);
+        Check(train.HeadPosition() > cutAt + 200, "the engine pulls away");
+        Run(train, [&](double) { return stop; }, [&] { return train.Speed() == 0; }, 300);
+        Check(session.Done() == 1, "the job is done: the cars are set out in the place");
+
+        // back down and couple up again, gently
+        Controls back;
+        back.reverser = Reverser::Reverse;
+        back.throttle = 2;
+        Controls ease;
+        ease.reverser = Reverser::Reverse;
+        Run(train, [&](double) { return std::fabs(train.Speed()) < 1.2 ? back : ease; },
+            [&] { return train.Cars().back().position - train.Cars().back().spec.length / 2 < cut->Cars().front().position + cut->Cars().front().spec.length / 2 + 0.4; }, 2400);
+        const Train::Coupling joined = train.CoupleBehind(*cut);
+        Check(joined == Train::Coupling::Coupled, "backing on gently, it couples");
+        Check(train.Cars().size() == 11 && cut->Cars().empty(), "the 4 cars are on the train again");
+        // the brakes charge from the engine and come off; then it can pull them
+        Controls pull;
+        pull.reverser = Reverser::Forward;
+        double wait = 0;
+        while (wait < 240 && train.Cars().back().cylinder > 3) { train.Step(0.05, Controls{}); wait += 0.05; }
+        Check(train.Cars().back().cylinder <= 3, "the brake pipe recharges and the cut's brakes release (s)", wait);
+        pull.throttle = 4;
+        const double before = train.HeadPosition();
+        Run(train, [&](double) { return pull; }, [] { return false; }, 120);
+        Check(train.HeadPosition() > before + 150, "and the whole train pulls away together (m)", train.HeadPosition() - before);
+
+        // a hard coupling
+        Train a = MakeTrain(level, 2, false, 12000);
+        Train b = MakeTrain(level, 2, false, 11960);
+        auto standing = b.Uncouple(-1);
+        (void)standing;
+        a.SetSpeed(-3.0);  // backing at nearly 7 mph
+        Train lone(level);
+        lone.AddCar(Boxcar(false));
+        lone.PlaceAt(a.Cars().back().position - a.Cars().back().spec.length / 2 - lone.Cars().front().spec.length / 2 - 0.2);
+        Check(a.CoupleBehind(lone) == Train::Coupling::Hard, "backing on at 7 mph is a hard coupling");
     }
 
     // ---- Steam: the 4-8-8-4 ----

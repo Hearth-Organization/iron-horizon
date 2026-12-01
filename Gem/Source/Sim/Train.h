@@ -75,6 +75,8 @@ namespace IronHorizon::Sim
             LocomotiveSpec loco;
             std::shared_ptr<SteamEngine> steam;  // a steam locomotive's boiler and cylinders (null on a diesel)
             bool isTender = false;
+            int id = 0;              // every car has its own number, kept through coupling and uncoupling
+            bool handbrake = false;  // set by hand on cars left standing
             double position = 0;     // distance along the track of the car's centre, m
             double speed = 0;        // m/s along the track
             // Air brake
@@ -98,6 +100,21 @@ namespace IronHorizon::Sim
         void PlaceAt(double headPosition);
         // Every car rolling at this speed (m/s), for starting a scene already on the move.
         void SetSpeed(double speed) { for (Car& car : m_cars) car.speed = speed; }
+        // Uncouples behind car `index` (0 is the front): the cars behind become a train of their own, which it returns.
+        // The angle cocks are closed on the train's end; the cut's brake pipe vents, so its brakes go on in
+        // emergency and it stays put.
+        std::unique_ptr<Train> Uncouple(int index);
+        // The same, the cut running on a track of its own (its own route, lined as it was when it was left).
+        std::unique_ptr<Train> Uncouple(int index, const Track& cutTrack);
+        enum class Coupling { TooFar, Coupled, Hard };
+        // Backs onto a cut standing behind: couples if the knuckles meet (within half a metre), at walking speed it's a
+        // normal coupling; over 4 mph a hard one (still coupled, but it's a hard hit). The cut's cars join this train
+        // (their brakes then charge from the locomotive); `other` is left empty.
+        Coupling CoupleBehind(Train& other, bool knucklesMet = false);
+        // Hand brakes on every car (for a cut left standing), or off.
+        void SetHandbrakes(bool on);
+        const Car* FindCar(int id) const;
+
         // Moves every car by ds along the track (after a switch is thrown behind them and distances change).
         void Shift(double ds) { for (Car& car : m_cars) car.position += ds; }
         double TailPosition() const { return m_cars.empty() ? 0 : m_cars.back().position; }
@@ -124,6 +141,7 @@ namespace IronHorizon::Sim
         std::vector<Car> m_cars;
         double m_equalizing = 90;    // the driver's brake valve sets this; the pipe follows it
         double m_mainReservoir = 140;
+        static int s_nextId;
     };
 
     // The easy controls: one speed lever and one brake, the same physics underneath. The lever asks for a speed;

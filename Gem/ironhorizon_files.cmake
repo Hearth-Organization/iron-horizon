@@ -14,6 +14,8 @@ set(FILES
     Source/Sim/Track.cpp
     Source/Sim/Railway.cpp
     Source/Sim/Railway.h
+    Source/Sim/Session.cpp
+    Source/Sim/Session.h
     Source/Sim/Signals.cpp
     Source/Sim/Signals.h
     Source/Sim/Steam.cpp

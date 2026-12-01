@@ -28,7 +28,67 @@ namespace IronHorizon::Sim
         }
     }
 
+    int Train::s_nextId = 1;
+
     Train::Train(const Track& track) : m_track(track) {}
+
+    std::unique_ptr<Train> Train::Uncouple(int index)
+    {
+        return Uncouple(index, m_track);
+    }
+
+    std::unique_ptr<Train> Train::Uncouple(int index, const Track& cutTrack)
+    {
+        auto cut = std::make_unique<Train>(cutTrack);
+        if (index < 0 || index + 1 >= int(m_cars.size())) return cut;
+        cut->m_cars.assign(m_cars.begin() + index + 1, m_cars.end());
+        m_cars.erase(m_cars.begin() + index + 1, m_cars.end());
+        for (Car& car : cut->m_cars)
+        {
+            car.brakePipe = 0;  // the hose parts: the pipe vents and the brakes go on in emergency
+        }
+        cut->m_equalizing = 0;
+        cut->m_mainReservoir = 0;
+        return cut;
+    }
+
+    Train::Coupling Train::CoupleBehind(Train& other, bool knucklesMet)
+    {
+        if (m_cars.empty() || other.m_cars.empty()) return Coupling::TooFar;
+        const Car& tail = m_cars.back();
+        const Car& head = other.m_cars.front();
+        const double gap = (tail.position - tail.spec.length * 0.5) - (head.position + head.spec.length * 0.5);
+        if (!knucklesMet && (gap > 0.5 || gap < -2.0)) return Coupling::TooFar;
+        const double closing = other.m_cars.front().speed - tail.speed;  // + when they come together
+        // momentum shared out across the joined train
+        double momentum = 0, mass = 0;
+        for (const Car& c : m_cars) { momentum += c.Mass() * c.speed; mass += c.Mass(); }
+        for (const Car& c : other.m_cars) { momentum += c.Mass() * c.speed; mass += c.Mass(); }
+        const double v = mass > 0 ? momentum / mass : 0;
+        double at = tail.position - tail.spec.length * 0.5;
+        for (Car c : other.m_cars)
+        {
+            at -= c.spec.length * 0.5;
+            c.position = at;
+            at -= c.spec.length * 0.5;
+            m_cars.push_back(c);
+        }
+        for (Car& c : m_cars) c.speed = v;
+        other.m_cars.clear();
+        return std::fabs(closing) > 1.79 ? Coupling::Hard : Coupling::Coupled;
+    }
+
+    void Train::SetHandbrakes(bool on)
+    {
+        for (Car& car : m_cars) car.handbrake = on;
+    }
+
+    const Train::Car* Train::FindCar(int id) const
+    {
+        for (const Car& car : m_cars)
+            if (car.id == id) return &car;
+        return nullptr;
+    }
 
     void Train::AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco)
     {
@@ -36,6 +96,7 @@ namespace IronHorizon::Sim
         car.spec = body;
         car.isLocomotive = true;
         car.loco = loco;
+        car.id = s_nextId++;
         m_cars.push_back(car);
     }
 
@@ -46,9 +107,11 @@ namespace IronHorizon::Sim
         car.isLocomotive = true;
         car.steam = std::make_shared<SteamEngine>(steam);
         car.loco.maxAmps = 0;
+        car.id = s_nextId++;
         m_cars.push_back(car);
         Car t;
         t.spec = tender;
+        t.id = s_nextId++;
         t.isTender = true;
         t.spec.loadMass = steam.tenderWater + steam.tenderCoal;
         m_cars.push_back(t);
@@ -67,6 +130,7 @@ namespace IronHorizon::Sim
     {
         Car car;
         car.spec = spec;
+        car.id = s_nextId++;
         m_cars.push_back(car);
     }
 
@@ -149,7 +213,15 @@ namespace IronHorizon::Sim
         m_equalizing = Approach(m_equalizing, target, m_equalizing > target ? 4.0 : 3.0, dt);
 
         Car& head = m_cars.front();
-        if (controls.emergency)
+        bool powered = false;
+        for (const Car& c : m_cars) powered = powered || c.isLocomotive;
+        if (!powered)
+        {
+            // a cut of cars on its own: nothing feeds the pipe; it stays vented
+            head.brakePipe = std::max(0.0, head.brakePipe - 60.0 * dt);
+            m_mainReservoir = 0;
+        }
+        else if (controls.emergency)
         {
             head.brakePipe = Approach(head.brakePipe, 0.0, 60.0, dt);
         }
@@ -241,6 +313,10 @@ namespace IronHorizon::Sim
 
             // Brakes: the train brake, and on locomotives the independent too.
             double cylinder = car.cylinder;
+            if (car.handbrake)
+            {
+                cylinder = std::max(cylinder, CylinderFull * 0.6);  // a hand brake wound on holds about like a service application
+            }
             if (car.isLocomotive)
             {
                 cylinder = std::max(cylinder, controls.independentBrake * IndependentFull);
