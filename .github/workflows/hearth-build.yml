@@ -57,9 +57,13 @@ jobs:
 
       - name: Configure
         run: |
+          set -o pipefail
           cmake -S . -B build/linux -G "Ninja Multi-Config" \
             -DLY_3RDPARTY_PATH="$HOME/.o3de/3rdParty" -DLY_UNITY_BUILD=ON -DLY_STRIP_DEBUG_SYMBOLS=ON \
-            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF 2>&1 | tee /tmp/configure.log || {
+            grep -n -A6 "CMake Error" /tmp/configure.log | head -60 | while IFS= read -r l; do echo "::error title=Configure::$l"; done
+            tail -n 15 /tmp/configure.log | while IFS= read -r l; do echo "::error title=Configure (end)::$l"; done
+            exit 1; }
 
       - name: Build the game's code
         run: |
@@ -67,7 +71,10 @@ jobs:
           targets="$(cmake --build build/linux --config profile --target help 2>/dev/null \
                      | grep -oE "^${project}[A-Za-z0-9_.]*" | grep -viE 'test' | sort -u | tr '\n' ' ')"
           echo "Targets: $targets"
-          cmake --build build/linux --config profile -j "$(nproc)" --target $targets
+          set -o pipefail
+          cmake --build build/linux --config profile -j "$(nproc)" --target $targets 2>&1 | tee /tmp/build.log || {
+            grep -E "error:|Error " /tmp/build.log | sort -u | head -40 | while IFS= read -r l; do echo "::error title=Build::$l"; done
+            exit 1; }
 
       - name: Package
         run: |
