@@ -2,7 +2,7 @@
 # Started by Hearth Engine's Project settings "Rebuild on GitHub" (the Hearth Engine agent runs it with gh and
 # brings the result back into the laptop's build/linux). Can also be run by hand from the Actions tab.
 #
-# If the hearth-engine repo is private, add a repository secret HEARTH_ENGINE_TOKEN that can read its releases.
+# Hearth Engine's repo is public, so no secret is needed (a HEARTH_ENGINE_TOKEN secret is only used if one is set).
 
 name: Hearth game build
 
@@ -29,17 +29,25 @@ jobs:
         with:
           lfs: true
 
-      - name: Install Hearth Engine (latest release)
+      - name: Install Hearth Engine (latest published release)
         env:
           GH_TOKEN: ${{ secrets.HEARTH_ENGINE_TOKEN || github.token }}
         run: |
-          tag="$(gh release list --repo Hearth-Organization/hearth-engine --limit 30 --json tagName,isPrerelease \
-                 --jq '[.[] | select(.tagName | startswith("hearth-sdk-linux-"))][0].tagName')"
-          echo "Using $tag"
-          gh release download "$tag" --repo Hearth-Organization/hearth-engine --pattern '*.deb' --dir /tmp/hearth
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build clang /tmp/hearth/*.deb
-          /opt/hearth-engine/scripts/o3de.sh register --this-engine
+          set -o pipefail
+          # The newest published (not draft) hearth-sdk-linux release that has the .deb (REST, so drafts are skipped).
+          tag="$(gh api 'repos/Hearth-Organization/hearth-engine/releases?per_page=40' \
+                 --jq '[.[] | select(.draft == false) | select(.tag_name | startswith("hearth-sdk-linux-"))
+                        | select([.assets[].name] | any(endswith(".deb")))][0].tag_name' 2>&1)" \
+            || { echo "::error title=Hearth Engine::could not list the engine's releases: $tag"; exit 1; }
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then echo "::error title=Hearth Engine::no published release with a .deb"; exit 1; fi
+          echo "::notice title=Hearth Engine::using $tag"
+          gh release download "$tag" --repo Hearth-Organization/hearth-engine --pattern '*.deb' --dir /tmp/hearth 2>&1 | tail -5 \
+            || { echo "::error title=Hearth Engine::download of $tag failed"; exit 1; }
+          sudo apt-get update -qq 2>&1 | tail -3 || true
+          sudo apt-get install -y -qq ninja-build clang /tmp/hearth/*.deb > /tmp/apt.log 2>&1 \
+            || { echo "::error title=Hearth Engine::install failed: $(tail -c 600 /tmp/apt.log | tr '\n' ' ')"; exit 1; }
+          /opt/hearth-engine/scripts/o3de.sh register --this-engine > /tmp/register.log 2>&1 \
+            || { echo "::error title=Hearth Engine::register failed: $(tail -c 600 /tmp/register.log | tr '\n' ' ')"; exit 1; }
 
       - name: Configure
         run: |
