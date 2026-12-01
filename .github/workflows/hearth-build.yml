@@ -44,8 +44,13 @@ jobs:
           gh release download "$tag" --repo Hearth-Organization/hearth-engine --pattern '*.deb' --dir /tmp/hearth 2>&1 | tail -5 \
             || { echo "::error title=Hearth Engine::download of $tag failed"; exit 1; }
           sudo apt-get update -qq 2>&1 | tail -3 || true
-          sudo apt-get install -y -qq ninja-build clang /tmp/hearth/*.deb > /tmp/apt.log 2>&1 \
+          sudo apt-get install -y -qq ninja-build clang cmake /tmp/hearth/*.deb > /tmp/apt.log 2>&1 \
             || { echo "::error title=Hearth Engine::install failed: $(tail -c 600 /tmp/apt.log | tr '\n' ' ')"; exit 1; }
+          # the engine's own Python (the .deb leaves it to be fetched)
+          if [ ! -x /opt/hearth-engine/python/python.sh ] || ! /opt/hearth-engine/python/python.sh -c 'import sys' > /dev/null 2>&1; then
+            sudo /opt/hearth-engine/python/get_python.sh > /tmp/python.log 2>&1 \
+              || { echo "::error title=Hearth Engine::get_python failed: $(tail -c 800 /tmp/python.log | tr '\n' ' ')"; exit 1; }
+          fi
           /opt/hearth-engine/scripts/o3de.sh register --this-engine > /tmp/register.log 2>&1 \
             || { echo "::error title=Hearth Engine::register failed: $(tail -c 600 /tmp/register.log | tr '\n' ' ')"; exit 1; }
 
