@@ -39,6 +39,30 @@ namespace IronHorizon::Sim
         m_cars.push_back(car);
     }
 
+    void Train::AddSteamLocomotive(const CarSpec& engine, const SteamSpec& steam, const CarSpec& tender)
+    {
+        Car car;
+        car.spec = engine;
+        car.isLocomotive = true;
+        car.steam = std::make_shared<SteamEngine>(steam);
+        car.loco.maxAmps = 0;
+        m_cars.push_back(car);
+        Car t;
+        t.spec = tender;
+        t.isTender = true;
+        t.spec.loadMass = steam.tenderWater + steam.tenderCoal;
+        m_cars.push_back(t);
+    }
+
+    const SteamEngine* Train::Steam() const
+    {
+        for (const Car& car : m_cars)
+        {
+            if (car.steam) return car.steam.get();
+        }
+        return nullptr;
+    }
+
     void Train::AddCar(const CarSpec& spec)
     {
         Car car;
@@ -71,7 +95,7 @@ namespace IronHorizon::Sim
     {
         for (const Car& car : m_cars)
         {
-            if (car.isLocomotive)
+            if (car.isLocomotive && !car.steam)
             {
                 return car.tractiveEffort / car.loco.maxTractiveEffort * car.loco.maxAmps;
             }
@@ -231,7 +255,26 @@ namespace IronHorizon::Sim
             // The locomotive: tractive effort or dynamic brake.
             car.tractiveEffort = 0;
             car.slipping = false;
-            if (car.isLocomotive)
+            if (car.isLocomotive && car.steam)
+            {
+                // Steam: the boiler and cylinders give the effort; only the drivers grip, and a steam engine's
+                // pulses (two pushes a stroke on each side) make it slip sooner than a diesel.
+                double effort = car.steam->Step(dt, controls.steam, v);
+                const double driverGrip = grip * car.steam->Spec().driverWeightShare * 0.95;
+                if (std::fabs(effort) > driverGrip)
+                {
+                    car.slipping = true;
+                    effort = Sign(effort) * driverGrip * 0.7;
+                }
+                car.tractiveEffort = std::fabs(effort);
+                drive[i] += effort;
+                // the tender behind gets lighter as coal and water are used
+                if (i + 1 < n && m_cars[i + 1].isTender)
+                {
+                    m_cars[i + 1].spec.loadMass = car.steam->TenderWater() + car.steam->TenderCoal();
+                }
+            }
+            else if (car.isLocomotive)
             {
                 const double direction = double(int(controls.reverser));
                 const double speed = std::fabs(v);
@@ -334,6 +377,17 @@ namespace IronHorizon::Sim
         {
             c.dynamicBrake = std::clamp((-want - 1.0) / 4.0, 0.0, 1.0);
         }
+        if (train.Steam())
+        {
+            // Steam, the way a good engineer runs it: full gear to start, the cut-off notched up as she gathers
+            // speed, the regulator doing the rest; the fireman keeps the boiler.
+            c.throttle = 0;
+            c.dynamicBrake = 0;
+            const double cut = std::clamp(0.75 - std::fabs(v) / 26.0 * 0.5, 0.25, 0.75);
+            c.steam.cutoff = direction >= 0 ? cut : -cut;
+            c.steam.regulator = std::clamp(want / 6.0, 0.0, 1.0);
+            c.steam.autoFireman = true;
+        }
         return c;
     }
 
@@ -359,6 +413,31 @@ namespace IronHorizon::Sim
         car.emptyMass = 31000;
         car.loadMass = loaded ? 85000 : 0;
         car.brakeRatio = 0.085;
+        return car;
+    }
+
+    CarSpec ArticulatedSteam()
+    {
+        CarSpec car;
+        car.name = "4-8-8-4 articulated steam";
+        car.length = 26.0;          // engine alone, 85 ft
+        car.emptyMass = 350000;     // 772,000 lb
+        car.axles = 12;             // 2 leading, 8 driving, 2 trailing
+        car.frontalDrag = 9.0;
+        car.brakeRatio = 0.06;      // steam engines brake lightly; the train does the work
+        return car;
+    }
+
+    SteamSpec ArticulatedSteamSpec() { return SteamSpec{}; }
+
+    CarSpec SteamTender()
+    {
+        CarSpec car;
+        car.name = "Twelve-wheel tender";
+        car.length = 21.5;
+        car.emptyMass = 75000;
+        car.axles = 6;
+        car.brakeRatio = 0.08;
         return car;
     }
 

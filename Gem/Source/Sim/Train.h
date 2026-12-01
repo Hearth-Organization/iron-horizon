@@ -10,6 +10,9 @@
 //
 // SI units inside (metres, kilograms, newtons, seconds); pressures in psi because that's what the gauges show.
 
+#include "Steam.h"
+
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -53,6 +56,7 @@ namespace IronHorizon::Sim
         double dynamicBrake = 0;     // 0..1
         bool sand = false;
         bool horn = false, bell = false, headlight = true;
+        SteamControls steam;         // on a steam engine: regulator, reverser cut-off, fire, injector
     };
 
     struct Weather
@@ -69,6 +73,8 @@ namespace IronHorizon::Sim
             CarSpec spec;
             bool isLocomotive = false;
             LocomotiveSpec loco;
+            std::shared_ptr<SteamEngine> steam;  // a steam locomotive's boiler and cylinders (null on a diesel)
+            bool isTender = false;
             double position = 0;     // distance along the track of the car's centre, m
             double speed = 0;        // m/s along the track
             // Air brake
@@ -87,6 +93,7 @@ namespace IronHorizon::Sim
 
         // Builds the train front to back with its lead car's centre at headPosition.
         void AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco);
+        void AddSteamLocomotive(const CarSpec& engine, const SteamSpec& steam, const CarSpec& tender);
         void AddCar(const CarSpec& car);
         void PlaceAt(double headPosition);
         // Every car rolling at this speed (m/s), for starting a scene already on the move.
@@ -103,6 +110,7 @@ namespace IronHorizon::Sim
         double EqualizingReservoir() const { return m_equalizing; }
         double MainReservoir() const { return m_mainReservoir; }
         bool Slipping() const;
+        const SteamEngine* Steam() const;    // the lead steam engine, if there is one
 
     private:
         void SubStep(double dt, const Controls& controls, const Weather& weather);
@@ -134,4 +142,8 @@ namespace IronHorizon::Sim
     LocomotiveSpec SixAxleDieselPower();
     CarSpec Boxcar(bool loaded);
     CarSpec CoveredHopper(bool loaded);
+    // Our own 4-8-8-4 articulated freight steam engine and its twelve-wheel tender (old era).
+    CarSpec ArticulatedSteam();
+    SteamSpec ArticulatedSteamSpec();
+    CarSpec SteamTender();
 }

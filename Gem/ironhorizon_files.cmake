@@ -12,6 +12,8 @@ set(FILES
     Source/Render/RayTracing.cpp
     Source/Render/RayTracing.h
     Source/Sim/Track.cpp
+    Source/Sim/Steam.cpp
+    Source/Sim/Steam.h
     Source/Sim/TestLineData.h
     Source/Sim/Track.h
     Source/Sim/Train.cpp

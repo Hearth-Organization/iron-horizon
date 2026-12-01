@@ -191,6 +191,61 @@ int main()
         Check(train.Speed() <= 0.01, "and brings the train to a stop");
     }
 
+    // ---- Steam: the 4-8-8-4 ----
+    {
+        SteamEngine boiler;
+        const double te = boiler.StartingEffort();
+        Check(te > 520e3 && te < 640e3, "the 4-8-8-4's rated tractive effort is about 130,000 lbf (kN)", te / 1000);
+
+        auto steamTrain = [&](int cars, double head)
+        {
+            Train t(line);
+            t.AddSteamLocomotive(ArticulatedSteam(), ArticulatedSteamSpec(), SteamTender());
+            for (int i = 0; i < cars; ++i) t.AddCar(i % 3 == 2 ? Boxcar(true) : CoveredHopper(true));
+            t.PlaceAt(head);
+            return t;
+        };
+        // standing with the fire up and the regulator shut: the safety valves lift
+        Train standing = steamTrain(0, 700);
+        Controls idle;
+        idle.steam.autoFireman = false;
+        idle.steam.firing = 0.8;
+        bool lifted = false;
+        Run(standing, [&](double) { return idle; }, [&] { lifted = standing.Steam()->SafetyValves(); return lifted; }, 600);
+        Check(lifted, "standing with a hot fire, the safety valves lift");
+
+        // working hard with the fire low: pressure falls
+        Train hard = steamTrain(15, 700);
+        Controls work;
+        work.steam.autoFireman = false;
+        work.steam.firing = 0.3;
+        work.steam.regulator = 1.0;
+        work.steam.cutoff = 0.6;
+        Run(hard, [&](double) { return work; }, [] { return false; }, 240);
+        Check(hard.Steam()->BoilerPressure() < 250, "worked hard on a low fire, boiler pressure falls (psi)", hard.Steam()->BoilerPressure());
+
+        // no injector: the water glass drops
+        Check(hard.Steam()->WaterGlass() < 73, "without the injector the water glass drops from 75% (%)", hard.Steam()->WaterGlass());
+
+        // with the fireman: she climbs the 2% with 12 loaded cars and holds her steam
+        Train climb = steamTrain(12, 2600);
+        EasyDriver easy;
+        Run(climb, [&](double) { return easy.Drive(climb, 8.0, 0, 0.05); }, [&] { return climb.HeadPosition() > 2600 + 2000; }, 1200);
+        Check(climb.HeadPosition() > 2600 + 2000, "with the fireman, 12 loaded cars go up the 2% (m)", climb.HeadPosition() - 2600);
+        Check(climb.Steam()->BoilerPressure() > 200, "and the fireman keeps the steam up (psi)", climb.Steam()->BoilerPressure());
+        Check(climb.Steam()->WaterGlass() > 40, "and the water in the glass (%)", climb.Steam()->WaterGlass());
+        Check(climb.Steam()->TenderCoal() < ArticulatedSteamSpec().tenderCoal, "coal is used from the tender");
+
+        // too many cars for one engine on the 2%
+        Train heavy = steamTrain(36, 2600);
+        Controls full;
+        full.steam.regulator = 1;
+        full.steam.cutoff = 0.75;
+        full.sand = true;
+        Run(heavy, [&](double) { return full; }, [] { return false; }, 300);
+        Check(heavy.HeadPosition() < 2600 + 150, "36 loaded cars stall her on the 2% (m)", heavy.HeadPosition() - 2600);
+    }
+
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }
