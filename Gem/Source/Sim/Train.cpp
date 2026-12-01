@@ -1,5 +1,6 @@
 #include "Train.h"
 #include "Track.h"
+#include "SimMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,12 +21,6 @@ namespace IronHorizon::Sim
         constexpr double CouplerDamping = 2.0e5;       // N·s/m
         constexpr double StepSize = 1.0 / 400.0;        // s
 
-        double Sign(double v) { return v > 0 ? 1.0 : (v < 0 ? -1.0 : 0.0); }
-        double Approach(double value, double target, double rate, double dt)
-        {
-            const double step = rate * dt;
-            return value < target ? std::min(target, value + step) : std::max(target, value - step);
-        }
     }
 
     int Train::s_nextId = 1;

@@ -18,6 +18,7 @@ set(FILES
     Source/Sim/Session.h
     Source/Sim/Signals.cpp
     Source/Sim/Signals.h
+    Source/Sim/SimMath.h
     Source/Sim/Steam.cpp
     Source/Sim/Steam.h
     Source/Sim/TestLineData.h

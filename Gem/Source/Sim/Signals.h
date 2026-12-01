@@ -32,7 +32,6 @@ namespace IronHorizon::Sim
         int Next(double position) const;
 
     private:
-        const Track& m_track;
         std::vector<double> m_at;
         std::vector<Aspect> m_aspect;
         std::vector<bool> m_occupied;

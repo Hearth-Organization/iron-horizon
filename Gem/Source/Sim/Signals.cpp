@@ -6,9 +6,8 @@
 
 namespace IronHorizon::Sim
 {
-    SignalSystem::SignalSystem(const Track& track, std::vector<double> positions)
-        : m_track(track)
-        , m_at(std::move(positions))
+    SignalSystem::SignalSystem(const Track& /*track*/, std::vector<double> positions)
+        : m_at(std::move(positions))
     {
         std::sort(m_at.begin(), m_at.end());
         m_aspect.assign(m_at.size(), Aspect::Clear);
