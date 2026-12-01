@@ -22,6 +22,7 @@
 #include "../Sim/Train.h"
 #include "../Sim/Signals.h"
 #include "../Sim/Railway.h"
+#include "../Debug/GameBridge.h"
 
 namespace AZ
 {
@@ -38,6 +39,11 @@ namespace IronHorizon
     public:
         AZ_COMPONENT(TestLineComponent, "{6B0E2A51-3C47-4F1D-9A8B-2E5D7C9F1A34}");
         static void Reflect(AZ::ReflectContext* context);
+
+        // The test line running now (for the ih_* console commands), or null.
+        static TestLineComponent* Running();
+        // ih_* console commands (so test drives can be scripted and filmed through the game bridge).
+        void Command(const AZStd::string& name, const AZStd::vector<AZStd::string>& args);
 
         void Activate() override;
         void Deactivate() override;
@@ -149,5 +155,7 @@ namespace IronHorizon
         double m_odometer = 0;
         AZStd::string m_message;   // a short note on screen (a switch thrown, or why it can't be)
         double m_messageUntil = 0;
+        bool m_hud = true;
+        GameBridge m_bridge;
     };
 }

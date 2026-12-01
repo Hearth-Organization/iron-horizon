@@ -4,6 +4,9 @@ set(FILES
     Include/IronHorizon/IronHorizonTypeIds.h
     Source/IronHorizonSystemComponent.cpp
     Source/IronHorizonSystemComponent.h
+    Source/Debug/FrameCaptureBus.h
+    Source/Debug/GameBridge.cpp
+    Source/Debug/GameBridge.h
     Source/Game/TestLineComponent.cpp
     Source/Game/TestLineComponent.h
     Source/Game/WorldAssets.h

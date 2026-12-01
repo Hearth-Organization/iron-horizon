@@ -15,6 +15,7 @@
 #include <AtomLyIntegration/CommonFeatures/Mesh/MeshComponentBus.h>
 #include <AtomLyIntegration/CommonFeatures/Mesh/MeshComponentConstants.h>
 #include <AzCore/Asset/AssetManagerBus.h>
+#include <AzCore/Console/IConsole.h>
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Component/TransformBus.h>
 #include <AzCore/Math/MathUtils.h>
@@ -32,9 +33,45 @@
 #include <AzFramework/Input/Devices/Mouse/InputDeviceMouse.h>
 
 #include <cmath>
+#include <cstdlib>
 
 namespace IronHorizon
 {
+    namespace LineCommands
+    {
+        TestLineComponent* s_running = nullptr;
+
+        void Run(const char* name, const AZ::ConsoleCommandContainer& arguments)
+        {
+            if (!s_running)
+            {
+                AZ_Printf("IronHorizon", "%s: the test line isn't running", name);
+                return;
+            }
+            AZStd::vector<AZStd::string> args;
+            for (const auto& a : arguments) args.emplace_back(a);
+            s_running->Command(name, args);
+        }
+        void View(const AZ::ConsoleCommandContainer& a) { Run("ih_view", a); }
+        void Speed(const AZ::ConsoleCommandContainer& a) { Run("ih_speed", a); }
+        void Brake(const AZ::ConsoleCommandContainer& a) { Run("ih_brake", a); }
+        void Goto(const AZ::ConsoleCommandContainer& a) { Run("ih_goto", a); }
+        void Lights(const AZ::ConsoleCommandContainer& a) { Run("ih_lights", a); }
+        void Horn(const AZ::ConsoleCommandContainer& a) { Run("ih_horn", a); }
+        void Hud(const AZ::ConsoleCommandContainer& a) { Run("ih_hud", a); }
+        void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
+        void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
+        AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
+        AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
+        AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
+        AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
+        AZ_CONSOLEFREEFUNC("ih_lights", Lights, AZ::ConsoleFunctorFlags::Null, "ih_lights <0|1>: headlight and ditch lights");
+        AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
+        AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
+        AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam>: change engines, stopped");
+        AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
+    }
+
     namespace
     {
         constexpr double MetresPerMile = 1609.344;
@@ -139,8 +176,57 @@ namespace IronHorizon
         return tm;
     }
 
+    TestLineComponent* TestLineComponent::Running() { return LineCommands::s_running; }
+
+    void TestLineComponent::Command(const AZStd::string& name, const AZStd::vector<AZStd::string>& args)
+    {
+        const double value = args.empty() ? 0.0 : std::atof(args[0].c_str());
+        auto& c = m_controls;
+        if (name == "ih_view")
+        {
+            m_view = View(AZ::GetClamp(int(value), 0, int(View::Count) - 1));
+            m_linesideAt = -1;
+        }
+        else if (name == "ih_speed")
+        {
+            if (!m_easyMode) { m_easyMode = true; }
+            m_easySpeed = value / Mph;
+            m_easyBrake = 0;
+        }
+        else if (name == "ih_brake")
+        {
+            m_easyMode = true;
+            m_easyBrake = AZ::GetClamp(value, 0.0, 1.0);
+        }
+        else if (name == "ih_goto")
+        {
+            const double at = AZ::GetClamp(value * MetresPerMile, 400.0, m_track->Length() - 50.0);
+            m_easySpeed = 0;
+            BuildTrain(at);
+            if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+            m_linesideAt = -1;
+        }
+        else if (name == "ih_lights") { c.headlight = value != 0; }
+        else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
+        else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_engine")
+        {
+            const Power want = (!args.empty() && args[0] == "steam") ? Power::Steam : Power::Diesel;
+            if (want != m_power && std::fabs(m_train->Speed()) < 0.1)
+            {
+                m_power = want;
+                BuildTrain(m_train->HeadPosition());
+                if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+            }
+        }
+        AZ_Printf("IronHorizon", "%s: train at %.3f miles, %.1f mph, %s", name.c_str(), m_train->HeadPosition() / MetresPerMile,
+            std::fabs(m_train->Speed()) * Mph, m_easyMode ? "easy" : "full sim");
+    }
+
     void TestLineComponent::Activate()
     {
+        LineCommands::s_running = this;
+        m_bridge.Start();
         m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
         BuildWorld();
         BuildSignals();
@@ -171,6 +257,7 @@ namespace IronHorizon
 
     void TestLineComponent::Deactivate()
     {
+        if (LineCommands::s_running == this) LineCommands::s_running = nullptr;
         AzFramework::InputChannelEventListener::Disconnect();
         AZ::TickBus::Handler::BusDisconnect();
         auto destroy = [](AZ::Entity* e)
@@ -823,7 +910,8 @@ namespace IronHorizon
         PlaceTrain();
         ShowSignals();
         UpdateCamera(float(dt));
-        DrawHud();
+        if (m_hud) DrawHud();
+        m_bridge.Tick(deltaTime);
     }
 
     void TestLineComponent::UpdateCamera(float dt)
