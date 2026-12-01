@@ -1,0 +1,9 @@
+{
+    "Amazon": {
+        "AzCore": {
+            "Bootstrap": {
+                "remote_port": 45644
+            }
+        }
+    }
+}
