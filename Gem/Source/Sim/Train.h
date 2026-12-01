@@ -1,0 +1,135 @@
+#pragma once
+// Iron Horizon: train physics, plain C++ (no engine headers) so it can be tested on its own.
+//
+// A train is a string of cars along one track, each with its own position and speed, joined by couplers that
+// have slack (they stretch and bunch). Every car feels gravity on the grade under it, rolling and air
+// resistance, curve resistance and its own brakes. The locomotive adds tractive effort from its throttle, limited
+// by adhesion (wheel slip), and a dynamic brake. The air brake is modelled the way it works: the brake pipe runs
+// the length of the train, a reduction travels down it car by car, each car's valve sets its brake cylinder
+// from its own reservoir, and a release recharges the reservoirs slowly, so braking again too soon has less air.
+//
+// SI units inside (metres, kilograms, newtons, seconds); pressures in psi because that's what the gauges show.
+
+#include <string>
+#include <vector>
+
+namespace IronHorizon::Sim
+{
+    class TrackSpline;
+
+    struct CarSpec
+    {
+        std::string name;
+        double length = 15.5;        // over the couplers, m
+        double emptyMass = 30000;    // kg
+        double loadMass = 0;         // kg of cargo
+        int axles = 4;
+        double frontalDrag = 1.0;    // Cd x area, m² (the lead unit gets more)
+        double brakeRatio = 0.09;    // brake shoe force at full service, as a share of gross rail load (US NBR)
+    };
+
+    struct LocomotiveSpec
+    {
+        double power = 3.28e6;       // W at the rail in notch 8 (about 4,400 hp)
+        double maxTractiveEffort = 800e3; // N starting (about 180,000 lbf)
+        double dynamicBrakeForce = 400e3; // N at its best speed
+        double dynamicBrakePower = 3.0e6; // W it can turn into heat
+        double maxAmps = 1300;       // what the load meter reads at full tractive effort
+        double loadUpRate = 0.08;    // share of full power the engine can add each second (it revs and loads up)
+    };
+
+    enum class Reverser { Reverse = -1, Neutral = 0, Forward = 1 };
+
+    // Everything the driver works in the cab.
+    struct Controls
+    {
+        int throttle = 0;            // 0 (idle) to 8
+        Reverser reverser = Reverser::Neutral;
+        double trainBrake = 0;       // 0 release, 1 full service (a 26 psi reduction)
+        bool emergency = false;      // vents the brake pipe
+        double independentBrake = 0; // 0..1, the locomotive's own brakes
+        double dynamicBrake = 0;     // 0..1
+        bool sand = false;
+        bool horn = false, bell = false, headlight = true;
+    };
+
+    struct Weather
+    {
+        bool wetRail = false;
+        double windAlong = 0;        // m/s, head wind positive
+    };
+
+    class Train
+    {
+    public:
+        struct Car
+        {
+            CarSpec spec;
+            bool isLocomotive = false;
+            LocomotiveSpec loco;
+            double position = 0;     // distance along the track of the car's centre, m
+            double speed = 0;        // m/s along the track
+            // Air brake
+            double brakePipe = 90;   // psi
+            double reservoir = 90;   // auxiliary reservoir, psi
+            double cylinder = 0;     // brake cylinder, psi
+            bool applied = false;
+            // Read-outs
+            double tractiveEffort = 0, brakeForce = 0, couplerForce = 0;
+            double powerShare = 0;   // how far the engine has loaded up, 0..1
+            bool slipping = false;
+            double Mass() const { return spec.emptyMass + spec.loadMass; }
+        };
+
+        explicit Train(const TrackSpline& track);
+
+        // Builds the train front to back with its lead car's centre at headPosition.
+        void AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco);
+        void AddCar(const CarSpec& car);
+        void PlaceAt(double headPosition);
+        // Every car rolling at this speed (m/s), for starting a scene already on the move.
+        void SetSpeed(double speed) { for (Car& car : m_cars) car.speed = speed; }
+
+        // Moves time on by dt seconds (sub-stepped inside for stable couplers).
+        void Step(double dt, const Controls& controls, const Weather& weather = {});
+
+        const std::vector<Car>& Cars() const { return m_cars; }
+        double Speed() const { return m_cars.empty() ? 0 : m_cars.front().speed; }  // the lead unit's
+        double HeadPosition() const { return m_cars.empty() ? 0 : m_cars.front().position; }
+        double TotalMass() const;
+        double Amps() const;                 // the lead locomotive's load meter
+        double EqualizingReservoir() const { return m_equalizing; }
+        double MainReservoir() const { return m_mainReservoir; }
+        bool Slipping() const;
+
+    private:
+        void SubStep(double dt, const Controls& controls, const Weather& weather);
+        void AirBrakes(double dt, const Controls& controls);
+        double Adhesion(const Car& car, const Controls& controls, const Weather& weather) const;
+
+        const TrackSpline& m_track;
+        std::vector<Car> m_cars;
+        double m_equalizing = 90;    // the driver's brake valve sets this; the pipe follows it
+        double m_mainReservoir = 140;
+    };
+
+    // The easy controls: one speed lever and one brake, the same physics underneath. The lever asks for a speed;
+    // this picks the throttle notch and dynamic brake to get there and hold it, like a careful driver would.
+    class EasyDriver
+    {
+    public:
+        // targetSpeed m/s (negative = backwards), brake 0..1 maps straight to the train brake.
+        Controls Drive(const Train& train, double targetSpeed, double brake, double dt);
+
+    private:
+        double m_integral = 0;
+        double m_notchHold = 0;
+        int m_notch = 0;
+    };
+
+    // Ready-made rolling stock for the first build (our own designs, no real railroad's).
+    CarSpec SixAxleDiesel();
+    LocomotiveSpec SixAxleDieselPower();
+    CarSpec Boxcar(bool loaded);
+    CarSpec CoveredHopper(bool loaded);
+}

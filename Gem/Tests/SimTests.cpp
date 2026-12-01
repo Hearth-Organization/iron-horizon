@@ -1,0 +1,197 @@
+// Iron Horizon: checks for the train physics and track, without the engine.
+// Built and run by .github/workflows/sim-tests.yml:  g++ -std=c++17 -O2 -I Gem/Source ... && ./sim-tests
+#include "Sim/Track.h"
+#include "Sim/Train.h"
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+using namespace IronHorizon::Sim;
+
+static int g_failed = 0;
+static void Check(bool ok, const std::string& what, double value = NAN)
+{
+    if (std::isnan(value)) std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    else std::printf("%s %s (%.3f)\n", ok ? "ok  " : "FAIL", what.c_str(), value);
+    if (!ok)
+    {
+        ++g_failed;
+        std::printf("::error title=Sim test failed::%s (%.3f)\n", what.c_str(), value);
+    }
+}
+
+static double Mph(double ms) { return ms * 2.23694; }
+
+// Runs until done() or the time runs out; returns the time taken.
+static double Run(Train& train, const std::function<Controls(double)>& controls, const std::function<bool()>& done,
+                  double limit, Weather weather = {})
+{
+    double t = 0;
+    while (t < limit && !done())
+    {
+        train.Step(0.05, controls(t), weather);
+        t += 0.05;
+    }
+    return t;
+}
+
+static Train MakeTrain(const TrackSpline& track, int cars, bool loaded, double head)
+{
+    Train train(track);
+    train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+    for (int i = 0; i < cars; ++i) train.AddCar(i % 2 ? Boxcar(loaded) : CoveredHopper(loaded));
+    train.PlaceAt(head);
+    return train;
+}
+
+int main()
+{
+    // ---- Track ----
+    const TrackSpline line(TestLinePoints());
+    Check(std::fabs(line.Length() - 6400.0) < 130.0, "test line is about 6.4 km (4 miles)", line.Length());
+    double top = -1e9, steepest = 0;
+    for (double s = 0; s < line.Length(); s += 10)
+    {
+        const TrackPoint p = line.At(s);
+        top = std::max(top, p.position.z);
+        steepest = std::max(steepest, p.grade);
+    }
+    Check(top > 30 && top < 42, "the summit is about 36 m up", top);
+    Check(std::fabs(steepest - 0.018) < 0.0015, "the steepest grade is 1.8%", steepest * 100);
+    const TrackPoint curve = line.At(800 + 350);
+    Check(curve.radius > 780 && curve.radius < 1020, "the first curve is about 900 m radius", curve.radius);
+    Check(line.At(300).radius == 0, "the yard end is straight");
+    Check(std::fabs(line.At(1500).forward.Length() - 1.0) < 1e-6, "forward is a unit vector");
+    Check(std::fabs(curve.bank) > 0.01 && std::fabs(curve.bank) <= std::asin(0.1524 / TrackSpline::Gauge) + 1e-9,
+          "curves are banked, at most 6 inches", std::fabs(curve.bank));
+
+    // A long straight level track for the tests that aren't about the hill.
+    const TrackSpline level({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
+
+    // ---- Pulling on the level ----
+    {
+        Train train = MakeTrain(level, 20, true, 700);
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.throttle = 8;
+        const double t = Run(train, [&](double) { return c; }, [&] { return train.Speed() > 8.94; }, 900);
+        Check(t > 60 && t < 600, "20 loaded cars reach 20 mph on the level in notch 8 (s)", t);
+        bool ordered = true;
+        for (size_t i = 1; i < train.Cars().size(); ++i)
+        {
+            const auto& a = train.Cars()[i - 1];
+            const auto& b = train.Cars()[i];
+            const double gap = (a.position - b.position) - (a.spec.length + b.spec.length) * 0.5;
+            ordered = ordered && std::fabs(gap) < 0.2;
+        }
+        Check(ordered, "couplers stay inside their slack and springs");
+        Check(train.Amps() > 200 && train.Amps() < 1300, "the load meter reads amps", train.Amps());
+        std::printf("     train: %.0f t\n", train.TotalMass() / 1000);
+    }
+
+    // ---- The climb: a heavy train stalls, a light one makes it ----
+    {
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.throttle = 8;
+        c.sand = true;
+        Train heavy = MakeTrain(line, 40, true, 2700);
+        Run(heavy, [&](double) { return c; }, [] { return false; }, 300);
+        Check(heavy.HeadPosition() < 2800, "40 loaded cars stall on 1.8% with one unit (m gained)", heavy.HeadPosition() - 2700);
+
+        Train medium = MakeTrain(line, 24, true, 2700);
+        double fastest = 0;
+        Run(medium, [&](double) { return c; }, [&] { fastest = std::max(fastest, medium.Speed()); return medium.HeadPosition() > 3400; }, 900);
+        Check(Mph(fastest) < 14, "24 loaded cars only crawl up it (mph)", Mph(fastest));
+
+        Train light = MakeTrain(line, 10, false, 1950);
+        Run(light, [&](double) { return c; }, [&] { return light.HeadPosition() > 3700; }, 900);
+        Check(light.HeadPosition() > 3700, "10 empty cars climb the hill", light.HeadPosition());
+    }
+
+    // ---- Braking ----
+    auto stoppingDistance = [&](bool emergency)
+    {
+        Train train = MakeTrain(level, 20, true, 300);
+        train.SetSpeed(17.88);  // 40 mph
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.trainBrake = emergency ? 0 : 1;
+        c.emergency = emergency;
+        const double start = train.HeadPosition();
+        Run(train, [&](double) { return c; }, [&] { return train.Speed() <= 0.0; }, 600);
+        return train.HeadPosition() - start;
+    };
+    const double service = stoppingDistance(false), emergency = stoppingDistance(true);
+    Check(service > 400 && service < 2000, "full service stop from 40 mph, 20 loaded cars (m)", service);
+    Check(emergency < service, "an emergency stop is shorter", emergency);
+
+    // ---- The air brake: the reduction travels down the train, and air runs out ----
+    {
+        Train train = MakeTrain(level, 30, true, 900);
+        Controls c;
+        c.trainBrake = 0.5;
+        double firstAt = -1, lastAt = -1, t = 0;
+        while (t < 30)
+        {
+            train.Step(0.05, c);
+            t += 0.05;
+            if (firstAt < 0 && train.Cars().front().cylinder > 5) firstAt = t;
+            if (lastAt < 0 && train.Cars().back().cylinder > 5) lastAt = t;
+        }
+        Check(firstAt >= 0 && lastAt > firstAt + 1.0, "the last car's brakes set after the first's (s later)",
+              lastAt - firstAt);
+        const double before = train.Cars().back().cylinder;
+        c.trainBrake = 0;
+        Run(train, [&](double) { return c; }, [] { return false; }, 15);  // a short release
+        c.trainBrake = 1;
+        Run(train, [&](double) { return c; }, [] { return false; }, 30);  // then straight back on, full
+        const double again = train.Cars().back().cylinder;
+        c.trainBrake = 0;
+        Run(train, [&](double) { return c; }, [] { return false; }, 15);
+        Train fresh = MakeTrain(level, 30, true, 900);
+        Controls full;
+        full.trainBrake = 1;
+        Run(fresh, [&](double) { return full; }, [] { return false; }, 30);
+        Check(again < fresh.Cars().back().cylinder - 3, "braking again before the reservoirs recharge gives less",
+              fresh.Cars().back().cylinder - again);
+        Check(before > 15 && before < 45, "a half application sets about 30 psi", before);
+    }
+
+    // ---- Wheel slip ----
+    {
+        Train train = MakeTrain(level, 24, true, 700);
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.throttle = 8;
+        Weather wet;
+        wet.wetRail = true;
+        bool slipped = false;
+        Run(train, [&](double) { return c; }, [&] { slipped = slipped || train.Slipping(); return slipped; }, 30, wet);
+        Check(slipped, "notch 8 from a stand on wet rail slips");
+        Train sanded = MakeTrain(level, 24, true, 700);
+        c.sand = true;
+        double dry = 0, sandedSpeed = 0;
+        Run(train, [&](double) { Controls x = c; x.sand = false; return x; }, [] { return false; }, 60, wet);
+        Run(sanded, [&](double) { return c; }, [] { return false; }, 90, wet);
+        dry = train.Speed();
+        sandedSpeed = sanded.Speed();
+        Check(sandedSpeed >= dry * 0.95, "sanding helps on wet rail (mph)", Mph(sandedSpeed));
+    }
+
+    // ---- The easy controls ----
+    {
+        Train train = MakeTrain(level, 15, true, 700);
+        EasyDriver easy;
+        Run(train, [&](double) { return easy.Drive(train, 13.41, 0, 0.05); }, [] { return false; }, 400);
+        Check(std::fabs(train.Speed() - 13.41) < 1.0, "the easy lever holds 30 mph (mph)", Mph(train.Speed()));
+        Run(train, [&](double) { return easy.Drive(train, 0, 0, 0.05); }, [&] { return train.Speed() <= 0; }, 900);
+        Check(train.Speed() <= 0.01, "and brings the train to a stop");
+    }
+
+    std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);
+    return g_failed ? 1 : 0;
+}

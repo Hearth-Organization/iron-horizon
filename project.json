@@ -1,0 +1,37 @@
+{
+    "project_name": "IronHorizon",
+    "version": "0.1.0",
+    "project_id": "{18F03D9A-2221-4DA0-A6C9-E52DAD48C9A3}",
+    "origin": "https://github.com/Hearth-Organization/iron-horizon",
+    "license": "All rights reserved",
+    "display_name": "Iron Horizon",
+    "summary": "American railroading, steam to modern diesel: drive, build routes, run a railway, together.",
+    "canonical_tags": [
+        "Project"
+    ],
+    "user_tags": [
+        "IronHorizon"
+    ],
+    "engine": "hearth-engine",
+    "external_subdirectories": [
+        "Gem"
+    ],
+    "restricted": "IronHorizon",
+    "gem_names": [
+        "Atom",
+        "AudioSystem",
+        "DebugDraw",
+        "DiffuseProbeGrid",
+        "EditorPythonBindings",
+        "EMotionFX",
+        "ImGui",
+        "MiniAudio",
+        "IronHorizon",
+        "PhysX5",
+        "PrefabBuilder",
+        "PrimitiveAssets",
+        "QtForPython",
+        "SaveData"
+    ],
+    "engine_version": "2.7.0"
+}

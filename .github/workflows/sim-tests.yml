@@ -1,0 +1,23 @@
+# Iron Horizon: the train physics and track checks (Gem/Tests/SimTests.cpp), on GitHub's free runners.
+# The sim is plain C++ with no engine headers, so it builds in seconds without Hearth Engine.
+name: Sim tests
+
+on:
+  push:
+    paths: ["Gem/Source/Sim/**", "Gem/Tests/**", ".github/workflows/sim-tests.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -I Gem/Source Gem/Source/Sim/*.cpp Gem/Tests/SimTests.cpp -o sim-tests
+      - name: Run
+        run: ./sim-tests

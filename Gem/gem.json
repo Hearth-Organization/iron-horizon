@@ -1,0 +1,25 @@
+{
+    "gem_name": "IronHorizon",
+    "version": "1.0.0",
+    "display_name": "Iron Horizon",
+    "license": "All rights reserved",
+    "license_url": "",
+    "origin": "Dragongamer9",
+    "origin_url": "https://github.com/Hearth-Organization/iron-horizon",
+    "type": "",
+    "summary": "Iron Horizon's game code: train physics, track, driving, routes.",
+    "canonical_tags": [
+        "Gem"
+    ],
+    "user_tags": [
+        "IronHorizon"
+    ],
+    "platforms": [
+        "${Platforms}"
+    ],
+    "requirements": "",
+    "documentation_url": "",
+    "dependencies": [],
+    "compatible_engines": [],
+    "engine_api_dependencies": []
+}

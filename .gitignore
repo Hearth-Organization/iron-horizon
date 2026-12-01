@@ -1,0 +1,9 @@
+[Bb]uild/
+[Cc]ache/
+[Uu]ser/
+[Uu]ser_test*/
+_savebackup/
+CMakeUserPresets.json
+__pycache__/
+imgui.ini
+*.json.bak*

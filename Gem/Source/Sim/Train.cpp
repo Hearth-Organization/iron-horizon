@@ -1,0 +1,375 @@
+#include "Train.h"
+#include "Track.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace IronHorizon::Sim
+{
+    namespace
+    {
+        constexpr double G = 9.81;
+        constexpr double FullServiceReduction = 26.0;  // psi
+        constexpr double MinimumReduction = 6.0;       // psi, the smallest application the valve makes
+        constexpr double ChargedPipe = 90.0;           // psi, freight brake pipe
+        constexpr double CylinderFull = 64.0;          // psi at full service (90 psi charge, 2.5:1 reservoir)
+        constexpr double CylinderEmergency = 77.0;     // psi, emergency adds the emergency reservoir
+        constexpr double IndependentFull = 72.0;       // psi
+        constexpr double CouplerSlack = 0.05;          // m free play each way per coupler
+        constexpr double CouplerStiffness = 4.0e6;     // N/m once the slack is taken up (draft gear)
+        constexpr double CouplerDamping = 2.0e5;       // N·s/m
+        constexpr double StepSize = 1.0 / 400.0;        // s
+
+        double Sign(double v) { return v > 0 ? 1.0 : (v < 0 ? -1.0 : 0.0); }
+        double Approach(double value, double target, double rate, double dt)
+        {
+            const double step = rate * dt;
+            return value < target ? std::min(target, value + step) : std::max(target, value - step);
+        }
+    }
+
+    Train::Train(const TrackSpline& track) : m_track(track) {}
+
+    void Train::AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco)
+    {
+        Car car;
+        car.spec = body;
+        car.isLocomotive = true;
+        car.loco = loco;
+        m_cars.push_back(car);
+    }
+
+    void Train::AddCar(const CarSpec& spec)
+    {
+        Car car;
+        car.spec = spec;
+        m_cars.push_back(car);
+    }
+
+    void Train::PlaceAt(double headPosition)
+    {
+        double position = headPosition;
+        for (size_t i = 0; i < m_cars.size(); ++i)
+        {
+            if (i > 0)
+            {
+                position -= (m_cars[i - 1].spec.length + m_cars[i].spec.length) * 0.5;
+            }
+            m_cars[i].position = position;
+            m_cars[i].speed = 0;
+        }
+    }
+
+    double Train::TotalMass() const
+    {
+        double mass = 0;
+        for (const Car& car : m_cars) mass += car.Mass();
+        return mass;
+    }
+
+    double Train::Amps() const
+    {
+        for (const Car& car : m_cars)
+        {
+            if (car.isLocomotive)
+            {
+                return car.tractiveEffort / car.loco.maxTractiveEffort * car.loco.maxAmps;
+            }
+        }
+        return 0;
+    }
+
+    bool Train::Slipping() const
+    {
+        for (const Car& car : m_cars)
+        {
+            if (car.isLocomotive && car.slipping) return true;
+        }
+        return false;
+    }
+
+    double Train::Adhesion(const Car& car, const Controls& controls, const Weather& weather) const
+    {
+        // Curtius-Kniffler: grip falls off with speed. Wet rail loses about a third; sand gives most of it back.
+        const double kmh = std::fabs(car.speed) * 3.6;
+        double mu = 0.9 * (0.161 + 7.5 / (kmh + 44.0));
+        if (weather.wetRail) mu *= 0.65;
+        if (controls.sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
+        return mu;
+    }
+
+    void Train::Step(double dt, const Controls& controls, const Weather& weather)
+    {
+        double left = dt;
+        while (left > 1e-9)
+        {
+            const double h = std::min(StepSize, left);
+            SubStep(h, controls, weather);
+            left -= h;
+        }
+    }
+
+    void Train::AirBrakes(double dt, const Controls& controls)
+    {
+        if (m_cars.empty()) return;
+
+        // The compressor keeps the main reservoir up.
+        m_mainReservoir = Approach(m_mainReservoir, 140.0, 2.0, dt);
+
+        // The driver's brake valve sets the equalizing reservoir; the pipe at the head follows it.
+        double target = ChargedPipe;
+        if (controls.trainBrake > 0.001)
+        {
+            target = ChargedPipe - std::max(MinimumReduction, controls.trainBrake * FullServiceReduction);
+        }
+        m_equalizing = Approach(m_equalizing, target, m_equalizing > target ? 4.0 : 3.0, dt);
+
+        Car& head = m_cars.front();
+        if (controls.emergency)
+        {
+            head.brakePipe = Approach(head.brakePipe, 0.0, 60.0, dt);
+        }
+        else if (head.brakePipe > m_equalizing)
+        {
+            head.brakePipe = Approach(head.brakePipe, m_equalizing, 6.0, dt);
+        }
+        else if (m_mainReservoir > head.brakePipe)
+        {
+            // Charging comes out of the main reservoir, so it can't go faster than the compressor keeps up.
+            const double before = head.brakePipe;
+            head.brakePipe = Approach(head.brakePipe, std::min(m_equalizing, m_mainReservoir), 2.5, dt);
+            m_mainReservoir -= (head.brakePipe - before) * 0.15 * double(m_cars.size()) / 10.0;
+        }
+
+        // Down the train: a reduction travels fast, a recharge slower; an emergency fastest of all.
+        for (size_t i = 1; i < m_cars.size(); ++i)
+        {
+            const double ahead = m_cars[i - 1].brakePipe;
+            double& pipe = m_cars[i].brakePipe;
+            const double rate = ahead < pipe ? (controls.emergency || ahead < 30 ? 30.0 : 9.0) : 2.0;
+            pipe += (ahead - pipe) * std::min(1.0, rate * dt);
+        }
+
+        // Each car's valve.
+        for (Car& car : m_cars)
+        {
+            const bool emergency = car.brakePipe < 30.0 && car.reservoir > 40.0;
+            if (emergency)
+            {
+                car.applied = true;
+                car.cylinder = Approach(car.cylinder, CylinderEmergency, 40.0, dt);
+                car.reservoir = std::max(car.reservoir - 10.0 * dt, car.cylinder);
+            }
+            else if (car.brakePipe < car.reservoir - 1.0 && car.cylinder < car.reservoir)
+            {
+                // Apply: air flows from the reservoir into the cylinder until the reservoir falls to the pipe
+                // (2.5 psi in the cylinder for each psi out of the reservoir), or the two equalize.
+                car.applied = true;
+                const double out = std::min(car.reservoir - car.brakePipe, 8.0 * dt);
+                car.reservoir -= out;
+                car.cylinder = std::min(car.cylinder + out * 2.5, car.reservoir);
+            }
+            else if (car.brakePipe > car.reservoir + 1.5)
+            {
+                // Release (direct release, like US freight: it all comes off), and the reservoir recharges
+                // slowly from the pipe.
+                car.applied = false;
+                car.cylinder = Approach(car.cylinder, 0.0, 6.0, dt);
+                car.reservoir += (car.brakePipe - car.reservoir) * std::min(1.0, 0.04 * dt);
+            }
+            else if (!car.applied)
+            {
+                car.cylinder = Approach(car.cylinder, 0.0, 6.0, dt);
+                car.reservoir += (car.brakePipe - car.reservoir) * std::min(1.0, 0.04 * dt);
+            }
+        }
+    }
+
+    void Train::SubStep(double dt, const Controls& controls, const Weather& weather)
+    {
+        AirBrakes(dt, controls);
+        const size_t n = m_cars.size();
+        if (n == 0) return;
+
+        std::vector<double> drive(n, 0.0), friction(n, 0.0);
+        for (size_t i = 0; i < n; ++i)
+        {
+            Car& car = m_cars[i];
+            const TrackPoint at = m_track.At(car.position);
+            const double mass = car.Mass();
+            const double weight = mass * G;
+            const double cosine = 1.0 / std::sqrt(1.0 + at.grade * at.grade);
+            const double normal = weight * cosine;
+
+            // Gravity along the grade.
+            drive[i] -= weight * at.grade * cosine;
+
+            // Resistance (Davis-style): bearings and rolling, flanges, air (more on the lead unit), curves.
+            const double v = car.speed;
+            const double relativeAir = v + weather.windAlong * Sign(v == 0 ? 1 : v);
+            double resist = 0.0012 * normal + 130.0 * car.spec.axles + 0.00009 * weight * std::fabs(v) +
+                            0.6 * car.spec.frontalDrag * (i == 0 ? 6.0 : 1.0) * relativeAir * relativeAir;
+            if (at.radius > 0)
+            {
+                const double degreeOfCurve = 1746.4 / at.radius;  // degrees per 100 ft chord
+                resist += 0.0004 * weight * degreeOfCurve;
+            }
+
+            // Brakes: the train brake, and on locomotives the independent too.
+            double cylinder = car.cylinder;
+            if (car.isLocomotive)
+            {
+                cylinder = std::max(cylinder, controls.independentBrake * IndependentFull);
+            }
+            const double grossRail = car.isLocomotive ? mass : std::max(mass, 129700.0);
+            // Shoe force times the shoe's friction (composition shoes, about 0.35).
+            double brake = car.spec.brakeRatio * 0.35 * grossRail * G * std::clamp(cylinder / CylinderFull, 0.0, 1.25);
+            const double grip = Adhesion(car, controls, weather) * normal;
+            if (brake > grip) brake = grip * 0.7;  // the wheels slide: sliding friction is less than grip
+            car.brakeForce = brake;
+
+            // The locomotive: tractive effort or dynamic brake.
+            car.tractiveEffort = 0;
+            car.slipping = false;
+            if (car.isLocomotive)
+            {
+                const double direction = double(int(controls.reverser));
+                const double speed = std::fabs(v);
+                const double wanted = direction != 0 ? double(std::clamp(controls.throttle, 0, 8)) / 8.0 : 0.0;
+                car.powerShare = Approach(car.powerShare, wanted, wanted > car.powerShare ? car.loco.loadUpRate : 0.5, dt);
+                if (controls.throttle > 0 && direction != 0)
+                {
+                    const double share = car.powerShare;
+                    double effort = std::min(car.loco.maxTractiveEffort * double(std::clamp(controls.throttle, 0, 8)) / 8.0,
+                                             car.loco.power * share / std::max(speed, 0.5));
+                    if (effort > grip)
+                    {
+                        car.slipping = true;
+                        effort = grip * 0.85;  // the wheel slip control cuts power back
+                    }
+                    car.tractiveEffort = effort;
+                    drive[i] += effort * direction;
+                }
+                else if (controls.dynamicBrake > 0 && speed > 0.1)
+                {
+                    const double peak = car.loco.dynamicBrakeForce * std::min(1.0, speed / 6.0);
+                    const double dynamic = controls.dynamicBrake *
+                                           std::min(peak, car.loco.dynamicBrakePower / speed);
+                    car.tractiveEffort = -dynamic;
+                    friction[i] += dynamic;
+                }
+            }
+            friction[i] += resist + brake;
+        }
+
+        // Couplers: free inside their slack, then a stiff spring with damping.
+        for (size_t i = 0; i + 1 < n; ++i)
+        {
+            Car& a = m_cars[i];
+            Car& b = m_cars[i + 1];
+            const double gap = (a.position - b.position) - (a.spec.length + b.spec.length) * 0.5;
+            double force = 0;
+            if (gap > CouplerSlack)
+            {
+                force = CouplerStiffness * (gap - CouplerSlack) + CouplerDamping * (a.speed - b.speed);
+                force = std::max(force, 0.0);  // stretched: pulls a back and b on
+            }
+            else if (gap < -CouplerSlack)
+            {
+                force = CouplerStiffness * (gap + CouplerSlack) + CouplerDamping * (a.speed - b.speed);
+                force = std::min(force, 0.0);  // bunched: pushes a on and b back
+            }
+            a.couplerForce = force;  // + is draft (pulling), - is buff (pushing)
+            drive[i] -= force;
+            drive[i + 1] += force;
+        }
+
+        // Move. Friction (brakes, resistance) can stop a car but never push it backwards.
+        for (size_t i = 0; i < n; ++i)
+        {
+            Car& car = m_cars[i];
+            const double mass = car.Mass();
+            double v = car.speed + drive[i] / mass * dt;
+            const double slow = friction[i] / mass * dt;
+            if (std::fabs(v) <= slow)
+            {
+                v = 0;
+            }
+            else
+            {
+                v -= Sign(v) * slow;
+            }
+            car.speed = v;
+            car.position += v * dt;
+        }
+    }
+
+    Controls EasyDriver::Drive(const Train& train, double targetSpeed, double brake, double dt)
+    {
+        Controls c;
+        c.trainBrake = std::clamp(brake, 0.0, 1.0);
+        const double v = train.Speed();
+        const double direction = targetSpeed > 0.05 ? 1.0 : (targetSpeed < -0.05 ? -1.0 : Sign(v));
+        c.reverser = direction > 0 ? Reverser::Forward : (direction < 0 ? Reverser::Reverse : Reverser::Neutral);
+        const double error = (std::fabs(targetSpeed) - std::fabs(v));
+        if (std::fabs(targetSpeed) < 0.05 || brake > 0.05)
+        {
+            m_integral = 0;
+            m_notch = 0;
+            c.dynamicBrake = std::fabs(v) > 1.0 && std::fabs(targetSpeed) < 0.05 ? 1.0 : 0.0;
+            return c;
+        }
+        m_integral = std::clamp(m_integral + error * dt * 0.08, -3.0, 6.0);
+        const double want = 1.2 * error + m_integral;
+        // A careful driver moves the throttle one notch at a time and lets each one settle.
+        m_notchHold -= dt;
+        const int wanted = std::clamp(int(std::lround(want)), 0, 8);
+        if (m_notchHold <= 0 && wanted != m_notch)
+        {
+            m_notch += wanted > m_notch ? 1 : -1;
+            m_notchHold = 1.5;
+        }
+        c.throttle = m_notch;
+        if (want < -1.0 && m_notch == 0)
+        {
+            c.dynamicBrake = std::clamp((-want - 1.0) / 4.0, 0.0, 1.0);
+        }
+        return c;
+    }
+
+    CarSpec SixAxleDiesel()
+    {
+        CarSpec car;
+        car.name = "Six-axle road diesel";
+        car.length = 22.3;  // 73 ft
+        car.emptyMass = 195000;
+        car.axles = 6;
+        car.frontalDrag = 8.0;
+        car.brakeRatio = 0.10;
+        return car;
+    }
+
+    LocomotiveSpec SixAxleDieselPower() { return LocomotiveSpec{}; }
+
+    CarSpec Boxcar(bool loaded)
+    {
+        CarSpec car;
+        car.name = "50 ft boxcar";
+        car.length = 17.4;
+        car.emptyMass = 31000;
+        car.loadMass = loaded ? 85000 : 0;
+        car.brakeRatio = 0.085;
+        return car;
+    }
+
+    CarSpec CoveredHopper(bool loaded)
+    {
+        CarSpec car;
+        car.name = "Covered hopper";
+        car.length = 18.0;
+        car.emptyMass = 29000;
+        car.loadMass = loaded ? 100000 : 0;
+        car.brakeRatio = 0.085;
+        return car;
+    }
+}
