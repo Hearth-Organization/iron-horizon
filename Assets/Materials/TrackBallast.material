@@ -1,0 +1,18 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.62,
+            0.6,
+            0.57,
+            1.0
+        ],
+        "roughness.factor": 0.95,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/rock_basecolor.png",
+        "normal.textureMap": "../Textures/rock_normal.png",
+        "uv.tileU": 1.5,
+        "uv.tileV": 1.5
+    }
+}

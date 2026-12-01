@@ -1,0 +1,501 @@
+#include "TestLineComponent.h"
+#include "WorldAssets.h"
+
+#include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
+#include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
+#include <Atom/RPI.Public/Scene.h>
+#include <Atom/RPI.Public/ViewportContext.h>
+#include <Atom/RPI.Public/ViewportContextBus.h>
+#include <AtomLyIntegration/CommonFeatures/Material/MaterialComponentBus.h>
+#include <AtomLyIntegration/CommonFeatures/Material/MaterialComponentConstants.h>
+#include <AtomLyIntegration/CommonFeatures/Mesh/MeshComponentBus.h>
+#include <AtomLyIntegration/CommonFeatures/Mesh/MeshComponentConstants.h>
+#include <AzCore/Asset/AssetManagerBus.h>
+#include <AzCore/Component/Entity.h>
+#include <AzCore/Component/TransformBus.h>
+#include <AzCore/Math/MathUtils.h>
+#include <AzCore/Math/Matrix3x3.h>
+#include <AzCore/Math/Quaternion.h>
+#include <AzCore/Serialization/EditContext.h>
+#include <AzCore/Serialization/SerializeContext.h>
+#include <AzCore/std/string/string.h>
+#include <AzFramework/Components/CameraBus.h>
+#include <AzFramework/Components/TransformComponent.h>
+#include <AzFramework/Entity/GameEntityContextBus.h>
+#include <AzFramework/Font/FontInterface.h>
+#include <AzFramework/Input/Devices/Gamepad/InputDeviceGamepad.h>
+#include <AzFramework/Input/Devices/Keyboard/InputDeviceKeyboard.h>
+#include <AzFramework/Input/Devices/Mouse/InputDeviceMouse.h>
+
+#include <cmath>
+
+namespace IronHorizon
+{
+    namespace
+    {
+        constexpr double MetresPerMile = 1609.344;
+        constexpr double Mph = 2.236936;  // m/s to mph
+
+        AZ::Vector3 V(const Sim::Vec3& v) { return AZ::Vector3(float(v.x), float(v.y), float(v.z)); }
+
+        AZ::Data::AssetId Find(const char* path)
+        {
+            AZ::Data::AssetId id;
+            AZ::Data::AssetCatalogRequestBus::BroadcastResult(id, &AZ::Data::AssetCatalogRequests::GetAssetIdByPath, path,
+                AZ::Data::s_invalidAssetType, false);
+            AZ_Warning("IronHorizon", id.IsValid(), "Not found: %s", path);
+            return id;
+        }
+
+        // A frame from forward and up (both roughly unit), x forward, z up.
+        AZ::Quaternion Frame(AZ::Vector3 forward, AZ::Vector3 up)
+        {
+            forward.Normalize();
+            AZ::Vector3 left = up.Cross(forward).GetNormalized();
+            up = forward.Cross(left).GetNormalized();
+            return AZ::Quaternion::CreateFromMatrix3x3(AZ::Matrix3x3::CreateFromColumns(forward, left, up)).GetNormalized();
+        }
+
+        // The track panels (Tools/make_world.py): a 10 m piece for curves and a 30 m piece where it's nearly straight.
+        struct PanelKind { double length; const char* rails; const char* ties; const char* ballast; };
+        const PanelKind Panels[2] = {
+            {10.0, "assets/models/track/trackrails/trackrails.fbx.azmodel", "assets/models/track/trackties/trackties.fbx.azmodel",
+             "assets/models/track/trackballast/trackballast.fbx.azmodel"},
+            {30.0, "assets/models/track/trackrails30/trackrails30.fbx.azmodel", "assets/models/track/trackties30/trackties30.fbx.azmodel",
+             "assets/models/track/trackballast30/trackballast30.fbx.azmodel"},
+        };
+    }
+
+    void TestLineComponent::Reflect(AZ::ReflectContext* context)
+    {
+        if (auto* serialize = azrtti_cast<AZ::SerializeContext*>(context))
+        {
+            serialize->Class<TestLineComponent, AZ::Component>()
+                ->Version(1)
+                ->Field("Camera", &TestLineComponent::m_camera)
+                ->Field("StartAt", &TestLineComponent::m_startAt);
+            if (auto* edit = serialize->GetEditContext())
+            {
+                edit->Class<TestLineComponent>("Test Line", "Iron Horizon's mountain test line: the world, the train and driving it.")
+                    ->ClassElement(AZ::Edit::ClassElements::EditorData, "")
+                    ->Attribute(AZ::Edit::Attributes::AppearsInAddComponentMenu, AZ_CRC_CE("Game"))
+                    ->Attribute(AZ::Edit::Attributes::Category, "Iron Horizon")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_camera, "Camera", "The level's camera")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_startAt, "Start at (m)",
+                                  "Where along the line the train starts");
+            }
+        }
+    }
+
+    AZ::Entity* TestLineComponent::Spawn(const char* name, const char* model, const char* material)
+    {
+        AZ::Entity* e = nullptr;
+        AzFramework::GameEntityContextRequestBus::BroadcastResult(e, &AzFramework::GameEntityContextRequestBus::Events::CreateGameEntity, name);
+        if (!e)
+        {
+            return nullptr;
+        }
+        if (e->GetState() == AZ::Entity::State::Constructed)
+        {
+            e->Init();
+        }
+        if (e->GetState() == AZ::Entity::State::Active)
+        {
+            e->Deactivate();
+        }
+        e->CreateComponent<AzFramework::TransformComponent>();
+        e->CreateComponent(AZ::Render::MeshComponentTypeId);
+        e->CreateComponent(AZ::Render::MaterialComponentTypeId);
+        e->Activate();
+        AZ::Render::MeshComponentRequestBus::Event(e->GetId(), &AZ::Render::MeshComponentRequests::SetModelAssetId, Find(model));
+        AZ::Render::MaterialComponentRequestBus::Event(e->GetId(), &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
+            Find(material));
+        return e;
+    }
+
+    AZ::Transform TestLineComponent::OnTrack(double distance, double up) const
+    {
+        const Sim::TrackPoint p = m_track->At(distance);
+        const AZ::Vector3 forward = V(p.forward);
+        AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(forward).GetNormalized();
+        const AZ::Vector3 upright = AZ::Vector3::CreateAxisZ() * float(std::cos(p.bank)) + side * float(std::sin(p.bank));
+        AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(forward, upright), V(p.position));
+        tm.SetTranslation(tm.GetTranslation() + upright * float(up));
+        return tm;
+    }
+
+    void TestLineComponent::Activate()
+    {
+        m_track = AZStd::make_unique<Sim::TrackSpline>(Sim::TestLinePoints());
+        BuildWorld();
+        BuildTrain();
+        m_controls.reverser = Sim::Reverser::Neutral;
+        // Real distances: the mountains across the valley are miles away, so the camera sees that far.
+        Camera::CameraRequestBus::Event(m_camera, &Camera::CameraComponentRequests::SetFarClipDistance, 30000.0f);
+        Camera::CameraRequestBus::Event(m_camera, &Camera::CameraComponentRequests::SetNearClipDistance, 0.15f);
+        AZ::TickBus::Handler::BusConnect();
+        AzFramework::InputChannelEventListener::Connect();
+        AZ_Printf("IronHorizon", "Test line: %.1f miles, %zu world pieces, %zu cars", m_track->Length() / MetresPerMile, m_world.size(),
+            m_cars.size());
+    }
+
+    void TestLineComponent::Deactivate()
+    {
+        AzFramework::InputChannelEventListener::Disconnect();
+        AZ::TickBus::Handler::BusDisconnect();
+        auto destroy = [](AZ::Entity* e)
+        {
+            if (e)
+            {
+                AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
+            }
+        };
+        for (AZ::Entity* e : m_world) destroy(e);
+        for (CarView& car : m_cars)
+        {
+            for (Piece& p : car.body) destroy(p.entity);
+            destroy(car.frontTruck.entity);
+            destroy(car.rearTruck.entity);
+        }
+        m_world.clear();
+        m_cars.clear();
+        m_train.reset();
+        m_track.reset();
+    }
+
+    void TestLineComponent::BuildWorld()
+    {
+        // The mountain, in tiles (snow where it's gentle, rock where it's steep), already in world coordinates.
+        for (const World::Tile& tile : World::Tiles)
+        {
+            const AZStd::string base = AZStd::string::format("assets/models/terrain/%s", tile.name);
+            if (tile.snow)
+            {
+                const AZStd::string lower = AZStd::string::format("%s_snow/%s_snow.fbx.azmodel", base.c_str(), tile.name);
+                m_world.push_back(Spawn(tile.name, lower.c_str(), "assets/materials/terrainsnow.azmaterial"));
+            }
+            if (tile.rock)
+            {
+                const AZStd::string lower = AZStd::string::format("%s_rock/%s_rock.fbx.azmodel", base.c_str(), tile.name);
+                m_world.push_back(Spawn(tile.name, lower.c_str(), "assets/materials/terrainrock.azmaterial"));
+            }
+        }
+        // Tunnels: the lining and a headwall at each mouth.
+        for (int n = 1; n <= World::TunnelCount; ++n)
+        {
+            m_world.push_back(Spawn("Tunnel", AZStd::string::format("assets/models/tunnels/tunnel%d_lining/tunnel%d_lining.fbx.azmodel", n, n).c_str(),
+                "assets/materials/tunnellining.azmaterial"));
+            for (const char end : {'a', 'b'})
+            {
+                m_world.push_back(Spawn("Portal",
+                    AZStd::string::format("assets/models/tunnels/tunnel%d_portal%c/tunnel%d_portal%c.fbx.azmodel", n, end, n, end).c_str(),
+                    "assets/materials/tunnelportal.azmaterial"));
+            }
+        }
+        // The track: panels laid end to end, each one following the curve and the banking at its start. Long panels
+        // where the line is nearly straight, short ones on the curves so the rails never stray from the curve.
+        double s = 0;
+        int count = 0;
+        while (s < m_track->Length() - 1.0)
+        {
+            const Sim::TrackPoint here = m_track->At(s);
+            const Sim::TrackPoint ahead = m_track->At(s + 30.0);
+            const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500);
+            const PanelKind& kind = Panels[straight ? 1 : 0];
+            const Sim::Vec3 a = here.position, b = m_track->At(s + kind.length).position;
+            AZ::Transform tm = OnTrack(s, 0);
+            tm.SetRotation(Frame(V(b - a), tm.GetBasisZ()));
+            using Part = AZStd::pair<const char*, const char*>;
+            const Part parts[3] = {Part(kind.rails, "assets/materials/trackrails.azmaterial"),
+                                   Part(kind.ties, "assets/materials/trackties.azmaterial"),
+                                   Part(kind.ballast, "assets/materials/trackballast.azmaterial")};
+            for (const Part& part : parts)
+            {
+                if (AZ::Entity* e = Spawn("Track", part.first, part.second))
+                {
+                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
+                    m_world.push_back(e);
+                }
+            }
+            s += kind.length;
+            ++count;
+        }
+        AZ_Printf("IronHorizon", "Track: %d panels", count);
+    }
+
+    void TestLineComponent::BuildTrain()
+    {
+        m_train = AZStd::make_unique<Sim::Train>(*m_track);
+        m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+        const int cars = 14;
+        for (int i = 0; i < cars; ++i)
+        {
+            m_train->AddCar(i % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
+        }
+        m_train->PlaceAt(m_startAt);
+
+        for (const Sim::Train::Car& car : m_train->Cars())
+        {
+            CarView view;
+            const char* truck = car.isLocomotive ? "assets/models/stock/dieseltruck/dieseltruck.fbx.azmodel"
+                                                 : "assets/models/stock/freighttruck/freighttruck.fbx.azmodel";
+            if (car.isLocomotive)
+            {
+                view.truckCentres = 13.7;  // 45 ft
+                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselbody/dieselbody.fbx.azmodel", "assets/materials/dieselbody.azmaterial")});
+                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselframe/dieselframe.fbx.azmodel", "assets/materials/dieselframe.azmaterial")});
+                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselglass/dieselglass.fbx.azmodel", "assets/materials/dieselglass.azmaterial")});
+            }
+            else if (car.spec.name.find("opper") != std::string::npos)
+            {
+                view.truckCentres = 12.6;
+                view.body.push_back({Spawn("Hopper", "assets/models/stock/hopperbody/hopperbody.fbx.azmodel", "assets/materials/hopperbody.azmaterial")});
+            }
+            else
+            {
+                view.truckCentres = 12.3;  // 40 ft 6 in
+                view.body.push_back({Spawn("Boxcar", "assets/models/stock/boxcarbody/boxcarbody.fbx.azmodel", "assets/materials/boxcarbody.azmaterial")});
+            }
+            view.frontTruck.entity = Spawn("Truck", truck, "assets/materials/stocktruck.azmaterial");
+            view.rearTruck.entity = Spawn("Truck", truck, "assets/materials/stocktruck.azmaterial");
+            m_cars.push_back(view);
+        }
+        PlaceTrain();
+    }
+
+    void TestLineComponent::PlaceTrain()
+    {
+        const auto& cars = m_train->Cars();
+        for (size_t i = 0; i < cars.size() && i < m_cars.size(); ++i)
+        {
+            CarView& view = m_cars[i];
+            const double half = view.truckCentres * 0.5;
+            const AZ::Transform front = OnTrack(cars[i].position + half, 0);
+            const AZ::Transform rear = OnTrack(cars[i].position - half, 0);
+            if (view.frontTruck.entity)
+                AZ::TransformBus::Event(view.frontTruck.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, front);
+            if (view.rearTruck.entity)
+                AZ::TransformBus::Event(view.rearTruck.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, rear);
+            // The body sits on its two trucks: centred between them, pointing from the rear one to the front one, so
+            // on a curve it overhangs the inside of the curve at its middle and the outside at its ends, like a real car.
+            const AZ::Vector3 mid = (front.GetTranslation() + rear.GetTranslation()) * 0.5f;
+            const AZ::Vector3 up = (front.GetBasisZ() + rear.GetBasisZ()).GetNormalized();
+            const AZ::Transform body = AZ::Transform::CreateFromQuaternionAndTranslation(
+                Frame(front.GetTranslation() - rear.GetTranslation(), up), mid);
+            for (Piece& p : view.body)
+            {
+                if (p.entity)
+                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, body * p.local);
+            }
+        }
+    }
+
+    bool TestLineComponent::OnInputChannelEventFiltered(const AzFramework::InputChannel& input)
+    {
+        using Key = AzFramework::InputDeviceKeyboard::Key;
+        using Mouse = AzFramework::InputDeviceMouse;
+        const AzFramework::InputChannelId& id = input.GetInputChannelId();
+        const bool began = input.IsStateBegan();
+        const bool held = input.IsActive();
+        auto& c = m_controls;
+
+        if (id == Mouse::Movement::X && m_looking) { m_lookYaw -= input.GetValue() * 0.0025f; return false; }
+        if (id == Mouse::Movement::Y && m_looking) { m_lookPitch = AZ::GetClamp(m_lookPitch - input.GetValue() * 0.0025f, -1.2f, 1.0f); return false; }
+        if (id == Mouse::Button::Right) { m_looking = held; return false; }
+
+        if (id == Key::Function01 && began) { m_easyMode = !m_easyMode; m_easySpeed = std::fabs(m_train->Speed()); return true; }
+        if ((id == Key::EditTab || id == Key::AlphanumericC) && began)
+        {
+            m_view = View((int(m_view) + 1) % int(View::Count));
+            m_linesideAt = -1;
+            return true;
+        }
+        if (id == Key::EditSpace) { c.horn = held; return true; }
+        if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
+        if (id == Key::AlphanumericH && began) { c.headlight = !c.headlight; return true; }
+        if (id == Key::AlphanumericX) { c.sand = held; return true; }
+        if (id == Key::EditBackspace && began) { c.emergency = !c.emergency; return true; }
+
+        if (m_easyMode)
+        {
+            if (id == Key::AlphanumericW) { m_speedUp = held; return true; }
+            if (id == Key::AlphanumericS) { m_speedDown = held; return true; }
+            if (id == Key::AlphanumericD && began) { m_easySpeed = std::fabs(m_easySpeed); return true; }
+            if (id == Key::AlphanumericA && began) { m_easySpeed = -std::fabs(m_easySpeed); return true; }
+            if (id == Key::PunctuationBracketR) { m_brakeMore = held; return true; }
+            if (id == Key::PunctuationBracketL) { m_brakeLess = held; return true; }
+            return false;
+        }
+        // Full sim: the throttle and reverser click one notch at a time, the brakes move while you hold the key.
+        if (id == Key::AlphanumericW && began) { c.throttle = AZ::GetMin(8, c.throttle + 1); if (c.throttle > 0) c.dynamicBrake = 0; return true; }
+        if (id == Key::AlphanumericS && began) { c.throttle = AZ::GetMax(0, c.throttle - 1); return true; }
+        if (id == Key::AlphanumericD && began && c.throttle == 0)
+        {
+            c.reverser = c.reverser == Sim::Reverser::Reverse ? Sim::Reverser::Neutral : Sim::Reverser::Forward;
+            return true;
+        }
+        if (id == Key::AlphanumericA && began && c.throttle == 0)
+        {
+            c.reverser = c.reverser == Sim::Reverser::Forward ? Sim::Reverser::Neutral : Sim::Reverser::Reverse;
+            return true;
+        }
+        if (id == Key::PunctuationBracketR) { m_brakeMore = held; return true; }
+        if (id == Key::PunctuationBracketL) { m_brakeLess = held; return true; }
+        if (id == Key::PunctuationApostrophe) { m_indMore = held; return true; }
+        if (id == Key::PunctuationSemicolon) { m_indLess = held; return true; }
+        if (id == Key::PunctuationPeriod) { m_dynMore = held; return true; }
+        if (id == Key::PunctuationComma) { m_dynLess = held; return true; }
+        return false;
+    }
+
+    void TestLineComponent::OnTick(float deltaTime, [[maybe_unused]] AZ::ScriptTimePoint time)
+    {
+        const double dt = AZ::GetClamp(double(deltaTime), 0.0, 0.1);
+        m_time += dt;
+        auto& c = m_controls;
+        auto move = [dt](double& v, bool up, bool down, double rate)
+        {
+            if (up) v += rate * dt;
+            if (down) v -= rate * dt;
+            v = AZ::GetClamp(v, 0.0, 1.0);
+        };
+        Sim::Controls drive;
+        if (m_easyMode)
+        {
+            const double accel = 2.0 / Mph;  // the lever moves the asked-for speed 2 mph a second
+            if (m_speedUp) m_easySpeed += (m_easySpeed >= 0 ? accel : -accel) * dt;
+            if (m_speedDown) m_easySpeed -= (m_easySpeed >= 0 ? accel : -accel) * dt;
+            m_easySpeed = AZ::GetClamp(m_easySpeed, -10.0 / Mph, 60.0 / Mph);
+            move(m_easyBrake, m_brakeMore, m_brakeLess, 0.5);
+            drive = m_easy.Drive(*m_train, m_easySpeed, m_easyBrake, dt);
+            drive.horn = c.horn; drive.bell = c.bell; drive.headlight = c.headlight; drive.sand = c.sand; drive.emergency = c.emergency;
+        }
+        else
+        {
+            move(c.trainBrake, m_brakeMore, m_brakeLess, 0.4);
+            move(c.independentBrake, m_indMore, m_indLess, 0.6);
+            move(c.dynamicBrake, m_dynMore && c.throttle == 0, m_dynLess, 0.5);
+            drive = c;
+        }
+        const double before = m_train->HeadPosition();
+        m_train->Step(dt, drive, m_weather);
+        m_odometer += std::fabs(m_train->HeadPosition() - before);
+        PlaceTrain();
+        UpdateCamera(float(dt));
+        DrawHud();
+    }
+
+    void TestLineComponent::UpdateCamera(float dt)
+    {
+        if (!m_camera.IsValid() || m_cars.empty() || m_cars.front().body.empty() || !m_cars.front().body.front().entity)
+        {
+            return;
+        }
+        AZ::Transform loco = AZ::Transform::CreateIdentity();
+        AZ::TransformBus::EventResult(loco, m_cars.front().body.front().entity->GetId(), &AZ::TransformBus::Events::GetWorldTM);
+        AZ::Transform view = loco;
+        if (m_view == View::Cab)
+        {
+            // The engineer's seat: the right-hand side of the cab, looking ahead through the windshield.
+            const AZ::Vector3 seat(22.3f * 0.5f - 4.3f, -0.75f, 1.55f + 2.35f);
+            view.SetTranslation(loco.TransformPoint(seat));
+            const AZ::Quaternion look = AZ::Quaternion::CreateRotationZ(m_lookYaw) * AZ::Quaternion::CreateRotationY(-m_lookPitch);
+            // the camera looks along its +Y; the loco faces +X
+            view.SetRotation(loco.GetRotation() * look * AZ::Quaternion::CreateRotationZ(-AZ::Constants::HalfPi));
+        }
+        else if (m_view == View::Chase)
+        {
+            static AZ::Vector3 smooth = AZ::Vector3::CreateZero();
+            const AZ::Vector3 want = loco.GetTranslation() - loco.GetBasisX() * 38.0f + AZ::Vector3(0, 0, 14.0f) + loco.GetBasisY() * 10.0f;
+            smooth = smooth.IsZero() ? want : smooth.Lerp(want, AZ::GetMin(1.0f, dt * 2.0f));
+            const AZ::Vector3 target = loco.GetTranslation() + AZ::Vector3(0, 0, 3.0f);
+            view = AZ::Transform::CreateLookAt(smooth, target);
+        }
+        else
+        {
+            const double head = m_train->HeadPosition();
+            if (m_linesideAt < 0 || head > m_linesideAt + 220 || head < m_linesideAt - 900)
+            {
+                m_linesideAt = AZ::GetMin(head + 350.0, m_track->Length() - 1.0);
+            }
+            const AZ::Transform spot = OnTrack(m_linesideAt, 0);
+            const AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * 11.0f + AZ::Vector3(0, 0, 2.2f);
+            view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
+        }
+        AZ::TransformBus::Event(m_camera, &AZ::TransformBus::Events::SetWorldTM, view);
+    }
+
+    void TestLineComponent::DrawHud()
+    {
+        auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get();
+        AZ::RPI::ViewportContextPtr viewport = viewports ? viewports->GetDefaultViewportContext() : nullptr;
+        auto* fonts = AZ::Interface<AzFramework::FontQueryInterface>::Get();
+        AzFramework::FontDrawInterface* font = fonts ? fonts->GetDefaultFontDrawInterface() : nullptr;
+        if (!viewport || !font || !viewport->GetRenderScene())
+        {
+            return;
+        }
+        const AzFramework::WindowSize size = viewport->GetViewportSize();
+        const float w = float(size.m_width), h = float(size.m_height);
+        const float unit = h / 1080.0f;
+
+        // A dark panel behind the gauges.
+        if (AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(viewport->GetRenderScene()))
+        {
+            const int32_t overlay = draw->GetOrAdd2DViewProjOverride();
+            const float x0 = 24 * unit / w, y0 = 24 * unit / h, x1 = 470 * unit / w, y1 = 410 * unit / h;
+            const AZ::Vector3 pts[6] = {AZ::Vector3(x0, y0, 0), AZ::Vector3(x1, y0, 0), AZ::Vector3(x1, y1, 0),
+                                        AZ::Vector3(x0, y0, 0), AZ::Vector3(x1, y1, 0), AZ::Vector3(x0, y1, 0)};
+            const AZ::Color panel(0.02f, 0.03f, 0.04f, 0.62f);
+            AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
+            args.m_verts = pts;
+            args.m_vertCount = 6;
+            args.m_colors = &panel;
+            args.m_colorCount = 1;
+            args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
+            args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::Off;
+            args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
+            args.m_viewProjectionOverrideIndex = overlay;
+            draw->DrawTriangles(args);
+        }
+
+        float y = 44 * unit;
+        auto line = [&](const AZStd::string& text, const AZ::Color& colour, float scale = 1.0f)
+        {
+            AzFramework::TextDrawParameters p;
+            p.m_drawViewportId = viewport->GetId();
+            p.m_position = AZ::Vector3(44 * unit, y + 14 * unit * scale, 1.0f);
+            p.m_color = colour;
+            p.m_textSizeFactor = 22.0f * unit * scale;
+            p.m_hAlign = AzFramework::TextHorizontalAlignment::Left;
+            p.m_vAlign = AzFramework::TextVerticalAlignment::Center;
+            font->DrawScreenAlignedText2d(p, text);
+            y += 30 * unit * scale;
+        };
+        const AZ::Color white(0.95f, 0.95f, 0.92f, 1), dim(0.7f, 0.72f, 0.75f, 1), amber(1.0f, 0.72f, 0.25f, 1), red(1, 0.35f, 0.3f, 1);
+        const auto& lead = m_train->Cars().front();
+        const Sim::TrackPoint here = m_track->At(m_train->HeadPosition());
+        line(AZStd::string::format("%.0f mph", std::fabs(m_train->Speed()) * Mph), white, 2.0f);
+        const char* reverser = m_controls.reverser == Sim::Reverser::Forward ? "Forward" : (m_controls.reverser == Sim::Reverser::Reverse ? "Reverse" : "Neutral");
+        if (m_easyMode)
+        {
+            line(AZStd::string::format("Easy  ·  asking %.0f mph  ·  brake %.0f%%", m_easySpeed * Mph, m_easyBrake * 100), amber);
+        }
+        else
+        {
+            line(AZStd::string::format("Notch %d  ·  %s  ·  dynamic %.0f%%", m_controls.throttle, reverser, m_controls.dynamicBrake * 100), white);
+        }
+        line(AZStd::string::format("Amps %.0f%s", m_train->Amps(), m_train->Slipping() ? "   WHEEL SLIP" : ""), m_train->Slipping() ? red : white);
+        line(AZStd::string::format("Brake pipe %.0f  ·  cylinder %.0f psi", lead.brakePipe, lead.cylinder), white);
+        line(AZStd::string::format("Equalizing %.0f  ·  main %.0f psi", m_train->EqualizingReservoir(), m_train->MainReservoir()), dim);
+        line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
+            m_controls.emergency ? "  ·  EMERGENCY" : ""), m_controls.emergency ? red : dim);
+        line(AZStd::string::format("Grade %+.1f%%  ·  milepost %.2f", here.grade * 100, m_train->HeadPosition() / MetresPerMile), white);
+        line(AZStd::string::format("%.0f t  ·  %zu cars  ·  %.1f mi driven", m_train->TotalMass() / 1000, m_train->Cars().size(), m_odometer / MetresPerMile), dim);
+        line(AZStd::string::format("%s%s%s", m_controls.headlight ? "Headlight  " : "", m_controls.bell ? "Bell  " : "", m_controls.horn ? "HORN" : ""), dim);
+        y += 6 * unit;
+        line(m_easyMode ? "W/S speed  [ ] brake  A/D direction  F1 full sim  Tab view" :
+                          "W/S throttle  A/D reverser  [ ] train brake  ; ' independent  , . dynamic", dim, 0.75f);
+        line("Space horn  B bell  H light  X sand  Backspace emergency  F1 easy  Tab view  RMB look", dim, 0.75f);
+    }
+}

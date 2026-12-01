@@ -56,7 +56,7 @@ namespace IronHorizon::Sim
         double m_designSpeed = 22.0;  // about 50 mph
     };
 
-    // The first test line from the design notes: a few miles of single track on real-scale ground, with a
-    // 1.8% climb, two curves, and level stretches at both ends for starting and stopping.
+    // The first test line (Tools/make_line.py): about 24.5 miles up the side of a snowy mountain, through tunnels,
+    // over the top and back down, at real scale; level yards at both ends, a 2% ruling grade, 300 m horseshoes.
     std::vector<Vec3> TestLinePoints();
 }

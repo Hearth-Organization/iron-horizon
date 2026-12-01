@@ -49,24 +49,26 @@ static Train MakeTrain(const TrackSpline& track, int cars, bool loaded, double h
 
 int main()
 {
-    // ---- Track ----
+    // ---- Track: the mountain line ----
     const TrackSpline line(TestLinePoints());
-    Check(std::fabs(line.Length() - 6400.0) < 130.0, "test line is about 6.4 km (4 miles)", line.Length());
-    double top = -1e9, steepest = 0;
+    const double miles = line.Length() / 1609.344;
+    Check(miles > 23 && miles < 26, "the mountain line is about 24.5 real miles", miles);
+    double top = -1e9, steepest = 0, tightest = 1e9;
     for (double s = 0; s < line.Length(); s += 10)
     {
         const TrackPoint p = line.At(s);
         top = std::max(top, p.position.z);
-        steepest = std::max(steepest, p.grade);
+        steepest = std::max(steepest, std::fabs(p.grade));
+        if (p.radius > 0) tightest = std::min(tightest, p.radius);
     }
-    Check(top > 30 && top < 42, "the summit is about 36 m up", top);
-    Check(std::fabs(steepest - 0.018) < 0.0015, "the steepest grade is 1.8%", steepest * 100);
-    const TrackPoint curve = line.At(800 + 350);
-    Check(curve.radius > 780 && curve.radius < 1020, "the first curve is about 900 m radius", curve.radius);
-    Check(line.At(300).radius == 0, "the yard end is straight");
+    Check(top > 330 && top < 360, "it tops out about 348 m (1,142 ft) above the valleys", top);
+    Check(steepest < 0.0205, "no grade steeper than 2%", steepest * 100);
+    Check(tightest > 280 && tightest < 330, "the horseshoes are about 300 m radius", tightest);
+    Check(line.At(300).radius == 0 && line.At(300).grade == 0, "the west valley yard is level and straight");
     Check(std::fabs(line.At(1500).forward.Length() - 1.0) < 1e-6, "forward is a unit vector");
-    Check(std::fabs(curve.bank) > 0.01 && std::fabs(curve.bank) <= std::asin(0.1524 / TrackSpline::Gauge) + 1e-9,
-          "curves are banked, at most 6 inches", std::fabs(curve.bank));
+    const TrackPoint horseshoe = line.At(306 * 20.0 + 470);
+    Check(std::fabs(horseshoe.bank) > 0.01 && std::fabs(horseshoe.bank) <= std::asin(0.1524 / TrackSpline::Gauge) + 1e-9,
+          "curves are banked, at most 6 inches", std::fabs(horseshoe.bank));
 
     // A long straight level track for the tests that aren't about the hill.
     const TrackSpline level({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
@@ -92,24 +94,21 @@ int main()
         std::printf("     train: %.0f t\n", train.TotalMass() / 1000);
     }
 
-    // ---- The climb: a heavy train stalls, a light one makes it ----
+    // ---- The climb: a heavy train stalls on the 2%, a light one makes it ----
     {
         Controls c;
         c.reverser = Reverser::Forward;
         c.throttle = 8;
         c.sand = true;
-        Train heavy = MakeTrain(line, 40, true, 2700);
+        const double onTheGrade = 2600;  // well up the climb, the whole train on 2%
+        Train heavy = MakeTrain(line, 40, true, onTheGrade);
         Run(heavy, [&](double) { return c; }, [] { return false; }, 300);
-        Check(heavy.HeadPosition() < 2800, "40 loaded cars stall on 1.8% with one unit (m gained)", heavy.HeadPosition() - 2700);
+        Check(heavy.HeadPosition() < onTheGrade + 100, "40 loaded cars stall on the 2% with one unit (m gained)", heavy.HeadPosition() - onTheGrade);
 
-        Train medium = MakeTrain(line, 24, true, 2700);
-        double fastest = 0;
-        Run(medium, [&](double) { return c; }, [&] { fastest = std::max(fastest, medium.Speed()); return medium.HeadPosition() > 3400; }, 900);
-        Check(Mph(fastest) < 14, "24 loaded cars only crawl up it (mph)", Mph(fastest));
-
-        Train light = MakeTrain(line, 10, false, 1950);
-        Run(light, [&](double) { return c; }, [&] { return light.HeadPosition() > 3700; }, 900);
-        Check(light.HeadPosition() > 3700, "10 empty cars climb the hill", light.HeadPosition());
+        Train light = MakeTrain(line, 10, false, onTheGrade);
+        Run(light, [&](double) { return c; }, [&] { return light.HeadPosition() > onTheGrade + 1500; }, 900);
+        Check(light.HeadPosition() > onTheGrade + 1500, "10 empty cars climb it", light.HeadPosition() - onTheGrade);
+        Check(Mph(light.Speed()) > 10, "and keep moving at a fair speed (mph)", Mph(light.Speed()));
     }
 
     // ---- Braking ----

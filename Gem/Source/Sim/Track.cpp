@@ -1,4 +1,5 @@
 #include "Track.h"
+#include "TestLineData.h"
 
 #include <algorithm>
 #include <cmath>
@@ -107,40 +108,12 @@ namespace IronHorizon::Sim
 
     std::vector<Vec3> TestLinePoints()
     {
-        // Positive curvature turns left. Laid out like a surveyor would: stretches of a set length, curve and grade, joined by easements
-        // (spirals for curves, vertical curves for grades) so nothing changes all at once.
-        struct Stretch { double length, curvature, grade; };
-        const std::vector<Stretch> line = {
-            {800, 0, 0},              // the yard end, level, for starting
-            {700, -1.0 / 900.0, 0},   // a right-hand curve, 900 m radius
-            {400, 0, 0.004},          // easing into the hill
-            {1600, 0, 0.018},         // the climb: 1.8%, enough to feel the weight of the train
-            {600, 1.0 / 700.0, 0.010},  // a left-hand curve near the top, 700 m radius
-            {500, 0, 0},              // the summit
-            {900, 0, -0.012},         // down the other side
-            {900, 0, 0},              // level at the far end, for stopping (the siding goes here)
-        };
+        // Tools/make_line.py: up the side of a snowy mountain through tunnels, over the top and back down.
         std::vector<Vec3> points;
-        const double step = 20.0;
-        double x = 0, y = 0, z = 0, heading = 0;
-        double curvature = 0, grade = 0;
-        points.push_back({x, y, z});
-        for (const Stretch& stretch : line)
+        points.reserve(TestLineData::Count);
+        for (const auto& p : TestLineData::Points)
         {
-            const double easement = 120.0;
-            const double startCurvature = curvature, startGrade = grade;
-            for (double d = step; d <= stretch.length + 1e-6; d += step)
-            {
-                const double e = std::min(1.0, d / easement);
-                const double smooth = e * e * (3 - 2 * e);
-                curvature = startCurvature + (stretch.curvature - startCurvature) * smooth;
-                grade = startGrade + (stretch.grade - startGrade) * smooth;
-                heading += curvature * step;
-                x += std::cos(heading) * step;
-                y += std::sin(heading) * step;
-                z += grade * step;
-                points.push_back({x, y, z});
-            }
+            points.push_back({p[0], p[1], p[2]});
         }
         return points;
     }

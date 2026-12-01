@@ -2,6 +2,7 @@
 #include <AzCore/Module/Module.h>
 
 #include "IronHorizonSystemComponent.h"
+#include "Game/TestLineComponent.h"
 
 #include <IronHorizon/IronHorizonTypeIds.h>
 
@@ -19,6 +20,7 @@ namespace IronHorizon
         {
             m_descriptors.insert(m_descriptors.end(), {
                 IronHorizonSystemComponent::CreateDescriptor(),
+                TestLineComponent::CreateDescriptor(),
             });
         }
 

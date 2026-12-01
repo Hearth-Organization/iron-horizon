@@ -1,0 +1,91 @@
+#pragma once
+// Iron Horizon: the mountain test line in the game. Put on one entity in the level, with the level's camera.
+//
+// It lays the world out from the files Tools/make_world.py made (terrain tiles, tunnels, 10 m track panels bent
+// piece by piece along the curve), puts the train on the rails, runs the physics (Sim/Train) every frame, moves every
+// car and truck to where the physics says, and lets you drive: full sim (throttle, reverser, train brake,
+// independent, dynamic, sand, horn, bell, lights) or easy controls (one speed lever, one brake), with cab, chase and
+// lineside cameras and a HUD.
+
+#include <AzCore/Component/Component.h>
+#include <AzCore/Component/EntityId.h>
+#include <AzCore/Component/TickBus.h>
+#include <AzCore/Math/Transform.h>
+#include <AzCore/std/containers/vector.h>
+#include <AzCore/std/smart_ptr/unique_ptr.h>
+#include <AzFramework/Input/Events/InputChannelEventListener.h>
+
+#include "../Sim/Track.h"
+#include "../Sim/Train.h"
+
+namespace AZ
+{
+    class Entity;
+}
+
+namespace IronHorizon
+{
+    class TestLineComponent
+        : public AZ::Component
+        , public AZ::TickBus::Handler
+        , public AzFramework::InputChannelEventListener
+    {
+    public:
+        AZ_COMPONENT(TestLineComponent, "{6B0E2A51-3C47-4F1D-9A8B-2E5D7C9F1A34}");
+        static void Reflect(AZ::ReflectContext* context);
+
+        void Activate() override;
+        void Deactivate() override;
+
+        void OnTick(float deltaTime, AZ::ScriptTimePoint time) override;
+        bool OnInputChannelEventFiltered(const AzFramework::InputChannel& inputChannel) override;
+
+    private:
+        struct Piece
+        {
+            AZ::Entity* entity = nullptr;
+            AZ::Transform local = AZ::Transform::CreateIdentity();  // offset from the car body or truck
+        };
+        struct CarView
+        {
+            AZStd::vector<Piece> body;
+            Piece frontTruck, rearTruck;
+            double truckCentres = 0;  // distance between truck centres, m
+        };
+        enum class View { Cab, Chase, Lineside, Count };
+
+        AZ::Entity* Spawn(const char* name, const char* model, const char* material);
+        void BuildWorld();
+        void BuildTrain();
+        void PlaceTrain();
+        void UpdateCamera(float dt);
+        void DrawHud();
+        AZ::Transform OnTrack(double distance, double up) const;
+
+        AZ::EntityId m_camera;
+        double m_startAt = 600.0;  // where the train starts, m along the line
+
+        AZStd::unique_ptr<Sim::TrackSpline> m_track;
+        AZStd::unique_ptr<Sim::Train> m_train;
+        Sim::Controls m_controls;
+        Sim::Weather m_weather;
+        Sim::EasyDriver m_easy;
+        bool m_easyMode = false;
+        double m_easySpeed = 0;     // m/s the easy lever asks for
+        double m_easyBrake = 0;
+
+        AZStd::vector<AZ::Entity*> m_world;
+        AZStd::vector<CarView> m_cars;
+
+        // held keys
+        bool m_brakeMore = false, m_brakeLess = false, m_indMore = false, m_indLess = false;
+        bool m_dynMore = false, m_dynLess = false, m_speedUp = false, m_speedDown = false;
+        float m_lookYaw = 0, m_lookPitch = 0;
+        bool m_looking = false;
+
+        View m_view = View::Cab;
+        double m_linesideAt = -1;   // where the lineside camera stands, m along the line
+        double m_time = 0;
+        double m_odometer = 0;
+    };
+}

@@ -1,0 +1,164 @@
+"""Iron Horizon's first test line: up the side of a snowy mountain and back down (the owner, Dec 1 2026: "go up the
+side of a mountain in snow, starts on the bottom and goes up thru some tunnels and then up on top of the mountain and
+then back down it. 1 mile in game should be the same as 1 mile in real life").
+
+Real scale throughout: metres, 1 m in the game is 1 m. Laid out like a surveyor would: stretches of a set length,
+curve and grade, joined by easements, with mountain-railroad limits (2% ruling grade, curves no tighter than 300 m).
+
+  - the west valley: a level yard to start in
+  - the climb up the north face: a long pull east, a horseshoe curve, back west higher up, a second horseshoe, then
+    east again to the top, through tunnels where rock spurs come down the mountainside
+  - over the top: a level stretch across the saddle between two peaks
+  - the descent down the south face, with its own horseshoes, to a level yard in the south valley
+
+Writes:
+  Assets/Lines/mountain.json        the line every 20 m (x, y, z), its stretches, tunnels, and the mountain's controls
+  Gem/Source/Sim/TestLineData.h     the same points for the game and the physics checks (Track.cpp TestLinePoints)
+
+usage: python3 Tools/make_line.py [--map out.png]
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+STEP = 20.0
+EASEMENT = 150.0
+R = 300.0      # horseshoe radius, m (about a 6 degree curve, normal for mountain railroads)
+GRADE = 0.02   # the ruling grade, 2%
+
+# (length m, curvature 1/m (+ turns left), grade, name)
+CLIMB = [
+    (1000, 0, 0, "West valley yard"),
+    (300, 0, GRADE * 0.5, "Easing onto the climb"),
+    (1600, 1 / 3000, GRADE, "Up the valley side"),
+    (1600, -1 / 2400, GRADE, "Along the north face"),
+    (1600, 1 / 3500, GRADE, "Along the north face"),
+    (math.pi * R, -1 / R, GRADE, "First horseshoe"),
+    (1300, 1 / 3000, GRADE, "Back west, higher up"),
+    (1300, -1 / 2800, GRADE, "Back west, higher up"),
+    (1200, 0, GRADE, "Back west, higher up"),
+    (math.pi * R, 1 / R, GRADE, "Second horseshoe"),
+    (1600, -1 / 3200, GRADE, "East toward the top"),
+    (1600, 1 / 2600, GRADE, "East toward the top"),
+    (1600, 0, GRADE, "East toward the top"),
+    (1400, -1 / 3000, GRADE, "Below the saddle"),
+    (math.pi / 2 * 600, -1 / 600, GRADE * 0.6, "Turning up onto the saddle"),
+]
+TOP = [
+    (1400, 0, 0, "Over the top"),
+    (math.pi / 2 * 600, -1 / 600, -GRADE * 0.5, "Off the saddle"),
+]
+DESCENT = [
+    (1600, 1 / 3000, -GRADE, "Down the south face"),
+    (1600, -1 / 2800, -GRADE, "Down the south face"),
+    (1500, 0, -GRADE, "Down the south face"),
+    (math.pi * R, 1 / R, -GRADE, "Third horseshoe"),
+    (1500, -1 / 3000, -GRADE, "East, lower down"),
+    (1500, 1 / 2600, -GRADE, "East, lower down"),
+    (1300, 0, -GRADE, "East, lower down"),
+    (math.pi * R, -1 / R, -GRADE, "Fourth horseshoe"),
+    (1600, 1 / 3000, -GRADE, "Down into the south valley"),
+    (1600, 0, -GRADE, "Down into the south valley"),
+    (None, 0, -GRADE, "Down to the valley floor"),  # as long as it takes to reach the valley floor at 2%
+    (1000, 0, 0, "South valley yard"),
+]
+START = (-7600.0, 5600.0, 0.0)
+
+
+def lay(stretches, x, y, z, heading, curvature, grade, out, names):
+    for length, want_c, want_g, name in stretches:
+        c0, g0 = curvature, grade
+        if length is None:
+            length = max(STEP, z / GRADE - EASEMENT / 2)  # reach the valley floor at the ruling grade, easing out
+        n = max(1, int(round(length / STEP)))
+        step = length / n
+        for i in range(1, n + 1):
+            d = i * step
+            e = min(1.0, d / EASEMENT)
+            smooth = e * e * (3 - 2 * e)
+            curvature = c0 + (want_c - c0) * smooth
+            grade = g0 + (want_g - g0) * smooth
+            heading += curvature * step
+            x += math.cos(heading) * step
+            y += math.sin(heading) * step
+            z = z + grade * step
+            out.append((x, y, z))
+            names.append(name)
+    return x, y, z, heading, curvature, grade
+
+
+def layout():
+    pts, names = [START], ["West valley yard"]
+    state = (*START, 0.0, 0.0, 0.0)
+    for part in (CLIMB, TOP, DESCENT):
+        state = lay(part, *state, pts, names)
+    return np.array(pts), names
+
+
+def check(pts):
+    """Mountain-railroad limits, and that no two parts of the line meet."""
+    d = np.diff(pts, axis=0)
+    run = np.hypot(d[:, 0], d[:, 1])
+    grade = d[:, 2] / run
+    heading = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    curv = np.abs(np.diff(heading)) / STEP
+    tight = 1 / max(curv.max(), 1e-9)
+    # clearance between parts of the line more than 1 km apart along it
+    n = len(pts)
+    worst = 1e9
+    for i in range(0, n, 5):
+        j = np.arange(n)
+        far = np.abs(j - i) * STEP > 1000
+        if not far.any():
+            continue
+        dist = np.hypot(*(pts[far, :2] - pts[i, :2]).T)
+        k = np.argmin(dist)
+        worst = min(worst, dist[k])
+    return {"length_m": float(run.sum()), "length_miles": float(run.sum() / 1609.344),
+            "steepest_grade_pct": float(np.abs(grade).max() * 100), "tightest_curve_m": float(tight),
+            "summit_m": float(pts[:, 2].max()), "closest_other_track_m": float(worst)}
+
+
+def write(pts, names, info):
+    lines = ROOT / "Assets" / "Lines"
+    lines.mkdir(parents=True, exist_ok=True)
+    json.dump({"name": "Mountain test line", "step": STEP, "info": info,
+               "points": [[round(float(a), 3) for a in p] for p in pts], "names": names},
+              open(lines / "mountain.json", "w"))
+    header = ROOT / "Gem" / "Source" / "Sim" / "TestLineData.h"
+    rows = ",\n".join("        {%.3f, %.3f, %.3f}" % tuple(p) for p in pts)
+    header.write_text(
+        "#pragma once\n// Made by Tools/make_line.py: the mountain test line every 20 m (x, y, z in metres). Don't edit by hand.\n"
+        f"// {info['length_miles']:.1f} miles, summit {info['summit_m']:.0f} m, steepest grade {info['steepest_grade_pct']:.2f}%, "
+        f"tightest curve {info['tightest_curve_m']:.0f} m.\n\n"
+        "namespace IronHorizon::Sim::TestLineData\n{\n"
+        f"    inline constexpr int Count = {len(pts)};\n"
+        "    inline constexpr double Points[Count][3] = {\n" + rows + "\n    };\n}\n")
+
+
+def draw_map(pts, path):
+    from PIL import Image, ImageDraw
+    lo, hi = pts[:, :2].min(0) - 800, pts[:, :2].max(0) + 800
+    scale = 1400 / (hi - lo).max()
+    w, h = int((hi - lo)[0] * scale), int((hi - lo)[1] * scale)
+    img = Image.new("RGB", (w, h), (232, 238, 244))
+    g = ImageDraw.Draw(img)
+    top = pts[:, 2].max()
+    xy = [((p[0] - lo[0]) * scale, h - (p[1] - lo[1]) * scale) for p in pts]
+    for a, b, p in zip(xy, xy[1:], pts):
+        t = p[2] / top
+        g.line([a, b], fill=(int(40 + 180 * t), int(60 + 40 * (1 - t)), int(160 * (1 - t))), width=4)
+    img.save(path)
+
+
+if __name__ == "__main__":
+    pts, names = layout()
+    info = check(pts)
+    print(json.dumps(info, indent=1))
+    write(pts, names, info)
+    if "--map" in sys.argv:
+        draw_map(pts, sys.argv[sys.argv.index("--map") + 1])
