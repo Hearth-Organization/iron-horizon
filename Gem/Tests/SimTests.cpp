@@ -80,7 +80,7 @@ int main()
         c.reverser = Reverser::Forward;
         c.throttle = 8;
         const double t = Run(train, [&](double) { return c; }, [&] { return train.Speed() > 8.94; }, 900);
-        Check(t > 60 && t < 600, "20 loaded cars reach 20 mph on the level in notch 8 (s)", t);
+        Check(t > 40 && t < 600, "20 loaded cars reach 20 mph on the level in notch 8 (s)", t);
         bool ordered = true;
         for (size_t i = 1; i < train.Cars().size(); ++i)
         {

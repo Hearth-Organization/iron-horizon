@@ -60,9 +60,15 @@ namespace IronHorizon
         void PlaceTrain();
         void UpdateCamera(float dt);
         void DrawHud();
+        void PlaceLights(const AZ::Transform& loco);
         AZ::Transform OnTrack(double distance, double up) const;
 
         AZ::EntityId m_camera;
+        AZ::EntityId m_environment;              // the level's Atom Default Environment, for the photoreal look
+        AZStd::vector<AZ::EntityId> m_lights;    // headlight L, R, ditch light L, R (spot lights in the level)
+        bool m_photoreal = false;
+        bool m_lightsOn = true;
+        AZStd::vector<float> m_lightIntensity;
         double m_startAt = 600.0;  // where the train starts, m along the line
 
         AZStd::unique_ptr<Sim::TrackSpline> m_track;

@@ -81,7 +81,7 @@
   {
    "name": "Near_m6240_m3360",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 10.0
   },
   {
@@ -261,7 +261,7 @@
   {
    "name": "Near_m4800_5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 10.0
   },
   {
@@ -435,7 +435,7 @@
   {
    "name": "Near_m3360_m2400",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 10.0
   },
   {
@@ -981,7 +981,7 @@
   {
    "name": "Near_m480_m1440",
    "snow": true,
-   "rock": false,
+   "rock": true,
    "cell": 10.0
   },
   {
@@ -1323,19 +1323,19 @@
   {
    "name": "Far_m11520_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m11520_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m11520_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1365,31 +1365,31 @@
   {
    "name": "Far_m9600_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m9600_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m9600_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m9600_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m9600_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1419,31 +1419,31 @@
   {
    "name": "Far_m7680_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m7680_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m7680_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m7680_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m7680_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1473,31 +1473,31 @@
   {
    "name": "Far_m5760_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m5760_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m5760_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m5760_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m5760_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1533,25 +1533,25 @@
   {
    "name": "Far_m3840_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m3840_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m3840_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m3840_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1563,7 +1563,7 @@
   {
    "name": "Far_m3840_7680",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1593,19 +1593,19 @@
   {
    "name": "Far_m1920_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m1920_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_m1920_5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1629,43 +1629,43 @@
   {
    "name": "Far_0_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_0_7680",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1677,49 +1677,49 @@
   {
    "name": "Far_1920_m5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_1920_7680",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
@@ -1731,49 +1731,49 @@
   {
    "name": "Far_3840_m5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_m3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_m1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_0",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_1920",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_3840",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_5760",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   },
   {
    "name": "Far_3840_7680",
    "snow": true,
-   "rock": true,
+   "rock": false,
    "cell": 60.0
   }
  ],
@@ -1791,7 +1791,7 @@
    14100.0
   ],
   [
-   23496.0,
+   23500.0,
    23700.0
   ],
   [

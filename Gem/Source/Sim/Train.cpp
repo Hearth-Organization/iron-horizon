@@ -92,7 +92,7 @@ namespace IronHorizon::Sim
     {
         // Curtius-Kniffler: grip falls off with speed. Wet rail loses about a third; sand gives most of it back.
         const double kmh = std::fabs(car.speed) * 3.6;
-        double mu = 0.9 * (0.161 + 7.5 / (kmh + 44.0));
+        double mu = (car.isLocomotive ? car.loco.adhesionFactor : 0.9) * (0.161 + 7.5 / (kmh + 44.0));
         if (weather.wetRail) mu *= 0.65;
         if (controls.sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
         return mu;
@@ -245,7 +245,7 @@ namespace IronHorizon::Sim
                     if (effort > grip)
                     {
                         car.slipping = true;
-                        effort = grip * 0.85;  // the wheel slip control cuts power back
+                        effort = grip * car.loco.slipCut;  // the wheel slip control cuts power back
                     }
                     car.tractiveEffort = effort;
                     drive[i] += effort * direction;
@@ -340,9 +340,9 @@ namespace IronHorizon::Sim
     CarSpec SixAxleDiesel()
     {
         CarSpec car;
-        car.name = "Six-axle road diesel";
-        car.length = 22.3;  // 73 ft
-        car.emptyMass = 195000;
+        car.name = "Six-axle AC road diesel";
+        car.length = 22.6;  // 74 ft
+        car.emptyMass = 188000;  // 415,000 lb
         car.axles = 6;
         car.frontalDrag = 8.0;
         car.brakeRatio = 0.10;

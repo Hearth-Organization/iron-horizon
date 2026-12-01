@@ -30,8 +30,10 @@ namespace IronHorizon::Sim
 
     struct LocomotiveSpec
     {
-        double power = 3.28e6;       // W at the rail in notch 8 (about 4,400 hp)
-        double maxTractiveEffort = 800e3; // N starting (about 180,000 lbf)
+        double power = 3.20e6;       // W at the rail in notch 8 (a 4,400 hp engine, after the generator and motors)
+        double maxTractiveEffort = 850e3; // N starting (about 191,000 lbf, AC traction)
+        double adhesionFactor = 1.0; // AC traction's creep control holds the rail better than DC (about 0.9)
+        double slipCut = 0.92;       // how much of the grip the slip control keeps once the wheels let go
         double dynamicBrakeForce = 400e3; // N at its best speed
         double dynamicBrakePower = 3.0e6; // W it can turn into heat
         double maxAmps = 1300;       // what the load meter reads at full tractive effort

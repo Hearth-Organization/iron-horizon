@@ -7,6 +7,10 @@ set(FILES
     Source/Game/TestLineComponent.cpp
     Source/Game/TestLineComponent.h
     Source/Game/WorldAssets.h
+    Source/Render/Photoreal.cpp
+    Source/Render/Photoreal.h
+    Source/Render/RayTracing.cpp
+    Source/Render/RayTracing.h
     Source/Sim/Track.cpp
     Source/Sim/TestLineData.h
     Source/Sim/Track.h

@@ -21,7 +21,11 @@
                 "Child Entity Order": [
                     "Entity_[1176639161715]",
                     "Entity_[920147988522]",
-                    "Entity_[928737923999]"
+                    "Entity_[928737923999]",
+                    "Entity_[928442950000]",
+                    "Entity_[928442950001]",
+                    "Entity_[928442950002]",
+                    "Entity_[928442950003]"
                 ]
             },
             "Component_[15230859088967841193]": {
@@ -273,9 +277,14 @@
                     "Id": 7378860763541895402,
                     "Controller": {
                         "Configuration": {
-                            "Intensity": 1.0,
+                            "Intensity": 0.5,
                             "CameraEntityId": "",
-                            "ShadowFilterMethod": 1
+                            "ShadowFilterMethod": 1,
+                            "Color": [
+                                1.0,
+                                0.64,
+                                0.4
+                            ]
                         }
                     }
                 },
@@ -290,9 +299,9 @@
                             13.487043380737305
                         ],
                         "Rotate": [
-                            -76.13099670410156,
-                            -0.847000002861023,
-                            -15.8100004196167
+                            -3.0,
+                            0.0,
+                            95.0
                         ]
                     }
                 },
@@ -303,6 +312,10 @@
                 "Component_[952797371922080273]": {
                     "$type": "EditorPendingCompositionComponent",
                     "Id": 952797371922080273
+                },
+                "EditorPhysicalSkyComponent": {
+                    "$type": "AZ::Render::EditorPhysicalSkyComponent",
+                    "Id": 754979243648949243
                 }
             }
         },
@@ -310,21 +323,6 @@
             "Id": "Entity_[1180934129011]",
             "Name": "Global Sky",
             "Components": {
-                "Component_[11231930600558681245]": {
-                    "$type": "AZ::Render::EditorHDRiSkyboxComponent",
-                    "Id": 11231930600558681245,
-                    "Controller": {
-                        "Configuration": {
-                            "CubemapAsset": {
-                                "assetId": {
-                                    "guid": "{215E47FD-D181-5832-B1AB-91673ABF6399}",
-                                    "subId": 1000
-                                },
-                                "assetHint": "lightingpresets/highcontrast/goegap_4k_skyboxcm.exr.streamingimage"
-                            }
-                        }
-                    }
-                },
                 "Component_[1428633914413949476]": {
                     "$type": "EditorLockComponent",
                     "Id": 1428633914413949476
@@ -433,7 +431,358 @@
                     "m_template": {
                         "$type": "TestLineComponent",
                         "Camera": "Entity_[920147988522]",
-                        "StartAt": 600.0
+                        "StartAt": 600.0,
+                        "Lights": [
+                            "Entity_[928442950000]",
+                            "Entity_[928442950001]",
+                            "Entity_[928442950002]",
+                            "Entity_[928442950003]"
+                        ],
+                        "Environment": "Entity_[1176639161715]"
+                    }
+                }
+            }
+        },
+        "Entity_[928442950000]": {
+            "Id": "Entity_[928442950000]",
+            "Name": "Headlight L",
+            "Components": {
+                "AZ::Render::EditorAreaLightComponent": {
+                    "$type": "AZ::Render::EditorAreaLightComponent",
+                    "Id": 8742514861359412280,
+                    "Controller": {
+                        "Configuration": {
+                            "LightType": 2,
+                            "Color": [
+                                1.0,
+                                0.9,
+                                0.74
+                            ],
+                            "Intensity": 150000.0,
+                            "AttenuationRadiusMode": 0,
+                            "AttenuationRadius": 450.0,
+                            "EnableShutters": true,
+                            "InnerShutterAngleDegrees": 5.0,
+                            "OuterShutterAngleDegrees": 11.0,
+                            "Enable Shadow": true
+                        }
+                    }
+                },
+                "EditorDisabledCompositionComponent": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 3641603982383516983
+                },
+                "EditorDiskShapeComponent": {
+                    "$type": "EditorDiskShapeComponent",
+                    "Id": 445363681616962640,
+                    "ShapeColor": [
+                        1.0,
+                        0.8999999761581421,
+                        0.75,
+                        1.0
+                    ],
+                    "DiskShape": {
+                        "Configuration": {
+                            "Radius": 0.12
+                        }
+                    }
+                },
+                "EditorEntityIconComponent": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 7574918311415852851
+                },
+                "EditorEntitySortComponent": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 868196408185819179
+                },
+                "EditorInspectorComponent": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 5375270654777870840
+                },
+                "EditorLockComponent": {
+                    "$type": "EditorLockComponent",
+                    "Id": 8390539026135319669
+                },
+                "EditorOnlyEntityComponent": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 1980241222855773941
+                },
+                "EditorPendingCompositionComponent": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 792723338049442008
+                },
+                "EditorVisibilityComponent": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 3856957380441106266
+                },
+                "TransformComponent": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 2219724388333390735,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -7000.0,
+                            5600.0,
+                            3.0
+                        ]
+                    }
+                }
+            }
+        },
+        "Entity_[928442950001]": {
+            "Id": "Entity_[928442950001]",
+            "Name": "Headlight R",
+            "Components": {
+                "AZ::Render::EditorAreaLightComponent": {
+                    "$type": "AZ::Render::EditorAreaLightComponent",
+                    "Id": 5082513832886728665,
+                    "Controller": {
+                        "Configuration": {
+                            "LightType": 2,
+                            "Color": [
+                                1.0,
+                                0.9,
+                                0.74
+                            ],
+                            "Intensity": 150000.0,
+                            "AttenuationRadiusMode": 0,
+                            "AttenuationRadius": 450.0,
+                            "EnableShutters": true,
+                            "InnerShutterAngleDegrees": 5.0,
+                            "OuterShutterAngleDegrees": 11.0,
+                            "Enable Shadow": true
+                        }
+                    }
+                },
+                "EditorDisabledCompositionComponent": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 545198181100374566
+                },
+                "EditorDiskShapeComponent": {
+                    "$type": "EditorDiskShapeComponent",
+                    "Id": 5215389816265151663,
+                    "ShapeColor": [
+                        1.0,
+                        0.8999999761581421,
+                        0.75,
+                        1.0
+                    ],
+                    "DiskShape": {
+                        "Configuration": {
+                            "Radius": 0.12
+                        }
+                    }
+                },
+                "EditorEntityIconComponent": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 8738681121152269347
+                },
+                "EditorEntitySortComponent": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 5816497446257569881
+                },
+                "EditorInspectorComponent": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 5377197318101497525
+                },
+                "EditorLockComponent": {
+                    "$type": "EditorLockComponent",
+                    "Id": 570576685538020777
+                },
+                "EditorOnlyEntityComponent": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 5400666402170143951
+                },
+                "EditorPendingCompositionComponent": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 457380681191578132
+                },
+                "EditorVisibilityComponent": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 2039119943687723724
+                },
+                "TransformComponent": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 5134327459162675120,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -7000.0,
+                            5600.0,
+                            3.0
+                        ]
+                    }
+                }
+            }
+        },
+        "Entity_[928442950002]": {
+            "Id": "Entity_[928442950002]",
+            "Name": "Ditch light L",
+            "Components": {
+                "AZ::Render::EditorAreaLightComponent": {
+                    "$type": "AZ::Render::EditorAreaLightComponent",
+                    "Id": 1228320887535867595,
+                    "Controller": {
+                        "Configuration": {
+                            "LightType": 2,
+                            "Color": [
+                                1.0,
+                                0.9,
+                                0.74
+                            ],
+                            "Intensity": 60000.0,
+                            "AttenuationRadiusMode": 0,
+                            "AttenuationRadius": 220.0,
+                            "EnableShutters": true,
+                            "InnerShutterAngleDegrees": 14.0,
+                            "OuterShutterAngleDegrees": 28.0,
+                            "Enable Shadow": true
+                        }
+                    }
+                },
+                "EditorDisabledCompositionComponent": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 3865875329656804758
+                },
+                "EditorDiskShapeComponent": {
+                    "$type": "EditorDiskShapeComponent",
+                    "Id": 4986947095633979044,
+                    "ShapeColor": [
+                        1.0,
+                        0.8999999761581421,
+                        0.75,
+                        1.0
+                    ],
+                    "DiskShape": {
+                        "Configuration": {
+                            "Radius": 0.12
+                        }
+                    }
+                },
+                "EditorEntityIconComponent": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 5265749391392088512
+                },
+                "EditorEntitySortComponent": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 5167461299025127992
+                },
+                "EditorInspectorComponent": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 6290364617955584047
+                },
+                "EditorLockComponent": {
+                    "$type": "EditorLockComponent",
+                    "Id": 950521141494289803
+                },
+                "EditorOnlyEntityComponent": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 5268430586848198545
+                },
+                "EditorPendingCompositionComponent": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 1732804360746816839
+                },
+                "EditorVisibilityComponent": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 898638452777906691
+                },
+                "TransformComponent": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 6568062526259002153,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -7000.0,
+                            5600.0,
+                            3.0
+                        ]
+                    }
+                }
+            }
+        },
+        "Entity_[928442950003]": {
+            "Id": "Entity_[928442950003]",
+            "Name": "Ditch light R",
+            "Components": {
+                "AZ::Render::EditorAreaLightComponent": {
+                    "$type": "AZ::Render::EditorAreaLightComponent",
+                    "Id": 5205378733842821175,
+                    "Controller": {
+                        "Configuration": {
+                            "LightType": 2,
+                            "Color": [
+                                1.0,
+                                0.9,
+                                0.74
+                            ],
+                            "Intensity": 60000.0,
+                            "AttenuationRadiusMode": 0,
+                            "AttenuationRadius": 220.0,
+                            "EnableShutters": true,
+                            "InnerShutterAngleDegrees": 14.0,
+                            "OuterShutterAngleDegrees": 28.0,
+                            "Enable Shadow": true
+                        }
+                    }
+                },
+                "EditorDisabledCompositionComponent": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 5709355792684156340
+                },
+                "EditorDiskShapeComponent": {
+                    "$type": "EditorDiskShapeComponent",
+                    "Id": 4578615535636952543,
+                    "ShapeColor": [
+                        1.0,
+                        0.8999999761581421,
+                        0.75,
+                        1.0
+                    ],
+                    "DiskShape": {
+                        "Configuration": {
+                            "Radius": 0.12
+                        }
+                    }
+                },
+                "EditorEntityIconComponent": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 4904253631570555220
+                },
+                "EditorEntitySortComponent": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 7168670181184942206
+                },
+                "EditorInspectorComponent": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 4294419225162543855
+                },
+                "EditorLockComponent": {
+                    "$type": "EditorLockComponent",
+                    "Id": 8517243419786437073
+                },
+                "EditorOnlyEntityComponent": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 3335008623725372464
+                },
+                "EditorPendingCompositionComponent": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 2291330809929238445
+                },
+                "EditorVisibilityComponent": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 1658055622473315367
+                },
+                "TransformComponent": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 7192658794469477524,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -7000.0,
+                            5600.0,
+                            3.0
+                        ]
                     }
                 }
             }

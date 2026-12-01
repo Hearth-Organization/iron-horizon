@@ -58,13 +58,15 @@ def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, til
                "materialTypeVersion": 5, "propertyValues": values}, open(MATERIALS / f"{name}.material", "w"), indent=4)
 
 
-def export(folder, name, verts, faces, uvs, smooth=False):
+def export(folder, name, verts, faces, uvs, smooth=False, normals=None):
     # Keep only the vertices these faces use.
     used = sorted({i for f in faces for i in f})
     if len(used) < len(verts):
         remap = {old: new for new, old in enumerate(used)}
         verts = [verts[i] for i in used]
         uvs = [uvs[i] for i in used]
+        if normals is not None:
+            normals = [normals[i] for i in used]
         faces = [tuple(remap[i] for i in f) for f in faces]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mesh = bpy.data.meshes.new(name)
@@ -76,6 +78,9 @@ def export(folder, name, verts, faces, uvs, smooth=False):
             layer.data[li].uv = uvs[mesh.loops[li].vertex_index]
     if smooth:
         mesh.shade_smooth()
+    if normals is not None:
+        # the same surface direction at every point whichever piece it's in, so shading flows across the joins
+        mesh.normals_split_custom_set_from_vertices([tuple(map(float, n)) for n in normals])
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     obj.data.materials.append(bpy.data.materials.new(name))
@@ -129,6 +134,34 @@ class Mesh:
                 self.v.append((x, y, z))
                 self.u.append((y / self.s, z / self.s))
             idx = list(range(base, base + n))
+            self.f.append(tuple(reversed(idx)) if rev else tuple(idx))
+
+    def section_y(self, y0, y1, outline):
+        """A prism across the track through a closed outline of (x, z) points, counter-clockwise seen from -y."""
+        n = len(outline)
+        for i in range(n):
+            (xa, za), (xb, zb) = outline[i], outline[(i + 1) % n]
+            self.quad((xa, y1, za), (xb, y1, zb), (xb, y0, zb), (xa, y0, za))
+        for y, rev in ((y0, False), (y1, True)):
+            base = len(self.v)
+            for x, z in outline:
+                self.v.append((x, y, z))
+                self.u.append((x / self.s, z / self.s))
+            idx = list(range(base, base + n))
+            self.f.append(tuple(reversed(idx)) if rev else tuple(idx))
+
+    def cylinder_z(self, x, y, z0, z1, r, segs=20):
+        """A fan or a stack: a cylinder standing up."""
+        ring = [(x + r * math.cos(2 * math.pi * i / segs), y + r * math.sin(2 * math.pi * i / segs)) for i in range(segs)]
+        for i in range(segs):
+            (xa, ya), (xb, yb) = ring[i], ring[(i + 1) % segs]
+            self.quad((xa, ya, z0), (xb, yb, z0), (xb, yb, z1), (xa, ya, z1))
+        for z, rev in ((z1, False), (z0, True)):
+            base = len(self.v)
+            for xa, ya in ring:
+                self.v.append((xa, ya, z))
+                self.u.append((xa / self.s, ya / self.s))
+            idx = list(range(base, base + segs))
             self.f.append(tuple(reversed(idx)) if rev else tuple(idx))
 
     def cylinder_y(self, x, z, y0, y1, r, segs=16):
@@ -244,7 +277,8 @@ class Mountain:
     def __init__(self, pts):
         from scipy.interpolate import RBFInterpolator
         self.pts = pts
-        controls = [(p[0], p[1], p[2] + 2.5) for p in pts[::10]]
+        # on the valley floors the ground is just under the ballast; up the mountainside the line is cut into the slope
+        controls = [(p[0], p[1], p[2] + (-0.8 if p[2] < 8 else 2.0)) for p in pts[::10]]
         controls += self.PEAKS + self.VALLEYS
         c = np.array(controls, float)
         self.base = RBFInterpolator(c[:, :2], c[:, 2], kernel="thin_plate_spline", smoothing=2.0, degree=1)
@@ -326,9 +360,13 @@ class Mountain:
             np.clip((dist - 12) / 120, 0, 1) + value_noise(P[:, 0], P[:, 1], 7, 9) * 0.25
         nat = nat + rough
         formation = z - FORMATION_DROP
-        cut = np.maximum(dist - 3.3, 0) * 1.6     # rock cuts, steep
-        fill = np.maximum(dist - 3.3, 0) * 0.6    # embankments, 1 in 1.7
-        h = np.where(dist <= 3.3, formation, formation + np.clip(nat - formation, -fill, cut))
+        # The roadbed: the ballast's foot, then a level shelf (ditches, the plowed snow) out to SHELF m, wide enough
+        # that the 10 m ground grid can never reach over the rails; then rock cuts above or embankments below.
+        SHELF = 14.5
+        cut = np.maximum(dist - SHELF, 0) * 1.6     # rock cuts, steep
+        fill = np.maximum(dist - SHELF, 0) * 0.6    # embankments, 1 in 1.7
+        shelf = formation - np.clip((dist - 3.3) / 4.0, 0, 1) * 0.25
+        h = np.where(dist <= SHELF, shelf, shelf + np.clip(nat - shelf, -fill, cut))
         in_tunnel = np.zeros(len(P), bool)
         for s0, s1 in spans:
             in_tunnel |= (st > s0 + 4) & (st < s1 - 4)
@@ -367,6 +405,10 @@ def terrain(pts):
         Z = h.reshape(n, n)
         verts = [(xs[a], ys[b], Z[a, b]) for a in range(n) for b in range(n)]
         uvs = [(xs[a] / 4.0, ys[b] / 4.0) for a in range(n) for b in range(n)]
+        gx, gy = np.gradient(Z, cell, cell)
+        nrm = np.stack([-gx, -gy, np.ones_like(Z)], -1)
+        nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+        normals = [tuple(nrm[a, b]) for a in range(n) for b in range(n)]
         snow, rock = [], []
         for a in range(n - 1):
             for b in range(n - 1):
@@ -375,8 +417,12 @@ def terrain(pts):
                 if skip is not None and skip((xs[a] + xs[a + 1]) / 2, (ys[b] + ys[b + 1]) / 2):
                     continue
                 v0 = a * n + b
-                dz = max(abs(Z[a + 1, b] - Z[a, b]), abs(Z[a, b + 1] - Z[a, b]), abs(Z[a + 1, b + 1] - Z[a, b]) / 1.414)
-                (rock if dz / cell > 0.75 else snow).append((v0, v0 + n, v0 + n + 1, v0 + 1))
+                # two triangles per square, each snow or bare rock by its own steepness (only near the line: far
+                # off, the coarse squares would show as blocks, so it's all snow there)
+                for tri in ((v0, v0 + n, v0 + n + 1), (v0, v0 + n + 1, v0 + 1)):
+                    zs = [verts[i][2] for i in tri]
+                    steep = (max(zs) - min(zs)) / cell
+                    (rock if cell <= 10.0 and steep > 0.95 else snow).append(tri)
         skirt = []
         if skip is None:  # a skirt round a detailed tile hides the seam where it meets the coarse ground
             edges = [(a * n, (a + 1) * n) for a in range(n - 1)] + [(a * n + n - 1, (a + 1) * n + n - 1) for a in range(n - 1)] + \
@@ -386,12 +432,13 @@ def terrain(pts):
                 verts.append((verts[p][0], verts[p][1], verts[p][2] - 12))
                 verts.append((verts[q][0], verts[q][1], verts[q][2] - 12))
                 uvs += [uvs[p], uvs[q]]
+                normals += [normals[p], normals[q]]
                 skirt.append((p, q, k + 1, k))
                 skirt.append((p, k, k + 1, q))
         if snow:
-            export("Terrain", name + "_Snow", verts, snow + skirt, uvs, smooth=True)
+            export("Terrain", name + "_Snow", verts, snow + skirt, uvs, smooth=True, normals=normals)
         if rock:
-            export("Terrain", name + "_Rock", verts, rock, uvs, smooth=True)
+            export("Terrain", name + "_Rock", verts, rock, uvs, smooth=True, normals=normals)
         if snow or rock:
             tiles.append({"name": name, "snow": bool(snow), "rock": bool(rock), "cell": cell})
 
@@ -487,46 +534,114 @@ def tunnel_models(pts, m, spans):
 # ---------------------------------------------------------------- placeholder rolling stock (until Hearth Forge)
 
 def diesel():
-    """A six-axle road diesel of our own design: long hood behind a wide-nose cab, 73 ft over the couplers.
-    Body built around its centre; z = 0 is the top of the rail."""
-    L = 22.3
-    deck = 1.55
-    paint, black, glass = Mesh(1.0), Mesh(1.0), Mesh(1.0)
-    black.box(-L / 2 + 0.3, L / 2 - 0.3, -1.55, 1.55, deck - 0.30, deck)          # the frame and walkways
-    black.box(-3.2, 3.2, -1.25, 1.25, 0.75, deck - 0.30)                           # fuel tank
-    paint.box(-L / 2 + 0.9, L / 2 - 6.4, -1.40, 1.40, deck, deck + 2.75)          # the long hood
-    paint.box(L / 2 - 6.4, L / 2 - 2.6, -1.55, 1.55, deck, deck + 3.05)           # the cab
-    paint.box(L / 2 - 6.35, L / 2 - 2.65, -1.50, 1.50, deck + 3.05, deck + 3.20)  # cab roof
-    paint.box(L / 2 - 2.6, L / 2 - 0.9, -1.45, 1.45, deck, deck + 1.55)           # the nose
-    black.box(L / 2 - 0.9, L / 2 - 0.3, -1.55, 1.55, deck - 0.8, deck)            # pilot
-    black.box(-L / 2 + 0.3, -L / 2 + 0.9, -1.55, 1.55, deck - 0.8, deck)
-    black.box(-2.5, 2.5, -0.6, 0.6, deck + 2.75, deck + 3.25)                     # radiator fans housing
-    for x in (-L / 2 + 0.05, L / 2 - 0.05):
-        black.box(x - 0.3, x + 0.3, -0.15, 0.15, 0.75, 1.05)                       # couplers
-    # windows: the windshield and side windows, dark glass set just proud of the paint
-    glass.box(L / 2 - 2.62, L / 2 - 2.58, -1.3, -0.15, deck + 1.9, deck + 2.75)
-    glass.box(L / 2 - 2.62, L / 2 - 2.58, 0.15, 1.3, deck + 1.9, deck + 2.75)
+    """Iron Horizon Rail's modern wide-cab AC freight diesel: our own design in the class of today's 4,400 hp six-axle
+    road units (74 ft over the couplers, 10 ft 3 in wide, 15 ft 5 in tall): a safety cab with a sloped nose, a long
+    hood with the dynamic brake behind the cab and the radiator section with its wings and fans at the back, a big fuel
+    tank between the trucks, walkways with handrails, steps at the corners, a plow on the front. Built around its
+    centre, front toward +x; z = 0 is the top of the rail."""
+    L, W = 22.6, 1.56          # half width 1.56 m (10 ft 3 in)
+    deck = 1.65                 # walkway height
+    front, back = L / 2, -L / 2
+    paint, stripe, black, grille, glass = Mesh(1.0), Mesh(1.0), Mesh(1.0), Mesh(1.0), Mesh(1.0)
+
+    # underframe, walkways, pilots and the plow
+    black.box(back + 0.35, front - 0.35, -W, W, deck - 0.32, deck)
+    black.box(front - 0.35, front, -W, W, 0.80, deck)
+    black.box(back, back + 0.35, -W, W, 0.80, deck)
+    black.section(front - 0.10, front + 0.25, [(-W, 0.25), (W, 0.25), (W, 0.80), (-W, 0.80)])
+    for x in (front + 0.05, back - 0.05):
+        black.box(x - 0.32, x + 0.32, -0.16, 0.16, 0.78, 1.08)          # couplers
+    # fuel tank, rounded along its length
+    tank = [(-1.25, 0.95), (-1.20, 0.75), (-1.0, 0.62), (1.0, 0.62), (1.20, 0.75), (1.25, 0.95), (1.25, 1.33), (-1.25, 1.33)]
+    black.section(-3.7, 3.7, tank)
+    # steps at the four corners
+    for x0, x1 in ((front - 1.45, front - 0.45), (back + 0.45, back + 1.45)):
+        for side in (-1, 1):
+            for k, z in enumerate((0.55, 0.95)):
+                black.box(x0, x1, side * W - 0.04 - (0.06 if side > 0 else 0), side * W + 0.02, z, z + 0.05)
+
+    # the safety cab
+    cab0, cab1 = 4.9, 8.35
+    paint.box(cab0, cab1, -W, W, deck, 4.35)
+    roof = [(-W + 0.05, 4.35), (W - 0.05, 4.35), (W - 0.20, 4.52), (W - 0.60, 4.62), (-W + 0.60, 4.62), (-W + 0.20, 4.52)]
+    paint.section(cab0, cab1 + 0.05, roof[::-1])
+    # the nose, sloping down to the front, with the cab's windshield above it
+    nose = [(cab1, deck), (front - 0.40, deck), (front - 0.40, 2.62), (front - 1.30, 3.05), (cab1, 3.18)]
+    paint.section_y(-W + 0.08, W - 0.08, nose[::-1])
+    # windshield (two panes, a centre post), side windows
+    for y0, y1 in ((-1.38, -0.08), (0.08, 1.38)):
+        glass.box(cab1 - 0.01, cab1 + 0.03, y0, y1, 3.32, 4.15)
     for side in (-1, 1):
-        y = side * 1.56
-        glass.box(L / 2 - 5.9, L / 2 - 3.2, y - 0.01, y + 0.01, deck + 1.9, deck + 2.7)
-    # handrails along the walkways
+        y = side * (W + 0.005)
+        glass.box(cab0 + 0.45, cab0 + 1.55, y - 0.01, y + 0.01, 3.30, 4.10)
+        glass.box(cab0 + 1.80, cab1 - 0.35, y - 0.01, y + 0.01, 3.30, 4.10)
+    # cream nose band wrapping the nose and the cab sides
+    stripe.section_y(-W + 0.07, W - 0.07, [(cab1 - 0.02, 2.20), (front - 0.39, 2.20), (front - 0.39, 2.48), (cab1 - 0.02, 2.48)][::-1])
     for side in (-1, 1):
-        y = side * 1.5
-        black.box(-L / 2 + 1.0, L / 2 - 6.5, y - 0.02, y + 0.02, deck + 0.95, deck + 1.0)
+        y = side * (W + 0.004)
+        stripe.box(cab0, cab1, y - 0.006, y + 0.006, 2.20, 2.48)
+    # headlight housing on the nose and the number boards
+    black.box(front - 1.05, front - 0.70, -0.42, 0.42, 2.86, 3.00)
+
+    # the long hood, narrower than the cab, with rounded top edges
+    h0, h1 = back + 0.45, cab0
+    hood = [(-1.32, deck), (1.32, deck), (1.32, 4.18), (1.22, 4.32), (-1.22, 4.32), (-1.32, 4.18)]
+    paint.section(h0, h1, hood[::-1])
+    for side in (-1, 1):                                                  # a thin cream line along the hood
+        y = side * 1.325
+        stripe.box(h0, h1, y - 0.006, y + 0.006, 2.20, 2.32)
+    # the dynamic brake behind the cab: a raised section with grilles each side and two fans
+    paint.box(h1 - 3.2, h1, -1.32, 1.32, 4.32, 4.58)
+    for side in (-1, 1):
+        grille.box(h1 - 3.0, h1 - 0.2, side * 1.33 - 0.01, side * 1.33 + 0.01, 3.70, 4.25)
+    for x in (h1 - 2.4, h1 - 0.9):
+        grille.cylinder_z(x, 0.0, 4.58, 4.64, 0.55)
+    # engine room doors along the hood (dark seams)
+    for x in np.arange(h0 + 6.5, h1 - 3.4, 1.05):
+        for side in (-1, 1):
+            grille.box(x, x + 0.03, side * 1.325 - 0.005, side * 1.325 + 0.005, 1.85, 3.95)
+    # exhaust stack and the inertial air intake
+    black.box(-1.6, -0.9, -0.35, 0.35, 4.32, 4.62)
+    # the radiator section at the back: wider "wings", angled radiator grilles each side, two big fans on top
+    r0, r1 = h0, h0 + 4.2
+    wing = [(-W + 0.02, 3.05), (W - 0.02, 3.05), (W - 0.02, 4.20), (1.30, 4.52), (-1.30, 4.52), (-W + 0.02, 4.20)]
+    paint.section(r0, r1, wing[::-1])
+    for side in (-1, 1):
+        grille.box(r0 + 0.2, r1 - 0.2, side * (W - 0.015) - 0.01, side * (W - 0.015) + 0.01, 3.20, 4.12)
+    for x in (r0 + 1.1, r0 + 3.1):
+        grille.cylinder_z(x, 0.0, 4.52, 4.60, 0.80)
+    # handrails along the walkways, with posts
+    for side in (-1, 1):
+        y = side * (W - 0.06)
+        black.box(h0 + 0.2, cab0 - 0.1, y - 0.018, y + 0.018, deck + 0.98, deck + 1.02)
+        for x in np.arange(h0 + 0.2, cab0, 1.6):
+            black.box(x - 0.018, x + 0.018, y - 0.018, y + 0.018, deck, deck + 1.0)
+        black.box(cab1 + 0.1, front - 0.45, y - 0.018, y + 0.018, deck + 0.98, deck + 1.02)
+    # the ditch lights on the pilot and the cab's sun visors
+    for side in (-1, 1):
+        black.box(front - 0.05, front + 0.12, side * 1.20 - 0.14, side * 1.20 + 0.14, 1.12, 1.40)
     paint.save("Stock", "DieselBody")
+    stripe.save("Stock", "DieselStripe")
     black.save("Stock", "DieselFrame")
+    grille.save("Stock", "DieselGrille")
     glass.save("Stock", "DieselGlass")
 
+    # a three-axle high-adhesion truck: 42 in wheels, side frames, spring sets, brake cylinders
     truck = Mesh(0.5)
     for side in (-1, 1):
-        y = side * (GAUGE / 2 + 0.15)
-        truck.box(-2.1, 2.1, y - 0.08, y + 0.08, 0.35, 0.85)                       # side frames
-    for x in (-1.75, 0.0, 1.75):
-        truck.cylinder_y(x, 0.508, -0.80, 0.80, 0.07)                              # axles
+        y = side * (GAUGE / 2 + 0.17)
+        truck.box(-2.55, 2.55, y - 0.09, y + 0.09, 0.40, 0.95)
+        for x in (-1.04, 1.04):
+            truck.box(x - 0.30, x + 0.30, y - 0.12, y + 0.12, 0.62, 0.90)   # spring sets
+        for x in (-2.08, 0.0, 2.08):
+            truck.box(x - 0.24, x + 0.24, y - 0.13, y + 0.13, 0.36, 0.70)   # journal boxes
+    for x in (-2.08, 0.0, 2.08):
+        truck.cylinder_y(x, 0.533, -0.80, 0.80, 0.09)
         for side in (-1, 1):
             y = side * (GAUGE / 2 - 0.05)
-            truck.cylinder_y(x, 0.508, y - 0.07, y + 0.07, 0.508, 20)             # 40 in wheels
-    truck.box(-0.6, 0.6, -1.0, 1.0, 0.85, 1.15)                                    # bolster
+            truck.cylinder_y(x, 0.533, y - 0.07, y + 0.07, 0.533, 24)
+        truck.box(x - 0.35, x + 0.35, -0.45, 0.45, 0.60, 1.05)              # traction motor
+    truck.box(-0.7, 0.7, -1.05, 1.05, 0.95, 1.30)                            # bolster
     truck.save("Stock", "DieselTruck")
 
 
@@ -577,7 +692,9 @@ def materials():
     material("TunnelLining", "concrete_basecolor.png", (0.55, 0.54, 0.52), rough=0.9, normal="concrete_normal.png")
     material("TunnelPortal", "concrete_basecolor.png", (0.68, 0.66, 0.62), rough=0.85, normal="concrete_normal.png")
     # Iron Horizon Rail's own scheme: deep green with a cream nose; black frames; dark glass.
-    material("DieselBody", None, (0.06, 0.20, 0.12), rough=0.45)
+    material("DieselBody", None, (0.06, 0.20, 0.12), rough=0.42)
+    material("DieselStripe", None, (0.85, 0.80, 0.62), rough=0.45)
+    material("DieselGrille", None, (0.05, 0.055, 0.06), rough=0.6, metal=0.4)
     material("DieselFrame", None, (0.02, 0.02, 0.02), rough=0.7)
     material("DieselGlass", None, (0.01, 0.015, 0.02), rough=0.08, metal=0.0)
     material("StockTruck", None, (0.03, 0.028, 0.026), rough=0.8, metal=0.3)

@@ -1,5 +1,9 @@
 #include "TestLineComponent.h"
 #include "WorldAssets.h"
+#include "../Render/Photoreal.h"
+#include "../Render/RayTracing.h"
+
+#include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
 #include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
 #include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
@@ -73,7 +77,9 @@ namespace IronHorizon
             serialize->Class<TestLineComponent, AZ::Component>()
                 ->Version(1)
                 ->Field("Camera", &TestLineComponent::m_camera)
-                ->Field("StartAt", &TestLineComponent::m_startAt);
+                ->Field("StartAt", &TestLineComponent::m_startAt)
+                ->Field("Environment", &TestLineComponent::m_environment)
+                ->Field("Lights", &TestLineComponent::m_lights);
             if (auto* edit = serialize->GetEditContext())
             {
                 edit->Class<TestLineComponent>("Test Line", "Iron Horizon's mountain test line: the world, the train and driving it.")
@@ -82,7 +88,11 @@ namespace IronHorizon
                     ->Attribute(AZ::Edit::Attributes::Category, "Iron Horizon")
                     ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_camera, "Camera", "The level's camera")
                     ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_startAt, "Start at (m)",
-                                  "Where along the line the train starts");
+                                  "Where along the line the train starts")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_environment, "Environment",
+                                  "The level's Atom Default Environment (for the photoreal look)")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_lights, "Lights",
+                                  "Headlight left, right, ditch light left, right: spot lights the locomotive carries");
             }
         }
     }
@@ -241,10 +251,12 @@ namespace IronHorizon
                                                  : "assets/models/stock/freighttruck/freighttruck.fbx.azmodel";
             if (car.isLocomotive)
             {
-                view.truckCentres = 13.7;  // 45 ft
-                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselbody/dieselbody.fbx.azmodel", "assets/materials/dieselbody.azmaterial")});
-                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselframe/dieselframe.fbx.azmodel", "assets/materials/dieselframe.azmaterial")});
-                view.body.push_back({Spawn("Diesel", "assets/models/stock/dieselglass/dieselglass.fbx.azmodel", "assets/materials/dieselglass.azmaterial")});
+                view.truckCentres = 14.2;  // 46 ft 6 in
+                for (const char* part : {"dieselbody", "dieselstripe", "dieselframe", "dieselgrille", "dieselglass"})
+                {
+                    view.body.push_back({Spawn("Diesel", AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", part, part).c_str(),
+                        AZStd::string::format("assets/materials/%s.azmaterial", part).c_str())});
+                }
             }
             else if (car.spec.name.find("opper") != std::string::npos)
             {
@@ -377,6 +389,10 @@ namespace IronHorizon
             move(c.dynamicBrake, m_dynMore && c.throttle == 0, m_dynLess, 0.5);
             drive = c;
         }
+        if (!m_photoreal)
+        {
+            m_photoreal = Photoreal::Apply(m_environment, RayTracing::IsOn(), true);
+        }
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
         m_odometer += std::fabs(m_train->HeadPosition() - before);
@@ -393,11 +409,12 @@ namespace IronHorizon
         }
         AZ::Transform loco = AZ::Transform::CreateIdentity();
         AZ::TransformBus::EventResult(loco, m_cars.front().body.front().entity->GetId(), &AZ::TransformBus::Events::GetWorldTM);
+        PlaceLights(loco);
         AZ::Transform view = loco;
         if (m_view == View::Cab)
         {
             // The engineer's seat: the right-hand side of the cab, looking ahead through the windshield.
-            const AZ::Vector3 seat(22.3f * 0.5f - 4.3f, -0.75f, 1.55f + 2.35f);
+            const AZ::Vector3 seat(7.55f, -0.72f, 3.55f);
             view.SetTranslation(loco.TransformPoint(seat));
             const AZ::Quaternion look = AZ::Quaternion::CreateRotationZ(m_lookYaw) * AZ::Quaternion::CreateRotationY(-m_lookPitch);
             // the camera looks along its +Y; the loco faces +X
@@ -423,6 +440,41 @@ namespace IronHorizon
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
         }
         AZ::TransformBus::Event(m_camera, &AZ::TransformBus::Events::SetWorldTM, view);
+    }
+
+    void TestLineComponent::PlaceLights(const AZ::Transform& loco)
+    {
+        // Where they sit on our AC diesel (Tools/make_world.py): the headlight pair high on the nose, the ditch lights
+        // out wide on the pilot, all aimed a few degrees down the track. A spot light shines along its +Z.
+        struct Mount { float x, y, z, pitch; };
+        static const Mount mounts[4] = {{10.92f, 0.22f, 2.76f, 2.0f}, {10.92f, -0.22f, 2.76f, 2.0f},
+                                        {11.45f, 1.20f, 1.26f, 5.0f}, {11.45f, -1.20f, 1.26f, 5.0f}};
+        if (m_lightIntensity.empty())
+        {
+            for (const AZ::EntityId& id : m_lights)
+            {
+                float intensity = 0;
+                AZ::Render::AreaLightRequestBus::EventResult(intensity, id, &AZ::Render::AreaLightRequests::GetIntensity);
+                m_lightIntensity.push_back(intensity);
+            }
+        }
+        if (m_lightsOn != m_controls.headlight)
+        {
+            m_lightsOn = m_controls.headlight;
+            for (size_t i = 0; i < m_lights.size(); ++i)
+            {
+                AZ::Render::AreaLightRequestBus::Event(m_lights[i], &AZ::Render::AreaLightRequests::SetIntensity,
+                    m_lightsOn ? m_lightIntensity[i] : 0.0f);
+            }
+        }
+        for (size_t i = 0; i < m_lights.size() && i < 4; ++i)
+        {
+            const Mount& m = mounts[i];
+            AZ::Transform tm = loco;
+            tm.SetTranslation(loco.TransformPoint(AZ::Vector3(m.x, m.y, m.z)));
+            tm.SetRotation(loco.GetRotation() * AZ::Quaternion::CreateRotationY(AZ::DegToRad(90.0f + m.pitch)));
+            AZ::TransformBus::Event(m_lights[i], &AZ::TransformBus::Events::SetWorldTM, tm);
+        }
     }
 
     void TestLineComponent::DrawHud()
