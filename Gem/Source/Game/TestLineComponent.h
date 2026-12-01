@@ -12,6 +12,8 @@
 #include <AzCore/Component/TickBus.h>
 #include <AzCore/Math/Transform.h>
 #include <AzCore/std/containers/vector.h>
+#include <AzCore/std/functional.h>
+#include <AzCore/std/string/string.h>
 #include <AzCore/std/smart_ptr/unique_ptr.h>
 #include <AzFramework/Input/Events/InputChannelEventListener.h>
 
@@ -53,10 +55,14 @@ namespace IronHorizon
             double truckCentres = 0;  // distance between truck centres, m
         };
         enum class View { Cab, Chase, Lineside, Count };
+        enum class Power { Diesel, Steam };
 
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();
-        void BuildTrain();
+        void BuildTrain(double headAt);
+        void ClearTrain();
+        bool SteamInput(const AzFramework::InputChannel& input);
+        void DrawSteamGauges(const AZStd::function<void(const AZStd::string&, const AZ::Color&, float)>& line);
         void PlaceTrain();
         void UpdateCamera(float dt);
         void DrawHud();
@@ -90,6 +96,9 @@ namespace IronHorizon
         bool m_looking = false;
 
         View m_view = View::Cab;
+        Power m_power = Power::Diesel;
+        // held steam keys
+        bool m_regUp = false, m_regDown = false, m_cutFwd = false, m_cutBack = false, m_fireUp = false, m_fireDown = false;
         double m_linesideAt = -1;   // where the lineside camera stands, m along the line
         double m_time = 0;
         double m_odometer = 0;

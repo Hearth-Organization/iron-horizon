@@ -138,7 +138,7 @@ namespace IronHorizon
     {
         m_track = AZStd::make_unique<Sim::TrackSpline>(Sim::TestLinePoints());
         BuildWorld();
-        BuildTrain();
+        BuildTrain(m_startAt);
         m_controls.reverser = Sim::Reverser::Neutral;
         // Real distances: the mountains across the valley are miles away, so the camera sees that far.
         Camera::CameraRequestBus::Event(m_camera, &Camera::CameraComponentRequests::SetFarClipDistance, 30000.0f);
@@ -161,15 +161,8 @@ namespace IronHorizon
             }
         };
         for (AZ::Entity* e : m_world) destroy(e);
-        for (CarView& car : m_cars)
-        {
-            for (Piece& p : car.body) destroy(p.entity);
-            destroy(car.frontTruck.entity);
-            destroy(car.rearTruck.entity);
-        }
         m_world.clear();
-        m_cars.clear();
-        m_train.reset();
+        ClearTrain();
         m_track.reset();
     }
 
@@ -233,43 +226,94 @@ namespace IronHorizon
         AZ_Printf("IronHorizon", "Track: %d panels", count);
     }
 
-    void TestLineComponent::BuildTrain()
+    void TestLineComponent::ClearTrain()
     {
+        auto destroy = [](AZ::Entity* e)
+        {
+            if (e)
+            {
+                AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
+            }
+        };
+        for (CarView& car : m_cars)
+        {
+            for (Piece& p : car.body) destroy(p.entity);
+            destroy(car.frontTruck.entity);
+            destroy(car.rearTruck.entity);
+        }
+        m_cars.clear();
+        m_train.reset();
+    }
+
+    void TestLineComponent::BuildTrain(double headAt)
+    {
+        ClearTrain();
         m_train = AZStd::make_unique<Sim::Train>(*m_track);
-        m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+        if (m_power == Power::Steam)
+        {
+            m_train->AddSteamLocomotive(Sim::ArticulatedSteam(), Sim::ArticulatedSteamSpec(), Sim::SteamTender());
+        }
+        else
+        {
+            m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+        }
         const int cars = 14;
         for (int i = 0; i < cars; ++i)
         {
             m_train->AddCar(i % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
         }
-        m_train->PlaceAt(m_startAt);
+        m_train->PlaceAt(headAt);
+        m_controls = Sim::Controls{};
+        m_controls.headlight = true;
+        m_lightsOn = !m_controls.headlight;  // so PlaceLights sets every lamp for the new engine
 
+        auto pieces = [this](CarView& view, std::initializer_list<const char*> parts)
+        {
+            for (const char* part : parts)
+            {
+                view.body.push_back({Spawn(part, AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", part, part).c_str(),
+                    AZStd::string::format("assets/materials/%s.azmaterial", part).c_str())});
+            }
+        };
         for (const Sim::Train::Car& car : m_train->Cars())
         {
             CarView view;
-            const char* truck = car.isLocomotive ? "assets/models/stock/dieseltruck/dieseltruck.fbx.azmodel"
-                                                 : "assets/models/stock/freighttruck/freighttruck.fbx.azmodel";
-            if (car.isLocomotive)
+            const char* truck = "freighttruck";
+            if (car.steam)
+            {
+                // the 4-8-8-4's wheels are part of its own model; it rides as one long body on its drivers
+                view.truckCentres = 16.0;
+                pieces(view, {"steambody", "steamsmokebox", "steamrods", "steamglass"});
+                truck = nullptr;
+            }
+            else if (car.isTender)
+            {
+                view.truckCentres = 14.0;
+                pieces(view, {"tenderbody"});
+                truck = "tendertruck";
+            }
+            else if (car.isLocomotive)
             {
                 view.truckCentres = 14.2;  // 46 ft 6 in
-                for (const char* part : {"dieselbody", "dieselstripe", "dieselframe", "dieselgrille", "dieselglass"})
-                {
-                    view.body.push_back({Spawn("Diesel", AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", part, part).c_str(),
-                        AZStd::string::format("assets/materials/%s.azmaterial", part).c_str())});
-                }
+                pieces(view, {"dieselbody", "dieselstripe", "dieselframe", "dieselgrille", "dieselglass"});
+                truck = "dieseltruck";
             }
             else if (car.spec.name.find("opper") != std::string::npos)
             {
                 view.truckCentres = 12.6;
-                view.body.push_back({Spawn("Hopper", "assets/models/stock/hopperbody/hopperbody.fbx.azmodel", "assets/materials/hopperbody.azmaterial")});
+                pieces(view, {"hopperbody"});
             }
             else
             {
                 view.truckCentres = 12.3;  // 40 ft 6 in
-                view.body.push_back({Spawn("Boxcar", "assets/models/stock/boxcarbody/boxcarbody.fbx.azmodel", "assets/materials/boxcarbody.azmaterial")});
+                pieces(view, {"boxcarbody"});
             }
-            view.frontTruck.entity = Spawn("Truck", truck, "assets/materials/stocktruck.azmaterial");
-            view.rearTruck.entity = Spawn("Truck", truck, "assets/materials/stocktruck.azmaterial");
+            if (truck)
+            {
+                const AZStd::string model = AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", truck, truck);
+                view.frontTruck.entity = Spawn("Truck", model.c_str(), "assets/materials/stocktruck.azmaterial");
+                view.rearTruck.entity = Spawn("Truck", model.c_str(), "assets/materials/stocktruck.azmaterial");
+            }
             m_cars.push_back(view);
         }
         PlaceTrain();
@@ -316,13 +360,20 @@ namespace IronHorizon
         if (id == Mouse::Button::Right) { m_looking = held; return false; }
 
         if (id == Key::Function01 && began) { m_easyMode = !m_easyMode; m_easySpeed = std::fabs(m_train->Speed()); return true; }
+        if (id == Key::Function02 && began && std::fabs(m_train->Speed()) < 0.1)
+        {
+            // Change engines, standing still: the 4-8-8-4 or the AC diesel on the same train.
+            m_power = m_power == Power::Diesel ? Power::Steam : Power::Diesel;
+            BuildTrain(m_train->HeadPosition());
+            return true;
+        }
         if ((id == Key::EditTab || id == Key::AlphanumericC) && began)
         {
             m_view = View((int(m_view) + 1) % int(View::Count));
             m_linesideAt = -1;
             return true;
         }
-        if (id == Key::EditSpace) { c.horn = held; return true; }
+        if (id == Key::EditSpace) { c.horn = held; c.steam.whistle = held; return true; }
         if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
         if (id == Key::AlphanumericH && began) { c.headlight = !c.headlight; return true; }
         if (id == Key::AlphanumericX) { c.sand = held; return true; }
@@ -337,6 +388,10 @@ namespace IronHorizon
             if (id == Key::PunctuationBracketR) { m_brakeMore = held; return true; }
             if (id == Key::PunctuationBracketL) { m_brakeLess = held; return true; }
             return false;
+        }
+        if (m_train->Steam() && SteamInput(input))
+        {
+            return true;
         }
         // Full sim: the throttle and reverser click one notch at a time, the brakes move while you hold the key.
         if (id == Key::AlphanumericW && began) { c.throttle = AZ::GetMin(8, c.throttle + 1); if (c.throttle > 0) c.dynamicBrake = 0; return true; }
@@ -357,6 +412,27 @@ namespace IronHorizon
         if (id == Key::PunctuationSemicolon) { m_indLess = held; return true; }
         if (id == Key::PunctuationPeriod) { m_dynMore = held; return true; }
         if (id == Key::PunctuationComma) { m_dynLess = held; return true; }
+        return false;
+    }
+
+    bool TestLineComponent::SteamInput(const AzFramework::InputChannel& input)
+    {
+        // Steam, full sim: W/S regulator, A/D the reverser (cut-off, through mid-gear), R/F the fire, I the injector,
+        // G the fireman on or off, O the cylinder cocks. The brakes are the same keys as the diesel's.
+        using Key = AzFramework::InputDeviceKeyboard::Key;
+        const AzFramework::InputChannelId& id = input.GetInputChannelId();
+        const bool began = input.IsStateBegan();
+        const bool held = input.IsActive();
+        auto& st = m_controls.steam;
+        if (id == Key::AlphanumericW) { m_regUp = held; return true; }
+        if (id == Key::AlphanumericS) { m_regDown = held; return true; }
+        if (id == Key::AlphanumericD) { m_cutFwd = held; return true; }
+        if (id == Key::AlphanumericA) { m_cutBack = held; return true; }
+        if (id == Key::AlphanumericR) { m_fireUp = held; return true; }
+        if (id == Key::AlphanumericF) { m_fireDown = held; return true; }
+        if (id == Key::AlphanumericI && began) { st.injector = !st.injector; return true; }
+        if (id == Key::AlphanumericG && began) { st.autoFireman = !st.autoFireman; return true; }
+        if (id == Key::AlphanumericO && began) { st.cylinderCocks = !st.cylinderCocks; return true; }
         return false;
     }
 
@@ -387,6 +463,16 @@ namespace IronHorizon
             move(c.trainBrake, m_brakeMore, m_brakeLess, 0.4);
             move(c.independentBrake, m_indMore, m_indLess, 0.6);
             move(c.dynamicBrake, m_dynMore && c.throttle == 0, m_dynLess, 0.5);
+            if (m_train->Steam())
+            {
+                auto& st = c.steam;
+                move(st.regulator, m_regUp, m_regDown, 0.35);
+                if (m_cutFwd) st.cutoff = AZ::GetMin(0.75, st.cutoff + 0.30 * dt);
+                if (m_cutBack) st.cutoff = AZ::GetMax(-0.75, st.cutoff - 0.30 * dt);
+                move(st.firing, m_fireUp, m_fireDown, 0.25);
+                c.dynamicBrake = 0;
+                c.throttle = 0;
+            }
             drive = c;
         }
         if (!m_photoreal)
@@ -414,7 +500,7 @@ namespace IronHorizon
         if (m_view == View::Cab)
         {
             // The engineer's seat: the right-hand side of the cab, looking ahead through the windshield.
-            const AZ::Vector3 seat(7.55f, -0.72f, 3.55f);
+            const AZ::Vector3 seat = m_train->Steam() ? AZ::Vector3(-11.2f, -0.95f, 4.05f) : AZ::Vector3(7.55f, -0.72f, 3.55f);
             view.SetTranslation(loco.TransformPoint(seat));
             const AZ::Quaternion look = AZ::Quaternion::CreateRotationZ(m_lookYaw) * AZ::Quaternion::CreateRotationY(-m_lookPitch);
             // the camera looks along its +Y; the loco faces +X
@@ -447,8 +533,13 @@ namespace IronHorizon
         // Where they sit on our AC diesel (Tools/make_world.py): the headlight pair high on the nose, the ditch lights
         // out wide on the pilot, all aimed a few degrees down the track. A spot light shines along its +Z.
         struct Mount { float x, y, z, pitch; };
-        static const Mount mounts[4] = {{10.92f, 0.22f, 2.76f, 2.0f}, {10.92f, -0.22f, 2.76f, 2.0f},
+        static const Mount diesel[4] = {{10.92f, 0.22f, 2.76f, 2.0f}, {10.92f, -0.22f, 2.76f, 2.0f},
                                         {11.45f, 1.20f, 1.26f, 5.0f}, {11.45f, -1.20f, 1.26f, 5.0f}};
+        // the 4-8-8-4: one big headlight on the smokebox; the other lamps stay dark
+        static const Mount steam[4] = {{12.30f, 0.0f, 4.25f, 1.5f}, {12.30f, 0.0f, 4.25f, 1.5f},
+                                       {12.30f, 0.0f, 4.25f, 1.5f}, {12.30f, 0.0f, 4.25f, 1.5f}};
+        const bool isSteam = m_train && m_train->Steam();
+        const Mount* mounts = isSteam ? steam : diesel;
         if (m_lightIntensity.empty())
         {
             for (const AZ::EntityId& id : m_lights)
@@ -463,8 +554,9 @@ namespace IronHorizon
             m_lightsOn = m_controls.headlight;
             for (size_t i = 0; i < m_lights.size(); ++i)
             {
+                const bool lit = m_lightsOn && (!isSteam || i == 0);
                 AZ::Render::AreaLightRequestBus::Event(m_lights[i], &AZ::Render::AreaLightRequests::SetIntensity,
-                    m_lightsOn ? m_lightIntensity[i] : 0.0f);
+                    lit ? m_lightIntensity[i] * (isSteam ? 1.3f : 1.0f) : 0.0f);
             }
         }
         for (size_t i = 0; i < m_lights.size() && i < 4; ++i)
@@ -475,6 +567,28 @@ namespace IronHorizon
             tm.SetRotation(loco.GetRotation() * AZ::Quaternion::CreateRotationY(AZ::DegToRad(90.0f + m.pitch)));
             AZ::TransformBus::Event(m_lights[i], &AZ::TransformBus::Events::SetWorldTM, tm);
         }
+    }
+
+    void TestLineComponent::DrawSteamGauges(const AZStd::function<void(const AZStd::string&, const AZ::Color&, float)>& line)
+    {
+        const Sim::SteamEngine* b = m_train->Steam();
+        const auto& st = m_controls.steam;
+        const AZ::Color white(0.95f, 0.95f, 0.92f, 1), dim(0.7f, 0.72f, 0.75f, 1), amber(1.0f, 0.72f, 0.25f, 1), red(1, 0.35f, 0.3f, 1);
+        const double cut = st.cutoff * 100;
+        if (!m_easyMode)
+        {
+            line(AZStd::string::format("Regulator %.0f%%  ·  cut-off %s %.0f%%", st.regulator * 100,
+                cut > 2 ? "fwd" : (cut < -2 ? "back" : "mid"), std::fabs(cut)), white, 1.0f);
+        }
+        line(AZStd::string::format("Boiler %.0f psi  ·  chest %.0f psi%s", b->BoilerPressure(), b->SteamChest(),
+            b->SafetyValves() ? "  ·  SAFETY VALVES" : ""), b->SafetyValves() ? amber : white, 1.0f);
+        const AZ::Color glass = b->Dead() ? red : (b->LowWater() ? red : white);
+        line(AZStd::string::format("Water glass %.0f%%  ·  fire %.0f%%%s%s", b->WaterGlass(), b->FireHeat() * 100,
+            st.injector || (st.autoFireman && b->WaterGlass() < 80) ? "  ·  injector" : "",
+            b->Dead() ? "  ·  FUSIBLE PLUG GONE" : (b->LowWater() ? "  ·  LOW WATER" : "")), glass, 1.0f);
+        line(AZStd::string::format("Tender %.0f gal  ·  %.1f t coal  ·  %s%s%s", b->TenderWater() / 3.785, b->TenderCoal() / 1000,
+            st.autoFireman ? "fireman firing" : "you're firing", st.cylinderCocks ? "  ·  cocks open" : "",
+            m_train->Slipping() ? "  ·  SLIPPING" : ""), m_train->Slipping() ? red : dim, 1.0f);
     }
 
     void TestLineComponent::DrawHud()
@@ -533,11 +647,18 @@ namespace IronHorizon
         {
             line(AZStd::string::format("Easy  ·  asking %.0f mph  ·  brake %.0f%%", m_easySpeed * Mph, m_easyBrake * 100), amber);
         }
-        else
+        else if (!m_train->Steam())
         {
             line(AZStd::string::format("Notch %d  ·  %s  ·  dynamic %.0f%%", m_controls.throttle, reverser, m_controls.dynamicBrake * 100), white);
         }
-        line(AZStd::string::format("Amps %.0f%s", m_train->Amps(), m_train->Slipping() ? "   WHEEL SLIP" : ""), m_train->Slipping() ? red : white);
+        if (m_train->Steam())
+        {
+            DrawSteamGauges([&](const AZStd::string& text, const AZ::Color& colour, float scale) { line(text, colour, scale); });
+        }
+        else
+        {
+            line(AZStd::string::format("Amps %.0f%s", m_train->Amps(), m_train->Slipping() ? "   WHEEL SLIP" : ""), m_train->Slipping() ? red : white);
+        }
         line(AZStd::string::format("Brake pipe %.0f  ·  cylinder %.0f psi", lead.brakePipe, lead.cylinder), white);
         line(AZStd::string::format("Equalizing %.0f  ·  main %.0f psi", m_train->EqualizingReservoir(), m_train->MainReservoir()), dim);
         line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
@@ -546,8 +667,13 @@ namespace IronHorizon
         line(AZStd::string::format("%.0f t  ·  %zu cars  ·  %.1f mi driven", m_train->TotalMass() / 1000, m_train->Cars().size(), m_odometer / MetresPerMile), dim);
         line(AZStd::string::format("%s%s%s", m_controls.headlight ? "Headlight  " : "", m_controls.bell ? "Bell  " : "", m_controls.horn ? "HORN" : ""), dim);
         y += 6 * unit;
-        line(m_easyMode ? "W/S speed  [ ] brake  A/D direction  F1 full sim  Tab view" :
-                          "W/S throttle  A/D reverser  [ ] train brake  ; ' independent  , . dynamic", dim, 0.75f);
-        line("Space horn  B bell  H light  X sand  Backspace emergency  F1 easy  Tab view  RMB look", dim, 0.75f);
+        if (m_easyMode)
+            line("W/S speed  [ ] brake  A/D direction  F1 full sim  F2 change engine  Tab view", dim, 0.75f);
+        else if (m_train->Steam())
+            line("W/S regulator  A/D reverser  R/F fire  I injector  G fireman  O cocks  [ ] train brake  ; ' engine brake", dim, 0.75f);
+        else
+            line("W/S throttle  A/D reverser  [ ] train brake  ; ' independent  , . dynamic", dim, 0.75f);
+        line(m_train->Steam() ? "Space whistle  B bell  H light  X sand  Backspace emergency  F1 easy  F2 diesel  Tab view  RMB look"
+                              : "Space horn  B bell  H light  X sand  Backspace emergency  F1 easy  F2 steam  Tab view  RMB look", dim, 0.75f);
     }
 }
