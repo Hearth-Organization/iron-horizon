@@ -46,8 +46,10 @@ jobs:
           sudo apt-get update -qq 2>&1 | tail -3 || true
           sudo apt-get install -y -qq ninja-build clang cmake /tmp/hearth/*.deb > /tmp/apt.log 2>&1 \
             || { echo "::error title=Hearth Engine::install failed: $(tail -c 600 /tmp/apt.log | tr '\n' ' ')"; exit 1; }
-          # the engine's own Python (the .deb leaves it to be fetched; running it again is harmless)
-          sudo /opt/hearth-engine/python/get_python.sh > /tmp/python.log 2>&1 \
+          # the engine's own Python (the .deb leaves it to be fetched; running it again is harmless). It goes into this
+          # user's ~/.o3de, so it runs as this user, who is given the engine's folder first (setup writes into it).
+          sudo chown -R "$(id -u):$(id -g)" /opt/hearth-engine/
+          /opt/hearth-engine/python/get_python.sh > /tmp/python.log 2>&1 \
             || { echo "::error title=Hearth Engine::get_python failed: $(tail -c 800 /tmp/python.log | tr '\n' ' ')"; exit 1; }
           echo "::notice title=Hearth Engine::python: $(tail -c 300 /tmp/python.log | tr '\n' ' ')"
           /opt/hearth-engine/scripts/o3de.sh register --this-engine > /tmp/register.log 2>&1 \
