@@ -164,6 +164,20 @@ class Mesh:
             idx = list(range(base, base + segs))
             self.f.append(tuple(reversed(idx)) if rev else tuple(idx))
 
+    def cylinder_x(self, y, z, x0, x1, r, segs=28):
+        """A boiler or a cylinder: lying along the track."""
+        ring = [(y + r * math.cos(2 * math.pi * i / segs), z + r * math.sin(2 * math.pi * i / segs)) for i in range(segs)]
+        for i in range(segs):
+            (ya, za), (yb, zb) = ring[i], ring[(i + 1) % segs]
+            self.quad((x0, ya, za), (x1, ya, za), (x1, yb, zb), (x0, yb, zb))
+        for x, rev in ((x1, False), (x0, True)):
+            base = len(self.v)
+            for ya, za in ring:
+                self.v.append((x, ya, za))
+                self.u.append((ya / self.s, za / self.s))
+            idx = list(range(base, base + segs))
+            self.f.append(tuple(idx) if rev else tuple(reversed(idx)))
+
     def cylinder_y(self, x, z, y0, y1, r, segs=16):
         """A wheel or axle: a cylinder across the track."""
         ring = [(x + r * math.cos(2 * math.pi * i / segs), z + r * math.sin(2 * math.pi * i / segs)) for i in range(segs)]
@@ -645,6 +659,95 @@ def diesel():
     truck.save("Stock", "DieselTruck")
 
 
+def steam():
+    """Iron Horizon Rail's 4-8-8-4 articulated freight steam engine, our own design in the class of the biggest American
+    steam: a long boiler on two engines of eight 70 in drivers each (four cylinders), a two-axle pilot truck, a two-axle
+    trailing truck under the firebox, twin stacks, domes, an all-weather cab, and a twelve-wheel tender. Engine 85 ft,
+    tender 70 ft. Built around each one's centre, front toward +x; z = 0 is the top of the rail."""
+    black, smokebox, steel, glass = Mesh(1.0), Mesh(1.0), Mesh(0.5), Mesh(1.0)
+    G = GAUGE / 2
+    # wheels: pilot truck, front engine, rear engine, trailing truck
+    pilot = [(11.05, 0.457), (9.85, 0.457)]
+    front = [(7.45 - 2.03 * k, 0.889) for k in range(4)]
+    rear = [(-0.95 - 2.03 * k, 0.889) for k in range(4)]
+    trail = [(-9.95, 0.533), (-11.15, 0.533)]
+    for x, r in pilot + front + rear + trail:
+        steel.cylinder_y(x, r, -G - 0.06, G + 0.06, 0.10)                       # axle
+        for side in (-1, 1):
+            y = side * (G - 0.04)
+            black.cylinder_y(x, r, y - 0.07, y + 0.07, r, 28)                      # wheel
+            steel.cylinder_y(x, r, side * (G + 0.07) - 0.02, side * (G + 0.07) + 0.02, r * 0.35, 12)  # crank boss
+    # side rods and main rods on each engine, on the outside of the wheels
+    for drivers, cyl_x in ((front, 9.05), (rear, 1.25)):
+        xs = [x for x, _ in drivers]
+        for side in (-1, 1):
+            y = side * (G + 0.13)
+            steel.box(min(xs) - 0.1, max(xs) + 0.1, y - 0.03, y + 0.03, 0.80, 0.96)    # side rod
+            steel.box(xs[1], cyl_x - 0.6, y + side * 0.06 - 0.03, y + side * 0.06 + 0.03, 0.86, 0.98)  # main rod
+            # the cylinders, outside the frames, and the valve chest above each
+            black.cylinder_x(side * 1.30, 1.02, cyl_x - 0.75, cyl_x + 0.75, 0.44)
+            black.box(cyl_x - 0.7, cyl_x + 0.7, side * 1.30 - 0.28, side * 1.30 + 0.28, 1.42, 1.80)
+    # frames
+    black.box(-9.4, 12.2, -0.62, 0.62, 0.70, 1.55)
+    # the pilot (cowcatcher) and front coupler
+    black.section(12.2, 13.0, [(-1.45, 0.18), (1.45, 0.18), (1.45, 1.05), (-1.45, 1.05)])
+    black.box(12.9, 13.1, -0.16, 0.16, 0.80, 1.10)
+    # running boards along each side
+    for side in (-1, 1):
+        black.box(-8.4, 11.6, side * 1.58 - 0.22, side * 1.58 + 0.02 if side < 0 else side * 1.58 + 0.22, 2.05, 2.12)
+    # the boiler: one long barrel, the smokebox at the front, the firebox under the cab
+    black.cylinder_x(0.0, 3.30, -6.8, 8.6, 1.18)
+    smokebox.cylinder_x(0.0, 3.30, 8.6, 11.9, 1.24)
+    smokebox.cylinder_x(0.0, 3.30, 11.9, 11.98, 1.0)                              # smokebox door
+    black.box(-10.4, -6.8, -1.42, 1.42, 1.90, 4.35)                                # firebox
+    # twin stacks, the domes, the bell, the headlight and its bracket, the air pumps on the smokebox
+    for x in (10.35, 11.05):
+        black.cylinder_z(x, 0.0, 4.35, 5.05, 0.30)
+    black.cylinder_z(4.0, 0.0, 4.30, 4.95, 0.62)                                    # steam dome
+    for x in (6.6, -1.6, -4.4):
+        black.cylinder_z(x, 0.0, 4.30, 4.80, 0.55)                                 # sand domes
+    steel.cylinder_z(2.4, 0.0, 4.40, 4.72, 0.22)                                    # bell
+    black.box(11.75, 12.25, -0.32, 0.32, 3.95, 4.55)                                # headlight
+    for side in (-1, 1):
+        black.cylinder_z(10.6, side * 1.38, 2.2, 3.3, 0.24)                        # air pumps
+    # the cab, with its windows, over the firebox
+    black.box(-13.0, -9.6, -1.62, 1.62, 2.25, 4.75)
+    black.section(-13.05, -9.55, [(-1.66, 4.75), (1.66, 4.75), (1.45, 5.00), (0.5, 5.12), (-0.5, 5.12), (-1.45, 5.00)][::-1])
+    for side in (-1, 1):
+        y = side * 1.625
+        glass.box(-12.6, -11.6, y - 0.01, y + 0.01, 3.5, 4.35)
+        glass.box(-11.3, -10.1, y - 0.01, y + 0.01, 3.5, 4.35)
+    for y0, y1 in ((-1.3, -0.5), (0.5, 1.3)):
+        glass.box(-9.62, -9.58, y0, y1, 4.25, 4.65)
+    black.box(-13.0, -12.85, -0.16, 0.16, 0.80, 1.10)                              # drawbar to the tender
+    black.save("Stock", "SteamBody")
+    smokebox.save("Stock", "SteamSmokebox")
+    steel.save("Stock", "SteamRods")
+    glass.save("Stock", "SteamGlass")
+
+    # the tender: water tank, coal bunker at the front, on two three-axle trucks
+    tender = Mesh(1.0)
+    L = 21.5
+    tender.box(-L / 2 + 0.3, L / 2 - 0.3, -1.55, 1.55, 1.25, 1.55)                 # frame
+    tender.box(-L / 2 + 0.4, L / 2 - 2.0, -1.60, 1.60, 1.55, 4.30)                 # water tank
+    tender.section_y(-1.6, 1.6, [(L / 2 - 2.0, 1.55), (L / 2 - 0.6, 1.55), (L / 2 - 0.6, 3.6), (L / 2 - 2.0, 4.6)][::-1])  # coal bunker
+    tender.box(L / 2 - 6.5, L / 2 - 2.0, -1.62, 1.62, 4.30, 4.75)                  # coal boards
+    for x in (-L / 2 + 0.05, L / 2 - 0.05):
+        tender.box(x - 0.3, x + 0.3, -0.16, 0.16, 0.80, 1.10)
+    tender.save("Stock", "TenderBody")
+    truck = Mesh(0.5)
+    for side in (-1, 1):
+        y = side * (G + 0.16)
+        truck.box(-2.2, 2.2, y - 0.08, y + 0.08, 0.32, 0.82)
+    for x in (-1.6, 0.0, 1.6):
+        truck.cylinder_y(x, 0.457, -0.80, 0.80, 0.07)
+        for side in (-1, 1):
+            y = side * (G - 0.05)
+            truck.cylinder_y(x, 0.457, y - 0.07, y + 0.07, 0.457, 20)
+    truck.box(-0.6, 0.6, -1.0, 1.0, 0.82, 1.20)
+    truck.save("Stock", "TenderTruck")
+
+
 def freight():
     # A 50 ft boxcar: high box, sliding doors, a roof with a slight crown.
     L = 17.4
@@ -698,6 +801,10 @@ def materials():
     material("DieselFrame", None, (0.02, 0.02, 0.02), rough=0.7)
     material("DieselGlass", None, (0.01, 0.015, 0.02), rough=0.08, metal=0.0)
     material("StockTruck", None, (0.03, 0.028, 0.026), rough=0.8, metal=0.3)
+    material("SteamBody", None, (0.018, 0.018, 0.02), rough=0.38)
+    material("SteamSmokebox", None, (0.20, 0.20, 0.21), rough=0.65, metal=0.2)
+    material("SteamRods", None, (0.55, 0.55, 0.56), rough=0.3, metal=0.95)
+    material("TenderBody", None, (0.018, 0.018, 0.02), rough=0.4)
     material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7)
     material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6)
 
@@ -711,6 +818,7 @@ if __name__ == "__main__":
         track(30.0, "30")
     if "stock" in what:
         diesel()
+        steam()
         freight()
     if "terrain" in what:
         terrain(line_points())

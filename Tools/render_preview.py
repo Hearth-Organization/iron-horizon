@@ -190,6 +190,11 @@ def scene():
         "StockTruck": material("Truck", (0.03, 0.028, 0.026), 0.8, metal=0.3),
         "BoxcarBody": material("Boxcar", (0.33, 0.11, 0.07), 0.7),
         "HopperBody": material("Hopper", (0.55, 0.56, 0.56), 0.6),
+        "SteamBody": material("SteamBlack", (0.018, 0.018, 0.02), 0.32),
+        "SteamSmokebox": material("Smokebox", (0.20, 0.20, 0.21), 0.6, metal=0.2),
+        "SteamRods": material("Rods", (0.55, 0.55, 0.56), 0.28, metal=0.95),
+        "SteamGlass": material("SteamGlass", (0.01, 0.015, 0.02), 0.05),
+        "TenderBody": material("Tender", (0.018, 0.018, 0.02), 0.35),
     }
     mats["snow"] = mats["rock"] = mountain_material()
     return sc, mats
@@ -255,15 +260,17 @@ def build(sc, mats, centre, radius):
     return panel
 
 
-def train(mats, head):
-    """The diesel and a string of cars, sitting on their trucks along the line, front at head metres."""
+def train(mats, head, power="diesel"):
+    """The diesel (or the 4-8-8-4 and tender) and a string of cars, sitting on their trucks along the line."""
     stock = {}
-    for name in ("DieselBody", "DieselStripe", "DieselFrame", "DieselGrille", "DieselGlass", "DieselTruck", "BoxcarBody", "HopperBody", "FreightTruck"):
+    for name in ("DieselBody", "DieselStripe", "DieselFrame", "DieselGrille", "DieselGlass", "DieselTruck", "BoxcarBody", "HopperBody",
+                 "FreightTruck", "SteamBody", "SteamSmokebox", "SteamRods", "SteamGlass", "TenderBody", "TenderTruck"):
         m = mats["StockTruck"] if "Truck" in name else mats[name]
         objs = load(MODELS / "Stock" / name / f"{name}.fbx", m)
         stock[name] = objs[0]
         objs[0].hide_render = True
-    consist = [("diesel", 22.6, 14.2)] + [(("boxcar" if i % 3 == 2 else "hopper"), 17.4 if i % 3 == 2 else 18.0, 12.3 if i % 3 == 2 else 12.6)
+    lead = [("diesel", 22.6, 14.2)] if power == "diesel" else [("steam", 26.0, 16.0), ("tender", 21.5, 14.0)]
+    consist = lead + [(("boxcar" if i % 3 == 2 else "hopper"), 17.4 if i % 3 == 2 else 18.0, 12.3 if i % 3 == 2 else 12.6)
                                          for i in range(14)]
     s = head
     for kind, length, centres in consist:
@@ -271,19 +278,24 @@ def train(mats, head):
         a, _ = at(s + centres / 2)
         b, _ = at(s - centres / 2)
         mid, fwd = (a + b) / 2, (a - b).normalized()
-        truck = "DieselTruck" if kind == "diesel" else "FreightTruck"
-        for t in (s + centres / 2, s - centres / 2):
-            p, f = at(t)
-            place_copy(stock[truck], p, f).hide_render = False
-        bodies = ["DieselBody", "DieselStripe", "DieselFrame", "DieselGrille", "DieselGlass"] if kind == "diesel" else ["BoxcarBody" if kind == "boxcar" else "HopperBody"]
+        truck = {"diesel": "DieselTruck", "tender": "TenderTruck"}.get(kind, "FreightTruck")
+        if kind != "steam":  # the 4-8-8-4's wheels are part of its own model
+            for t in (s + centres / 2, s - centres / 2):
+                p, f = at(t)
+                place_copy(stock[truck], p, f).hide_render = False
+        bodies = {"diesel": ["DieselBody", "DieselStripe", "DieselFrame", "DieselGrille", "DieselGlass"],
+                  "steam": ["SteamBody", "SteamSmokebox", "SteamRods", "SteamGlass"], "tender": ["TenderBody"],
+                  "boxcar": ["BoxcarBody"], "hopper": ["HopperBody"]}[kind]
         for bname in bodies:
             place_copy(stock[bname], mid, fwd).hide_render = False
         if kind == "diesel":
             lights(mid, fwd)
+        if kind == "steam":
+            lights(mid, fwd, steam=True)
         s -= length / 2
 
 
-def lights(mid, fwd):
+def lights(mid, fwd, steam=False):
     """The diesel's headlight pair on the nose and its ditch lights low on the pilot: real spot lights, ray traced, with a
     glowing lens on each."""
     left = Vector((-fwd.y, fwd.x, 0)).normalized()
@@ -295,9 +307,12 @@ def lights(mid, fwd):
     em.inputs["Color"].default_value = (1.0, 0.88, 0.70, 1)
     em.inputs["Strength"].default_value = 60.0
     glow.node_tree.links.new(em.outputs["Emission"], glow.node_tree.nodes["Material Output"].inputs["Surface"])
-    for name, offset, height, power, spread, pitch in (
-            ("Headlight L", 0.22, 2.76, 9000, 22, 3.0), ("Headlight R", -0.22, 2.76, 9000, 22, 3.0),
-            ("Ditch L", 1.20, 1.26, 4500, 40, 6.0), ("Ditch R", -1.20, 1.26, 4500, 40, 6.0)):
+    if steam:
+        nose = mid + fwd * 12.3
+    lamps = (("Headlight", 0.0, 4.25, 14000, 18, 2.0),) if steam else (
+        ("Headlight L", 0.22, 2.76, 9000, 22, 3.0), ("Headlight R", -0.22, 2.76, 9000, 22, 3.0),
+        ("Ditch L", 1.20, 1.26, 4500, 40, 6.0), ("Ditch R", -1.20, 1.26, 4500, 40, 6.0))
+    for name, offset, height, power, spread, pitch in lamps:
         light = bpy.data.lights.new(name, "SPOT")
         light.energy = power
         light.color = (1.0, 0.90, 0.74)
@@ -307,6 +322,8 @@ def lights(mid, fwd):
         o = bpy.data.objects.new(name, light)
         bpy.context.scene.collection.objects.link(o)
         o.location = nose + left * offset + up * height + fwd * (0.55 if height < 2 else 0.02)
+        if steam:
+            o.location = nose + up * height
         aim = (fwd * math.cos(math.radians(pitch)) - up * math.sin(math.radians(pitch)))
         o.rotation_mode = "QUATERNION"
         o.rotation_quaternion = aim.to_track_quat("-Z", "Y")
@@ -344,6 +361,7 @@ SHOTS = {
     # name: (train head m, camera eye, look at, lens, terrain radius)
     "yard": lambda: (700, side(745, -5.5, 1.8), at(690)[0] + Vector((0, 0, 2.6)), 28, 1800),
     "loco": lambda: (720, side(741, -8.5, 2.9), at(711)[0] + Vector((0, 0, 2.3)), 30, 1500),
+    "steam": lambda: (722, side(745, -9.5, 3.0), at(712)[0] + Vector((0, 0, 2.8)), 30, 1500),
     "climb": lambda: (3900, side(3960, 22, 9), at(3820)[0] + Vector((0, 0, 3)), 28, 2000),
     "portal": lambda: (4340, at(4150)[0] + Vector((0, 0, 4.2)), at(4300)[0] + Vector((0, 0, 3.5)), 30, 1500),
     "horseshoe": lambda: (6900, at(6740)[0] + Vector((-260, 420, 240)), at(6740)[0], 24, 2200),
@@ -360,7 +378,7 @@ if __name__ == "__main__":
         head, eye, target, lens, radius = SHOTS[name]()
         sc, mats = scene()
         build(sc, mats, eye, radius)
-        train(mats, head)
+        train(mats, head, "steam" if name == "steam" else "diesel")
         camera(sc, eye, target, lens)
         sc.render.filepath = str(out / f"{name}.png")
         bpy.ops.render.render(write_still=True)
