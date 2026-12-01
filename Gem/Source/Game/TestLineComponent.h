@@ -10,6 +10,7 @@
 #include <AzCore/Component/Component.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Component/TickBus.h>
+#include <AzCore/Math/Color.h>
 #include <AzCore/Math/Transform.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/functional.h>

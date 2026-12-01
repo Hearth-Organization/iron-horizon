@@ -757,8 +757,8 @@ namespace IronHorizon
             for (size_t i = 0; i < m_lights.size(); ++i)
             {
                 const bool lit = m_lightsOn && (!isSteam || i == 0);
-                AZ::Render::AreaLightRequestBus::Event(m_lights[i], &AZ::Render::AreaLightRequests::SetIntensity,
-                    lit ? m_lightIntensity[i] * (isSteam ? 1.3f : 1.0f) : 0.0f);
+                const float intensity = lit ? m_lightIntensity[i] * (isSteam ? 1.3f : 1.0f) : 0.0f;
+                AZ::Render::AreaLightRequestBus::Event(m_lights[i], [intensity](AZ::Render::AreaLightRequests* light) { light->SetIntensity(intensity); });
             }
         }
         for (size_t i = 0; i < m_lights.size() && i < 4; ++i)
@@ -775,7 +775,7 @@ namespace IronHorizon
     {
         const Sim::SteamEngine* b = m_train->Steam();
         const auto& st = m_controls.steam;
-        const AZ::Color white(0.95f, 0.95f, 0.92f, 1), dim(0.7f, 0.72f, 0.75f, 1), amber(1.0f, 0.72f, 0.25f, 1), red(1, 0.35f, 0.3f, 1);
+        const AZ::Color white(0.95f, 0.95f, 0.92f, 1.0f), dim(0.7f, 0.72f, 0.75f, 1.0f), amber(1.0f, 0.72f, 0.25f, 1.0f), red(1.0f, 0.35f, 0.3f, 1.0f);
         const double cut = st.cutoff * 100;
         if (!m_easyMode)
         {
@@ -840,7 +840,7 @@ namespace IronHorizon
             font->DrawScreenAlignedText2d(p, text);
             y += 30 * unit * scale;
         };
-        const AZ::Color white(0.95f, 0.95f, 0.92f, 1), dim(0.7f, 0.72f, 0.75f, 1), amber(1.0f, 0.72f, 0.25f, 1), red(1, 0.35f, 0.3f, 1);
+        const AZ::Color white(0.95f, 0.95f, 0.92f, 1.0f), dim(0.7f, 0.72f, 0.75f, 1.0f), amber(1.0f, 0.72f, 0.25f, 1.0f), red(1.0f, 0.35f, 0.3f, 1.0f);
         const auto& lead = m_train->Cars().front();
         const Sim::TrackPoint here = m_track->At(m_train->HeadPosition());
         line(AZStd::string::format("%.0f mph", std::fabs(m_train->Speed()) * Mph), white, 2.0f);
@@ -869,7 +869,7 @@ namespace IronHorizon
         if (const int sig = m_signals ? m_signals->Next(m_train->HeadPosition() + 1.0) : -1; sig >= 0)
         {
             const Sim::Aspect a = m_signals->AspectOf(sig);
-            const AZ::Color green(0.45f, 1.0f, 0.6f, 1), yellow(1.0f, 0.85f, 0.3f, 1);
+            const AZ::Color green(0.45f, 1.0f, 0.6f, 1.0f), yellow(1.0f, 0.85f, 0.3f, 1.0f);
             line(AZStd::string::format("Signal ahead: %s, %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"),
                 (m_signals->At(sig) - m_train->HeadPosition()) / MetresPerMile), a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red));
         }
