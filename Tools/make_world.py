@@ -748,6 +748,24 @@ def steam():
     truck.save("Stock", "TenderTruck")
 
 
+def signal():
+    """A color-light block signal, our own simple design: a mast, a black head with three lenses (green over yellow
+    over red) and a hood over each, a ladder, a base. The game lights one lens at a time (SignalLamp). Built with the
+    mast at the origin, facing an oncoming train along -x (the train comes from -x)."""
+    mast, lamp = Mesh(0.5), Mesh(0.5)
+    mast.box(-0.45, 0.45, -0.45, 0.45, -0.6, 0.15)                       # concrete base
+    mast.cylinder_z(0.0, 0.0, 0.15, 6.2, 0.09, 12)                        # mast
+    mast.box(-0.18, -0.12, -0.25, 0.25, 0.4, 5.0)                        # ladder rails (one piece)
+    mast.box(-0.42, -0.18, -0.45, 0.45, 4.9, 4.98)                       # platform
+    mast.box(-0.36, -0.10, -0.32, 0.32, 4.98, 6.05)                      # the head (backplate behind the lenses)
+    mast.box(-0.10, -0.02, -0.55, 0.55, 4.92, 6.11)                      # the target: the black plate behind the head
+    for z in (5.82, 5.52, 5.22):                                          # hoods over the lenses
+        mast.box(-0.62, -0.36, -0.13, 0.13, z + 0.12, z + 0.14)
+    mast.save("Signals", "SignalMast")
+    lamp.cylinder_x(0.0, 0.0, -0.38, -0.36, 0.11, 16)                     # one lens, at z = 0; placed three times
+    lamp.save("Signals", "SignalLamp")
+
+
 def freight():
     # A 50 ft boxcar: high box, sliding doors, a roof with a slight crown.
     L = 17.4
@@ -805,17 +823,25 @@ def materials():
     material("SteamSmokebox", None, (0.20, 0.20, 0.21), rough=0.65, metal=0.2)
     material("SteamRods", None, (0.55, 0.55, 0.56), rough=0.3, metal=0.95)
     material("TenderBody", None, (0.018, 0.018, 0.02), rough=0.4)
+    material("SignalMast", None, (0.03, 0.03, 0.03), rough=0.6, metal=0.3)
+    # the lenses: lit (glowing) or dark
+    for name, col in (("SignalGreen", (0.10, 1.0, 0.45)), ("SignalYellow", (1.0, 0.78, 0.10)), ("SignalRed", (1.0, 0.08, 0.05))):
+        material(name, None, tuple(c * 0.3 for c in col), rough=0.2,
+                 extra={"emissive.enable": True, "emissive.color": [*col, 1.0], "emissive.intensity": 7.0})
+    material("SignalDark", None, (0.03, 0.03, 0.035), rough=0.15)
     material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7)
     material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6)
 
 
 if __name__ == "__main__":
-    what = set(sys.argv[1:]) or {"track", "terrain", "stock", "materials"}
+    what = set(sys.argv[1:]) or {"track", "terrain", "stock", "materials", "signals"}
     if "materials" in what:
         materials()
     if "track" in what:
         track()
         track(30.0, "30")
+    if "signals" in what or "stock" in what:
+        signal()
     if "stock" in what:
         diesel()
         steam()

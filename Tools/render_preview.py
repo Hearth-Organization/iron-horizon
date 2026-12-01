@@ -271,7 +271,41 @@ def build(sc, mats, centre, radius):
                 for part in panel.values():
                     o = place_copy(part, p, (q - p).normalized())
                     o.hide_render = False
+    # block signals: every 2,400 m and a home signal before each siding, on the right of the track
+    homes = [sd["from"] - 60.0 for sd in LINE.get("sidings", [])]
+    at_list = [x for x in np.arange(2400.0, len(PTS) * STEP - 200, 2400.0) if all(abs(x - h) >= 960 for h in homes)] + homes
+    mast = load(MODELS / "Signals" / "SignalMast" / "SignalMast.fbx", material("SignalMast", (0.03, 0.03, 0.03), 0.6, metal=0.3))[0]
+    lens = load(MODELS / "Signals" / "SignalLamp" / "SignalLamp.fbx", material("Dark", (0.03, 0.03, 0.035), 0.15))[0]
+    mast.hide_render = lens.hide_render = True
+    glow = {}
+    for name, col in (("G", (0.1, 1.0, 0.45)), ("Y", (1.0, 0.78, 0.1)), ("R", (1.0, 0.08, 0.05))):
+        m = bpy.data.materials.new("Lens" + name)
+        m.use_nodes = True
+        em = m.node_tree.nodes.new("ShaderNodeEmission")
+        em.inputs["Color"].default_value = (*col, 1)
+        em.inputs["Strength"].default_value = 40.0
+        m.node_tree.links.new(em.outputs["Emission"], m.node_tree.nodes["Material Output"].inputs["Surface"])
+        glow[name] = m
+    for x in at_list:
+        p, f = at(x)
+        if (Vector((p.x, p.y)) - Vector((c[0], c[1]))).length > 1500:
+            continue
+        right = Vector((f.y, -f.x, 0)).normalized()
+        flat = Vector((f.x, f.y, 0)).normalized()
+        base = p + right * 3.4 + Vector((0, 0, -0.2))
+        place_copy(mast, base, flat).hide_render = False
+        lit = SIGNAL_ASPECT.get(int(x), "G")
+        for k, (z, name) in enumerate(((5.82, "G"), (5.52, "Y"), (5.22, "R"))):
+            o = place_copy(lens, base + Vector((0, 0, z)), flat)
+            o.hide_render = False
+            if name == lit:
+                o.data = o.data.copy()
+                o.data.materials.clear()
+                o.data.materials.append(glow[name])
     return panel
+
+
+SIGNAL_ASPECT = {}
 
 
 def train(mats, head, power="diesel"):
@@ -376,6 +410,7 @@ SHOTS = {
     "yard": lambda: (700, side(745, -5.5, 1.8), at(690)[0] + Vector((0, 0, 2.6)), 28, 1800),
     "loco": lambda: (720, side(741, -8.5, 2.9), at(711)[0] + Vector((0, 0, 2.3)), 30, 1500),
     "steam": lambda: (722, side(745, -9.5, 3.0), at(712)[0] + Vector((0, 0, 2.8)), 30, 1500),
+    "signal": lambda: (2330, side(2368, 2.2, 4.2), at(2405)[0] + Vector((0, 0, 4.6)), 30, 1500),
     "climb": lambda: (3900, side(3960, 22, 9), at(3820)[0] + Vector((0, 0, 3)), 28, 2000),
     "portal": lambda: (4340, at(4150)[0] + Vector((0, 0, 4.2)), at(4300)[0] + Vector((0, 0, 3.5)), 30, 1500),
     "horseshoe": lambda: (6900, at(6740)[0] + Vector((-260, 420, 240)), at(6740)[0], 24, 2200),

@@ -2,6 +2,7 @@
 // Built and run by .github/workflows/sim-tests.yml:  g++ -std=c++17 -O2 -I Gem/Source ... && ./sim-tests
 #include "Sim/Track.h"
 #include "Sim/Train.h"
+#include "Sim/Signals.h"
 
 #include <cmath>
 #include <cstdio>
@@ -222,6 +223,42 @@ int main()
         Check(std::fabs(train.Speed() - 13.41) < 1.0, "the easy lever holds 30 mph (mph)", Mph(train.Speed()));
         Run(train, [&](double) { return easy.Drive(train, 0, 0, 0.05); }, [&] { return train.Speed() <= 0; }, 900);
         Check(train.Speed() <= 0.01, "and brings the train to a stop");
+    }
+
+    // ---- Signals: an AI train following another stops at the red and goes on when it clears ----
+    {
+        SignalSystem signals(level, SignalSystem::Layout(level.Length(), 2000.0, {}));
+        Train leader = MakeTrain(level, 10, true, 9000);   // standing, its block [8000, 10000) is occupied
+        Train follower = MakeTrain(level, 20, true, 600);
+        AutoDriver ai;
+        Controls hold;
+        hold.trainBrake = 0.6;
+        double furthest = 0;
+        double t = 0;
+        while (t < 1400)
+        {
+            signals.Update({&leader, &follower});
+            follower.Step(0.05, ai.Drive(follower, signals, 17.9, 0.05));  // 40 mph limit
+            leader.Step(0.05, hold);
+            furthest = std::max(furthest, follower.HeadPosition());
+            t += 0.05;
+        }
+        const int red = signals.Next(follower.HeadPosition());
+        Check(signals.At(red) == 8000.0 && signals.AspectOf(red) == Aspect::Stop, "the signal behind the standing train shows red");
+        Check(furthest < 8000.0, "the following train never passes the red signal (m short)", 8000.0 - furthest);
+        Check(follower.Speed() == 0 && furthest > 7850.0, "it stops close up to it, not miles back (m short)", 8000.0 - furthest);
+        // the leader moves off and out of the way: the signal clears and the follower goes on
+        leader.PlaceAt(17000);
+        t = 0;
+        while (t < 600 && follower.HeadPosition() < 9000)
+        {
+            signals.Update({&leader, &follower});
+            follower.Step(0.05, ai.Drive(follower, signals, 17.9, 0.05));
+            t += 0.05;
+        }
+        Check(follower.HeadPosition() >= 9000, "when the block clears, it goes on past the signal");
+        Check(signals.AspectOf(signals.Next(follower.HeadPosition())) == Aspect::Approach || signals.AspectOf(signals.Next(follower.HeadPosition())) == Aspect::Clear,
+              "the next signal ahead shows yellow or green");
     }
 
     // ---- Steam: the 4-8-8-4 ----

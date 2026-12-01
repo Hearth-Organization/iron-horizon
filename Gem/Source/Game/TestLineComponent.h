@@ -19,6 +19,7 @@
 
 #include "../Sim/Track.h"
 #include "../Sim/Train.h"
+#include "../Sim/Signals.h"
 
 namespace AZ
 {
@@ -60,6 +61,8 @@ namespace IronHorizon
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();
         void LayTrack(const Sim::TrackSpline& track, double from, double to);
+        void BuildSignals();
+        void ShowSignals();
         void ThrowNextSwitch();
         int NextSwitch() const;
         void BuildTrain(double headAt);
@@ -82,6 +85,9 @@ namespace IronHorizon
 
         AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
+        AZStd::unique_ptr<Sim::SignalSystem> m_signals;
+        struct SignalView { AZ::Entity* lamps[3] = {nullptr, nullptr, nullptr}; int shown = -1; };
+        AZStd::vector<SignalView> m_signalViews;
         Sim::Controls m_controls;
         Sim::Weather m_weather;
         Sim::EasyDriver m_easy;

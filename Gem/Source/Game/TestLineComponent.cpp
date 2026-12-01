@@ -138,6 +138,7 @@ namespace IronHorizon
     {
         m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
         BuildWorld();
+        BuildSignals();
         BuildTrain(m_startAt);
         m_controls.reverser = Sim::Reverser::Neutral;
         // Real distances: the mountains across the valley are miles away, so the camera sees that far.
@@ -162,6 +163,10 @@ namespace IronHorizon
         };
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
+        for (SignalView& view : m_signalViews)
+            for (AZ::Entity* lamp : view.lamps) destroy(lamp);
+        m_signalViews.clear();
+        m_signals.reset();
         ClearTrain();
         m_track.reset();
     }
@@ -242,6 +247,67 @@ namespace IronHorizon
             ++count;
         }
         AZ_Printf("IronHorizon", "Track: %d panels", count);
+    }
+
+    void TestLineComponent::BuildSignals()
+    {
+        // Automatic block signals about every 1.5 miles, and a home signal before each siding's points, on the
+        // engineer's side (right) of the track, facing the oncoming train.
+        std::vector<double> homes;
+        for (int i = 0; i < m_track->SidingCount(); ++i) homes.push_back(m_track->Siding(i).from);
+        m_signals = AZStd::make_unique<Sim::SignalSystem>(*m_track, Sim::SignalSystem::Layout(m_track->Length(), 2400.0, homes));
+        static const float lensHeights[3] = {5.82f, 5.52f, 5.22f};  // green, yellow, red
+        for (int i = 0; i < m_signals->Count(); ++i)
+        {
+            const Sim::TrackPoint p = m_track->At(m_signals->At(i));
+            const AZ::Vector3 forward = V(p.forward);
+            const AZ::Vector3 right = forward.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
+            AZ::Vector3 flat = forward;
+            flat.SetZ(0);
+            const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(flat, AZ::Vector3::CreateAxisZ()),
+                V(p.position) + right * 3.4f - AZ::Vector3(0, 0, 0.2f));
+            if (AZ::Entity* mast = Spawn("Signal", "assets/models/signals/signalmast/signalmast.fbx.azmodel", "assets/materials/signalmast.azmaterial"))
+            {
+                AZ::TransformBus::Event(mast->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
+                m_world.push_back(mast);
+            }
+            SignalView view;
+            for (int k = 0; k < 3; ++k)
+            {
+                view.lamps[k] = Spawn("Lens", "assets/models/signals/signallamp/signallamp.fbx.azmodel", "assets/materials/signaldark.azmaterial");
+                if (view.lamps[k])
+                {
+                    AZ::Transform lens = tm;
+                    lens.SetTranslation(tm.TransformPoint(AZ::Vector3(0, 0, lensHeights[k])));
+                    AZ::TransformBus::Event(view.lamps[k]->GetId(), &AZ::TransformBus::Events::SetWorldTM, lens);
+                }
+            }
+            m_signalViews.push_back(view);
+        }
+        AZ_Printf("IronHorizon", "Signals: %d", m_signals->Count());
+    }
+
+    void TestLineComponent::ShowSignals()
+    {
+        m_signals->Update({m_train.get()});
+        static const char* lit[3] = {"assets/materials/signalgreen.azmaterial", "assets/materials/signalyellow.azmaterial",
+                                     "assets/materials/signalred.azmaterial"};
+        for (int i = 0; i < m_signals->Count() && i < int(m_signalViews.size()); ++i)
+        {
+            // which lens: green for Clear, yellow for Approach, red for Stop
+            const Sim::Aspect a = m_signals->AspectOf(i);
+            const int lens = a == Sim::Aspect::Clear ? 0 : (a == Sim::Aspect::Approach ? 1 : 2);
+            SignalView& view = m_signalViews[i];
+            if (view.shown == lens) continue;
+            for (int k = 0; k < 3; ++k)
+            {
+                if (!view.lamps[k]) continue;
+                AZ::Render::MaterialComponentRequestBus::Event(view.lamps[k]->GetId(),
+                    &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
+                    Find(k == lens ? lit[k] : "assets/materials/signaldark.azmaterial"));
+            }
+            view.shown = lens;
+        }
     }
 
     int TestLineComponent::NextSwitch() const
@@ -546,6 +612,7 @@ namespace IronHorizon
         m_train->Step(dt, drive, m_weather);
         m_odometer += std::fabs(m_train->HeadPosition() - before);
         PlaceTrain();
+        ShowSignals();
         UpdateCamera(float(dt));
         DrawHud();
     }
@@ -727,6 +794,13 @@ namespace IronHorizon
         line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
             m_controls.emergency ? "  ·  EMERGENCY" : ""), m_controls.emergency ? red : dim);
         line(AZStd::string::format("Grade %+.1f%%  ·  milepost %.2f", here.grade * 100, m_train->HeadPosition() / MetresPerMile), white);
+        if (const int sig = m_signals ? m_signals->Next(m_train->HeadPosition() + 1.0) : -1; sig >= 0)
+        {
+            const Sim::Aspect a = m_signals->AspectOf(sig);
+            const AZ::Color green(0.45f, 1.0f, 0.6f, 1), yellow(1.0f, 0.85f, 0.3f, 1);
+            line(AZStd::string::format("Signal ahead: %s, %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"),
+                (m_signals->At(sig) - m_train->HeadPosition()) / MetresPerMile), a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red));
+        }
         if (const int sw = NextSwitch(); sw >= 0)
         {
             const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
