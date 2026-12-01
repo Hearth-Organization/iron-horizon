@@ -70,6 +70,11 @@ namespace IronHorizon
         bool SteamInput(const AzFramework::InputChannel& input);
         void DrawSteamGauges(const AZStd::function<void(const AZStd::string&, const AZ::Color&, float)>& line);
         void PlaceTrain();
+        void PlaceCars(const Sim::Train& train, AZStd::vector<CarView>& views);
+        void SpawnConsist(const Sim::Train& train, AZStd::vector<CarView>& views);
+        void DestroyConsist(AZStd::vector<CarView>& views);
+        void BuildAiTrain(double headAt);
+        void CheckCollision();
         void UpdateCamera(float dt);
         void DrawHud();
         void PlaceLights(const AZ::Transform& loco);
@@ -97,6 +102,12 @@ namespace IronHorizon
 
         AZStd::vector<AZ::Entity*> m_world;
         AZStd::vector<CarView> m_cars;
+        // the AI freight running ahead of you, obeying the signals
+        AZStd::unique_ptr<Sim::Train> m_ai;
+        AZStd::vector<CarView> m_aiCars;
+        Sim::AutoDriver m_aiDriver;
+        double m_aiStartAhead = 4500.0;  // m ahead of you when the level starts
+        double m_aiLimit = 17.9;         // 40 mph
 
         // held keys
         bool m_brakeMore = false, m_brakeLess = false, m_indMore = false, m_indLess = false;
