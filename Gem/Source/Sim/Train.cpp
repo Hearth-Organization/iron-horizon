@@ -28,7 +28,7 @@ namespace IronHorizon::Sim
         }
     }
 
-    Train::Train(const TrackSpline& track) : m_track(track) {}
+    Train::Train(const Track& track) : m_track(track) {}
 
     void Train::AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco)
     {

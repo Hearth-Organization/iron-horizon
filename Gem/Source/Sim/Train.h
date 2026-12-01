@@ -18,7 +18,7 @@
 
 namespace IronHorizon::Sim
 {
-    class TrackSpline;
+    class Track;
 
     struct CarSpec
     {
@@ -89,7 +89,7 @@ namespace IronHorizon::Sim
             double Mass() const { return spec.emptyMass + spec.loadMass; }
         };
 
-        explicit Train(const TrackSpline& track);
+        explicit Train(const Track& track);
 
         // Builds the train front to back with its lead car's centre at headPosition.
         void AddLocomotive(const CarSpec& body, const LocomotiveSpec& loco);
@@ -98,6 +98,9 @@ namespace IronHorizon::Sim
         void PlaceAt(double headPosition);
         // Every car rolling at this speed (m/s), for starting a scene already on the move.
         void SetSpeed(double speed) { for (Car& car : m_cars) car.speed = speed; }
+        // Moves every car by ds along the track (after a switch is thrown behind them and distances change).
+        void Shift(double ds) { for (Car& car : m_cars) car.position += ds; }
+        double TailPosition() const { return m_cars.empty() ? 0 : m_cars.back().position; }
 
         // Moves time on by dt seconds (sub-stepped inside for stable couplers).
         void Step(double dt, const Controls& controls, const Weather& weather = {});
@@ -117,7 +120,7 @@ namespace IronHorizon::Sim
         void AirBrakes(double dt, const Controls& controls);
         double Adhesion(const Car& car, const Controls& controls, const Weather& weather) const;
 
-        const TrackSpline& m_track;
+        const Track& m_track;
         std::vector<Car> m_cars;
         double m_equalizing = 90;    // the driver's brake valve sets this; the pipe follows it
         double m_mainReservoir = 140;

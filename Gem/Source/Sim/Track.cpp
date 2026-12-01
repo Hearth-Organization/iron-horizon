@@ -106,6 +106,106 @@ namespace IronHorizon::Sim
         return out;
     }
 
+    TrackNetwork::TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings)
+        : m_main(std::move(main))
+    {
+        for (const SidingSpec& spec : sidings)
+        {
+            // The siding's own curve: the main line's centre moved sideways, easing out of the points and back in.
+            std::vector<Vec3> points;
+            const double step = 5.0;
+            for (double s = spec.from; s <= spec.to + 1e-6; s += step)
+            {
+                const TrackPoint p = m_main.At(s);
+                const Vec3 left = Vec3{0, 0, 1}.Cross(p.forward).Normalized();
+                const double in = std::clamp((s - spec.from) / spec.turnout, 0.0, 1.0);
+                const double out = std::clamp((spec.to - s) / spec.turnout, 0.0, 1.0);
+                const double e = std::min(in, out);
+                const double share = e * e * (3 - 2 * e);
+                points.push_back(p.position + left * (spec.offset * share));
+            }
+            SidingState t;
+            t.spec = spec;
+            t.track = std::make_unique<TrackSpline>(points, 0.25);
+            m_sidings.push_back(std::move(t));
+        }
+        Rebuild();
+    }
+
+    void TrackNetwork::Rebuild()
+    {
+        m_pieces.clear();
+        double route = 0, onMain = 0;
+        std::vector<int> order;
+        for (int i = 0; i < int(m_sidings.size()); ++i) order.push_back(i);
+        std::sort(order.begin(), order.end(), [this](int a, int b) { return m_sidings[a].spec.from < m_sidings[b].spec.from; });
+        for (int i : order)
+        {
+            const SidingState& t = m_sidings[i];
+            if (!t.lined) continue;
+            m_pieces.push_back({&m_main, route, onMain, t.spec.from});
+            route += t.spec.from - onMain;
+            m_pieces.push_back({t.track.get(), route, 0.0, t.track->Length()});
+            route += t.track->Length();
+            onMain = t.spec.to;
+        }
+        m_pieces.push_back({&m_main, route, onMain, m_main.Length()});
+        route += m_main.Length() - onMain;
+        m_length = route;
+    }
+
+    TrackPoint TrackNetwork::At(double distance) const
+    {
+        const double d = std::clamp(distance, 0.0, m_length);
+        const Piece* piece = &m_pieces.front();
+        for (const Piece& p : m_pieces)
+        {
+            if (d >= p.routeStart) piece = &p;
+        }
+        return piece->track->At(piece->from + (d - piece->routeStart));
+    }
+
+    double TrackNetwork::Line(int i, bool siding)
+    {
+        if (i < 0 || i >= int(m_sidings.size()) || m_sidings[i].lined == siding) return 0;
+        const double before = m_length;
+        m_sidings[i].lined = siding;
+        Rebuild();
+        return m_length - before;
+    }
+
+    double TrackNetwork::RouteFrom(int i) const
+    {
+        // the main line's distance, moved by any lined sidings before it
+        double shift = 0;
+        for (const SidingState& t : m_sidings)
+        {
+            if (t.lined && t.spec.to <= m_sidings[i].spec.from) shift += t.track->Length() - (t.spec.to - t.spec.from);
+        }
+        return m_sidings[i].spec.from + shift;
+    }
+
+    double TrackNetwork::RouteTo(int i) const
+    {
+        const SidingState& t = m_sidings[i];
+        return RouteFrom(i) + (t.lined ? t.track->Length() : t.spec.to - t.spec.from);
+    }
+
+    std::vector<SidingSpec> TestLineSidings()
+    {
+        std::vector<SidingSpec> out;
+        for (const auto& s : TestLineData::Sidings)
+        {
+            SidingSpec spec;
+            spec.name = s.name;
+            spec.from = s.from;
+            spec.to = s.to;
+            spec.offset = s.offset;
+            out.push_back(spec);
+        }
+        return out;
+    }
+
     std::vector<Vec3> TestLinePoints()
     {
         // Tools/make_line.py: up the side of a snowy mountain through tunnels, over the top and back down.

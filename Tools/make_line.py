@@ -123,10 +123,20 @@ def check(pts):
             "summit_m": float(pts[:, 2].max()), "closest_other_track_m": float(worst)}
 
 
+def sidings(names):
+    """A passing siding across the top (about 1.2 km, room for a 60-car train) and a second track in the west yard."""
+    top = [i for i, n in enumerate(names) if n == "Over the top"]
+    return [
+        {"name": "Summit siding", "from": top[0] * STEP + 60.0, "to": top[-1] * STEP - 60.0, "offset": 4.27},
+        {"name": "West yard track 2", "from": 120.0, "to": 940.0, "offset": -4.27},
+    ]
+
+
 def write(pts, names, info):
     lines = ROOT / "Assets" / "Lines"
     lines.mkdir(parents=True, exist_ok=True)
-    json.dump({"name": "Mountain test line", "step": STEP, "info": info,
+    sides = sidings(names)
+    json.dump({"name": "Mountain test line", "step": STEP, "info": info, "sidings": sides,
                "points": [[round(float(a), 3) for a in p] for p in pts], "names": names},
               open(lines / "mountain.json", "w"))
     header = ROOT / "Gem" / "Source" / "Sim" / "TestLineData.h"
@@ -136,6 +146,9 @@ def write(pts, names, info):
         f"// {info['length_miles']:.1f} miles, summit {info['summit_m']:.0f} m, steepest grade {info['steepest_grade_pct']:.2f}%, "
         f"tightest curve {info['tightest_curve_m']:.0f} m.\n\n"
         "namespace IronHorizon::Sim::TestLineData\n{\n"
+        "    struct Siding { const char* name; double from, to, offset; };\n"
+        "    inline constexpr Siding Sidings[] = {\n" + ",\n".join(
+            '        {"%s", %.1f, %.1f, %.2f}' % (x["name"], x["from"], x["to"], x["offset"]) for x in sides) + "\n    };\n"
         f"    inline constexpr int Count = {len(pts)};\n"
         "    inline constexpr double Points[Count][3] = {\n" + rows + "\n    };\n}\n")
 

@@ -59,6 +59,9 @@ namespace IronHorizon
 
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();
+        void LayTrack(const Sim::TrackSpline& track, double from, double to);
+        void ThrowNextSwitch();
+        int NextSwitch() const;
         void BuildTrain(double headAt);
         void ClearTrain();
         bool SteamInput(const AzFramework::InputChannel& input);
@@ -77,7 +80,7 @@ namespace IronHorizon
         AZStd::vector<float> m_lightIntensity;
         double m_startAt = 600.0;  // where the train starts, m along the line
 
-        AZStd::unique_ptr<Sim::TrackSpline> m_track;
+        AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
         Sim::Controls m_controls;
         Sim::Weather m_weather;
@@ -102,5 +105,7 @@ namespace IronHorizon
         double m_linesideAt = -1;   // where the lineside camera stands, m along the line
         double m_time = 0;
         double m_odometer = 0;
+        AZStd::string m_message;   // a short note on screen (a switch thrown, or why it can't be)
+        double m_messageUntil = 0;
     };
 }

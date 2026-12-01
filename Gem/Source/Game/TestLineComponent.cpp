@@ -136,7 +136,7 @@ namespace IronHorizon
 
     void TestLineComponent::Activate()
     {
-        m_track = AZStd::make_unique<Sim::TrackSpline>(Sim::TestLinePoints());
+        m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
         BuildWorld();
         BuildTrain(m_startAt);
         m_controls.reverser = Sim::Reverser::Neutral;
@@ -195,18 +195,36 @@ namespace IronHorizon
                     "assets/materials/tunnelportal.azmaterial"));
             }
         }
-        // The track: panels laid end to end, each one following the curve and the banking at its start. Long panels
-        // where the line is nearly straight, short ones on the curves so the rails never stray from the curve.
-        double s = 0;
-        int count = 0;
-        while (s < m_track->Length() - 1.0)
+        // The track: the main line, then each siding beside it.
+        LayTrack(m_track->Main(), 0, m_track->Main().Length());
+        for (int i = 0; i < m_track->SidingCount(); ++i)
         {
-            const Sim::TrackPoint here = m_track->At(s);
-            const Sim::TrackPoint ahead = m_track->At(s + 30.0);
-            const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500);
+            LayTrack(m_track->SidingTrack(i), 0, m_track->SidingTrack(i).Length());
+        }
+    }
+
+    void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to)
+    {
+        // Panels laid end to end, each following the curve and the banking at its start: long panels where the line is
+        // nearly straight, short ones on the curves so the rails never stray from the curve.
+        auto onTrack = [&track](double distance)
+        {
+            const Sim::TrackPoint p = track.At(distance);
+            const AZ::Vector3 forward = V(p.forward);
+            const AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(forward).GetNormalized();
+            const AZ::Vector3 up = AZ::Vector3::CreateAxisZ() * float(std::cos(p.bank)) + side * float(std::sin(p.bank));
+            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(forward, up), V(p.position));
+        };
+        double s = from;
+        int count = 0;
+        while (s < to - 1.0)
+        {
+            const Sim::TrackPoint here = track.At(s);
+            const Sim::TrackPoint ahead = track.At(s + 30.0);
+            const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500) && s + 30.0 <= to;
             const PanelKind& kind = Panels[straight ? 1 : 0];
-            const Sim::Vec3 a = here.position, b = m_track->At(s + kind.length).position;
-            AZ::Transform tm = OnTrack(s, 0);
+            const Sim::Vec3 a = here.position, b = track.At(s + kind.length).position;
+            AZ::Transform tm = onTrack(s);
             tm.SetRotation(Frame(V(b - a), tm.GetBasisZ()));
             using Part = AZStd::pair<const char*, const char*>;
             const Part parts[3] = {Part(kind.rails, "assets/materials/trackrails.azmaterial"),
@@ -224,6 +242,50 @@ namespace IronHorizon
             ++count;
         }
         AZ_Printf("IronHorizon", "Track: %d panels", count);
+    }
+
+    int TestLineComponent::NextSwitch() const
+    {
+        // the nearest siding whose points are ahead of the train (or that the train is on)
+        int best = -1;
+        double bestAt = 1e12;
+        const double head = m_train->HeadPosition();
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            const double from = m_track->RouteFrom(i), to = m_track->RouteTo(i);
+            if (to < head - 1.0) continue;
+            if (from < bestAt) { best = i; bestAt = from; }
+        }
+        return best;
+    }
+
+    void TestLineComponent::ThrowNextSwitch()
+    {
+        const int i = NextSwitch();
+        if (i < 0)
+        {
+            m_message = "No switch ahead";
+            m_messageUntil = m_time + 3;
+            return;
+        }
+        // Like a real interlock: the points won't move with a train standing on them.
+        const double from = m_track->RouteFrom(i) - 5.0, to = m_track->RouteTo(i) + 5.0;
+        const bool before = m_train->HeadPosition() < from;
+        const bool past = m_train->TailPosition() > to;
+        if (!before && !past)
+        {
+            m_message = AZStd::string::format("%s: the train is on the switch", m_track->Siding(i).name);
+            m_messageUntil = m_time + 3;
+            return;
+        }
+        const bool siding = !m_track->Lined(i);
+        const double change = m_track->Line(i, siding);
+        if (past)
+        {
+            m_train->Shift(change);
+        }
+        m_message = AZStd::string::format("%s: lined for the %s", m_track->Siding(i).name, siding ? "siding" : "main");
+        m_messageUntil = m_time + 3;
     }
 
     void TestLineComponent::ClearTrain()
@@ -375,6 +437,7 @@ namespace IronHorizon
         }
         if (id == Key::EditSpace) { c.horn = held; c.steam.whistle = held; return true; }
         if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
+        if (id == Key::AlphanumericT && began) { ThrowNextSwitch(); return true; }
         if (id == Key::AlphanumericH && began) { c.headlight = !c.headlight; return true; }
         if (id == Key::AlphanumericX) { c.sand = held; return true; }
         if (id == Key::EditBackspace && began) { c.emergency = !c.emergency; return true; }
@@ -664,6 +727,16 @@ namespace IronHorizon
         line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
             m_controls.emergency ? "  ·  EMERGENCY" : ""), m_controls.emergency ? red : dim);
         line(AZStd::string::format("Grade %+.1f%%  ·  milepost %.2f", here.grade * 100, m_train->HeadPosition() / MetresPerMile), white);
+        if (const int sw = NextSwitch(); sw >= 0)
+        {
+            const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
+            line(AZStd::string::format("Next switch: %s, lined for the %s%s", m_track->Siding(sw).name, m_track->Lined(sw) ? "siding" : "main",
+                ahead > 0 ? AZStd::string::format(", %.1f mi (T)", ahead / MetresPerMile).c_str() : " (on it)"), dim);
+        }
+        if (m_time < m_messageUntil)
+        {
+            line(m_message, amber);
+        }
         line(AZStd::string::format("%.0f t  ·  %zu cars  ·  %.1f mi driven", m_train->TotalMass() / 1000, m_train->Cars().size(), m_odometer / MetresPerMile), dim);
         line(AZStd::string::format("%s%s%s", m_controls.headlight ? "Headlight  " : "", m_controls.bell ? "Bell  " : "", m_controls.horn ? "HORN" : ""), dim);
         y += 6 * unit;
@@ -673,7 +746,7 @@ namespace IronHorizon
             line("W/S regulator  A/D reverser  R/F fire  I injector  G fireman  O cocks  [ ] train brake  ; ' engine brake", dim, 0.75f);
         else
             line("W/S throttle  A/D reverser  [ ] train brake  ; ' independent  , . dynamic", dim, 0.75f);
-        line(m_train->Steam() ? "Space whistle  B bell  H light  X sand  Backspace emergency  F1 easy  F2 diesel  Tab view  RMB look"
-                              : "Space horn  B bell  H light  X sand  Backspace emergency  F1 easy  F2 steam  Tab view  RMB look", dim, 0.75f);
+        line(m_train->Steam() ? "Space whistle  B bell  H light  T switch  X sand  Backspace emergency  F1 easy  F2 diesel  Tab view  RMB look"
+                              : "Space horn  B bell  H light  T switch  X sand  Backspace emergency  F1 easy  F2 steam  Tab view  RMB look", dim, 0.75f);
     }
 }

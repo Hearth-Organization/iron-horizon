@@ -5,6 +5,7 @@
 // arc-length table so anything on it is placed by distance along the rails: a car's centre at s metres, its
 // heading, the grade under it and how tight the curve is. Units are metres; z is up.
 
+#include <memory>
 #include <vector>
 
 namespace IronHorizon::Sim
@@ -31,15 +32,24 @@ namespace IronHorizon::Sim
         double bank = 0;    // superelevation, radians (outer rail higher)
     };
 
-    class TrackSpline
+    // Anything a train can run along, measured by distance.
+    class Track
+    {
+    public:
+        virtual ~Track() = default;
+        virtual double Length() const = 0;
+        // Clamped to [0, Length()].
+        virtual TrackPoint At(double distance) const = 0;
+    };
+
+    class TrackSpline : public Track
     {
     public:
         // Control points the curve passes through, in order. At least two.
         explicit TrackSpline(std::vector<Vec3> points, double sampleStep = 0.5);
 
-        double Length() const { return m_length; }
-        // Clamped to [0, Length()].
-        TrackPoint At(double distance) const;
+        double Length() const override { return m_length; }
+        TrackPoint At(double distance) const override;
 
         // US standard gauge, 4 ft 8.5 in.
         static constexpr double Gauge = 1.435;
@@ -55,6 +65,60 @@ namespace IronHorizon::Sim
         double m_length = 0;
         double m_designSpeed = 22.0;  // about 50 mph
     };
+
+    // A siding beside the main line: it leaves the main through a switch at `from`, runs alongside at `offset` metres
+    // (+ to the left of the direction of travel), and comes back through a second switch at `to`.
+    struct SidingSpec
+    {
+        const char* name = "";
+        double from = 0, to = 0;     // on the main line, m
+        double offset = 4.27;        // 14 ft track centres
+        double turnout = 80.0;       // m from the points to full offset (about a No. 10 turnout)
+    };
+
+    // The line as a train sees it: the main line, and through each siding whose switches are lined for it. A
+    // passing siding's two switches are worked together (one lever lines the siding at both ends).
+    class TrackNetwork : public Track
+    {
+    public:
+        TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings);
+
+        double Length() const override { return m_length; }
+        TrackPoint At(double distance) const override;
+
+        const TrackSpline& Main() const { return m_main; }
+        int SidingCount() const { return int(m_sidings.size()); }
+        const SidingSpec& Siding(int i) const { return m_sidings[i].spec; }
+        const TrackSpline& SidingTrack(int i) const { return *m_sidings[i].track; }
+        bool Lined(int i) const { return m_sidings[i].lined; }
+        // Line a siding (true) or the main (false). Distances along the route past the siding change by the
+        // returned amount; move anything already past it by that much.
+        double Line(int i, bool siding);
+        // Where siding i starts and ends along the route as it is now.
+        double RouteFrom(int i) const;
+        double RouteTo(int i) const;
+
+    private:
+        struct SidingState
+        {
+            SidingSpec spec;
+            std::unique_ptr<TrackSpline> track;
+            bool lined = false;
+        };
+        struct Piece
+        {
+            const TrackSpline* track;
+            double routeStart, from, to;  // the piece runs over [from, to] on its own track
+        };
+        void Rebuild();
+        TrackSpline m_main;
+        std::vector<SidingState> m_sidings;
+        std::vector<Piece> m_pieces;
+        double m_length = 0;
+    };
+
+    // The sidings on the test line (Tools/make_line.py).
+    std::vector<SidingSpec> TestLineSidings();
 
     // The first test line (Tools/make_line.py): about 24.5 miles up the side of a snowy mountain, through tunnels,
     // over the top and back down, at real scale; level yards at both ends, a 2% ruling grade, 300 m horseshoes.

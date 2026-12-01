@@ -251,12 +251,26 @@ def build(sc, mats, centre, radius):
     d = np.hypot(*(PTS[:, :2] - c).T)
     near = np.where(d < min(radius, 1600))[0]
     if len(near):
-        for s in np.arange(near.min() * STEP, near.max() * STEP, 10.0):
-            p, f = at(s)
-            q, _ = at(s + 10.0)
-            for part in panel.values():
-                o = place_copy(part, p, (q - p).normalized())
-                o.hide_render = False
+        lo, hi = near.min() * STEP, near.max() * STEP
+        tracks = [lambda s: at(s)[0]]
+        spans = [(lo, hi)]
+        for sd in LINE.get("sidings", []):
+            # the siding beside the main: the same easing out of the points and back in as Track.cpp
+            def siding_at(s, sd=sd):
+                p, f = at(s)
+                left = Vector((-f.y, f.x, 0)).normalized()
+                e = min(max((s - sd["from"]) / 80.0, 0), max((sd["to"] - s) / 80.0, 0), 1.0)
+                return p + left * (sd["offset"] * e * e * (3 - 2 * e))
+            a, b = max(lo, sd["from"]), min(hi, sd["to"])
+            if a < b:
+                tracks.append(siding_at)
+                spans.append((a, b))
+        for where, (a, b) in zip(tracks, spans):
+            for s in np.arange(a, b, 10.0):
+                p, q = where(s), where(s + 10.0)
+                for part in panel.values():
+                    o = place_copy(part, p, (q - p).normalized())
+                    o.hide_render = False
     return panel
 
 

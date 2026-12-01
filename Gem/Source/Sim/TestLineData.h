@@ -4,6 +4,11 @@
 
 namespace IronHorizon::Sim::TestLineData
 {
+    struct Siding { const char* name; double from, to, offset; };
+    inline constexpr Siding Sidings[] = {
+        {"Summit siding", 19000.0, 20260.0, 4.27},
+        {"West yard track 2", 120.0, 940.0, -4.27}
+    };
     inline constexpr int Count = 1960;
     inline constexpr double Points[Count][3] = {
         {-7600.000, 5600.000, 0.000},

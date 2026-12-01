@@ -70,6 +70,39 @@ int main()
     Check(std::fabs(horseshoe.bank) > 0.01 && std::fabs(horseshoe.bank) <= std::asin(0.1524 / TrackSpline::Gauge) + 1e-9,
           "curves are banked, at most 6 inches", std::fabs(horseshoe.bank));
 
+    // ---- Sidings and switches ----
+    {
+        TrackNetwork net(TestLinePoints(), TestLineSidings());
+        Check(net.SidingCount() == 2, "the line has its two sidings (summit, west yard)");
+        const double mainLength = net.Length();
+        const SidingSpec top = net.Siding(0);
+        Check(top.to - top.from > 1000, "the summit siding holds a long train (m)", top.to - top.from);
+        // through the siding: the middle is 14 ft over from the main, the ends meet it again
+        const double change = net.Line(0, true);
+        Check(change > 0 && change < 2.0, "lined for the siding, the route is a little longer (m)", change);
+        const double mid = net.RouteFrom(0) + (net.RouteTo(0) - net.RouteFrom(0)) / 2;
+        const Vec3 onSiding = net.At(mid).position;
+        const Vec3 onMain = net.Main().At(top.from + (top.to - top.from) / 2).position;
+        Check(std::fabs((onSiding - onMain).Length() - 4.27) < 0.05, "the siding runs 14 ft from the main (m)", (onSiding - onMain).Length());
+        const Vec3 a = net.At(net.RouteFrom(0) - 0.01).position, b = net.At(net.RouteFrom(0) + 0.01).position;
+        Check((a - b).Length() < 0.1, "no jump at the points going in");
+        const Vec3 c2 = net.At(net.RouteTo(0) - 0.01).position, d2 = net.At(net.RouteTo(0) + 0.01).position;
+        Check((c2 - d2).Length() < 0.1, "no jump at the points coming out");
+        // a train runs through it and out onto the main beyond
+        Train t(net);
+        t.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        for (int i = 0; i < 8; ++i) t.AddCar(Boxcar(false));
+        t.PlaceAt(net.RouteFrom(0) - 300);
+        t.SetSpeed(11.0);
+        Controls coast;
+        coast.reverser = Reverser::Forward;
+        coast.throttle = 3;
+        Run(t, [&](double) { return coast; }, [&] { return t.TailPosition() > net.RouteTo(0) + 50; }, 600);
+        Check(t.TailPosition() > net.RouteTo(0) + 50, "a train runs through the siding and out the far end");
+        net.Line(0, false);
+        Check(std::fabs(net.Length() - mainLength) < 1e-6, "lined back to the main, the route is the main line again");
+    }
+
     // A long straight level track for the tests that aren't about the hill.
     const TrackSpline level({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
 
