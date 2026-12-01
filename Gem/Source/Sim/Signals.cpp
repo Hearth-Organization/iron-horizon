@@ -70,48 +70,56 @@ namespace IronHorizon::Sim
 
     Controls AutoDriver::Drive(const Train& train, const SignalSystem& signals, double speedLimit, double dt)
     {
+        const double head = train.HeadPosition();
+        const int next = signals.Next(head + 1.0);
+        if (next < 0)
+        {
+            return DriveTo(train, -1, Aspect::Clear, -1, Aspect::Clear, -1, speedLimit, dt);
+        }
+        const bool more = next + 1 < signals.Count();
+        return DriveTo(train, signals.At(next) - head, signals.AspectOf(next), more ? signals.At(next + 1) - head : -1,
+                       more ? signals.AspectOf(next + 1) : Aspect::Clear, signals.At(next), speedLimit, dt);
+    }
+
+    Controls AutoDriver::DriveTo(const Train& train, double nextDistance, Aspect next, double afterDistance, Aspect after,
+                                 double nextId, double speedLimit, double dt)
+    {
+        (void)after;
         constexpr double Decel = 0.12;       // m/s² it plans to stop with: gentle, for a heavy freight train
         constexpr double Reaction = 8.0;     // s for the brakes to set down the train
         constexpr double StopShort = 45.0;   // m short of a red signal
         constexpr double Restricted = 13.4;  // 30 mph after a yellow
-        const double head = train.HeadPosition();
         const double v = std::fabs(train.Speed());
-        auto stopAt = [&](double where)
+        auto stopIn = [&](double distance)
         {
-            const double room = where - StopShort - head - v * Reaction;
+            const double room = distance - StopShort - v * Reaction;
             return room <= 0 ? 0.0 : std::sqrt(2.0 * Decel * room);
         };
-        const int next = signals.Next(head + 1.0);
-        if (next != m_lastNext)
+        if (nextId != m_lastNext)
         {
-            // just passed a signal: remember whether it was yellow
-            m_restricted = m_lastNext >= 0 && next == m_lastNext + 1 && m_lastSeen != Aspect::Clear;
-            m_lastNext = next;
+            // just passed a signal (or the first one came into view): remember whether the last one was yellow
+            m_restricted = m_lastNext > -1e8 && m_lastSeen != Aspect::Clear && nextDistance >= 0;
+            m_lastNext = nextId;
         }
-        if (next >= 0)
+        if (nextDistance >= 0)
         {
-            m_lastSeen = signals.AspectOf(next);
+            m_lastSeen = next;
         }
         double target = speedLimit;
         if (m_restricted) target = std::min(target, Restricted);
-        if (next >= 0)
+        if (nextDistance >= 0)
         {
-            const Aspect aspect = signals.AspectOf(next);
-            if (aspect == Aspect::Stop)
+            if (next == Aspect::Stop)
             {
-                target = std::min(target, stopAt(signals.At(next)));
+                target = std::min(target, stopIn(nextDistance));
             }
-            else if (aspect == Aspect::Approach)
+            else if (next == Aspect::Approach)
             {
-                target = std::min(target, std::max(Restricted, stopAt(signals.At(next)) ));
-                if (next + 1 < signals.Count())
+                target = std::min(target, std::max(Restricted, stopIn(nextDistance)));
+                if (afterDistance >= 0)
                 {
-                    target = std::min(target, std::max(stopAt(signals.At(next + 1)), 0.0));
+                    target = std::min(target, stopIn(afterDistance));
                 }
-            }
-            else if (m_restricted && aspect == Aspect::Clear)
-            {
-                // the signal ahead has cleared: carry on at 30 mph to it, then back up to speed
             }
         }
         m_target = target;
@@ -130,7 +138,6 @@ namespace IronHorizon::Sim
         {
             m_brake = 0;
         }
-        (void)dt;
         return m_easy.Drive(train, target, m_brake, dt);
     }
 }

@@ -44,13 +44,17 @@ namespace IronHorizon::Sim
     {
     public:
         Controls Drive(const Train& train, const SignalSystem& signals, double speedLimit, double dt);
+        // The same, from what the engineer can see: the next signal (how far, what it shows, which one) and the one
+        // after it. nextDistance < 0: no signal ahead.
+        Controls DriveTo(const Train& train, double nextDistance, Aspect next, double afterDistance, Aspect after,
+                         double nextId, double speedLimit, double dt);
         double TargetSpeed() const { return m_target; }
 
     private:
         EasyDriver m_easy;
         double m_target = 0;
         double m_brake = 0;
-        int m_lastNext = -1;
+        double m_lastNext = -1e9;
         Aspect m_lastSeen = Aspect::Clear;  // what the signal ahead showed as the train came up to it
         bool m_restricted = false;  // passed a yellow: 30 mph until the next signal
     };

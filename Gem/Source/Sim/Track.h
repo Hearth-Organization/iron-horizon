@@ -97,6 +97,10 @@ namespace IronHorizon::Sim
         // Where siding i starts and ends along the route as it is now.
         double RouteFrom(int i) const;
         double RouteTo(int i) const;
+        // Where a point along the route is on the railway: which siding (-1: the main line) and how far along the
+        // main line it is level with.
+        struct Place { int siding = -1; double main = 0; };
+        Place Locate(double distance) const;
 
     private:
         struct SidingState
@@ -109,12 +113,32 @@ namespace IronHorizon::Sim
         {
             const TrackSpline* track;
             double routeStart, from, to;  // the piece runs over [from, to] on its own track
+            int siding;                   // -1 for the main line
         };
         void Rebuild();
         TrackSpline m_main;
         std::vector<SidingState> m_sidings;
         std::vector<Piece> m_pieces;
         double m_length = 0;
+    };
+
+    // A track run the other way: distance 0 is the far end. Grades, curves and banking turn round with it.
+    class ReversedTrack : public Track
+    {
+    public:
+        explicit ReversedTrack(const Track& base) : m_base(base) {}
+        double Length() const override { return m_base.Length(); }
+        TrackPoint At(double distance) const override
+        {
+            TrackPoint p = m_base.At(m_base.Length() - distance);
+            p.forward = p.forward * -1.0;
+            p.grade = -p.grade;
+            p.bank = -p.bank;
+            return p;
+        }
+
+    private:
+        const Track& m_base;
     };
 
     // The sidings on the test line (Tools/make_line.py).

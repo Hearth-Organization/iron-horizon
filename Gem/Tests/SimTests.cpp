@@ -3,6 +3,7 @@
 #include "Sim/Track.h"
 #include "Sim/Train.h"
 #include "Sim/Signals.h"
+#include "Sim/Railway.h"
 
 #include <cmath>
 #include <cstdio>
@@ -259,6 +260,46 @@ int main()
         Check(follower.HeadPosition() >= 9000, "when the block clears, it goes on past the signal");
         Check(signals.AspectOf(signals.Next(follower.HeadPosition())) == Aspect::Approach || signals.AspectOf(signals.Next(follower.HeadPosition())) == Aspect::Clear,
               "the next signal ahead shows yellow or green");
+    }
+
+    // ---- A meet at the summit siding: trains both ways on single track ----
+    {
+        TrackNetwork geometry(TestLinePoints(), TestLineSidings());
+        TrackNetwork eastRoute(TestLinePoints(), TestLineSidings());   // eastbound: the main all the way
+        TrackNetwork westRoute(TestLinePoints(), TestLineSidings());   // westbound: into the summit siding
+        westRoute.Line(0, true);
+        ReversedTrack westTrack(westRoute);
+        Railway railway(geometry, 2400.0);
+        const SidingSpec top = geometry.Siding(0);
+        Train east(eastRoute);
+        east.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        for (int i = 0; i < 8; ++i) east.AddCar(Boxcar(true));
+        east.PlaceAt(top.from - 4500);                                 // climbing the north face, 2.8 mi below the top
+        Train west(westTrack);
+        west.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        for (int i = 0; i < 8; ++i) west.AddCar(Boxcar(true));
+        west.PlaceAt(westRoute.Length() - (top.to + 2500));            // coming up the south face, 1.6 mi below the top
+        const int e = railway.Add(&east, &eastRoute, false);
+        const int w = railway.Add(&west, &westRoute, true);
+        AutoDriver eastDriver, westDriver;
+        bool clash = false, westWaited = false, eastPassed = false, westOnAfter = false;
+        double t = 0;
+        while (t < 2400 && !westOnAfter)
+        {
+            railway.Update();
+            clash = clash || railway.Clash();
+            east.Step(0.1, DriveOnRailway(eastDriver, east, railway, e, 17.9, 0.1));
+            west.Step(0.1, DriveOnRailway(westDriver, west, railway, w, 17.9, 0.1));
+            const TrackNetwork::Place wp = railway.HeadPlace(w);
+            if (wp.siding == 0 && std::fabs(west.Speed()) < 0.05 && !eastPassed) westWaited = true;
+            if (railway.HeadPlace(e).main > top.to + 200) eastPassed = true;
+            if (eastPassed && wp.siding < 0 && wp.main < top.from - 300) westOnAfter = true;
+            t += 0.1;
+        }
+        Check(!clash, "the two trains never meet head-on or run into each other");
+        Check(westWaited, "the westbound waits in the summit siding");
+        Check(eastPassed, "the eastbound goes by on the main and over the top");
+        Check(westOnAfter, "then the westbound pulls out and heads down the north face (s)", t);
     }
 
     // ---- Steam: the 4-8-8-4 ----

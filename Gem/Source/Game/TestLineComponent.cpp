@@ -125,7 +125,12 @@ namespace IronHorizon
 
     AZ::Transform TestLineComponent::OnTrack(double distance, double up) const
     {
-        const Sim::TrackPoint p = m_track->At(distance);
+        return OnTrackOf(*m_track, distance, up);
+    }
+
+    AZ::Transform TestLineComponent::OnTrackOf(const Sim::Track& track, double distance, double up)
+    {
+        const Sim::TrackPoint p = track.At(distance);
         const AZ::Vector3 forward = V(p.forward);
         AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(forward).GetNormalized();
         const AZ::Vector3 upright = AZ::Vector3::CreateAxisZ() * float(std::cos(p.bank)) + side * float(std::sin(p.bank));
@@ -140,7 +145,9 @@ namespace IronHorizon
         BuildWorld();
         BuildSignals();
         BuildTrain(m_startAt);
-        BuildAiTrain(m_startAt + m_aiStartAhead);
+        BuildAiTrain(m_track->Siding(0).to + m_aiStartBelowTop);
+        m_playerMove = m_railway->Add(m_train.get(), m_track.get(), false);
+        m_aiMove = m_railway->Add(m_ai.get(), m_aiRoute.get(), true);
         m_controls.reverser = Sim::Reverser::Neutral;
         // Real distances: the mountains across the valley are miles away, so the camera sees that far.
         Camera::CameraRequestBus::Event(m_camera, &Camera::CameraComponentRequests::SetFarClipDistance, 30000.0f);
@@ -167,9 +174,12 @@ namespace IronHorizon
         for (SignalView& view : m_signalViews)
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
         m_signalViews.clear();
-        m_signals.reset();
         DestroyConsist(m_aiCars);
+        m_railway.reset();
         m_ai.reset();
+        m_aiTrack.reset();
+        m_aiRoute.reset();
+        m_geometry.reset();
         ClearTrain();
         m_track.reset();
     }
@@ -254,21 +264,29 @@ namespace IronHorizon
 
     void TestLineComponent::BuildSignals()
     {
-        // Automatic block signals about every 1.5 miles, and a home signal before each siding's points, on the
-        // engineer's side (right) of the track, facing the oncoming train.
-        std::vector<double> homes;
-        for (int i = 0; i < m_track->SidingCount(); ++i) homes.push_back(m_track->Siding(i).from);
-        m_signals = AZStd::make_unique<Sim::SignalSystem>(*m_track, Sim::SignalSystem::Layout(m_track->Length(), 2400.0, homes));
+        // The railway's signals: at every block boundary, one facing each way, on the engineer's (right-hand) side of
+        // the track for that direction; at a siding, the one on the siding's side stands beside the siding.
+        m_geometry = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        m_railway = AZStd::make_unique<Sim::Railway>(*m_geometry, 2400.0);
         static const float lensHeights[3] = {5.82f, 5.52f, 5.22f};  // green, yellow, red
-        for (int i = 0; i < m_signals->Count(); ++i)
+        for (const Sim::Railway::SignalInfo& sig : m_railway->Signals())
         {
-            const Sim::TrackPoint p = m_track->At(m_signals->At(i));
-            const AZ::Vector3 forward = V(p.forward);
+            const Sim::TrackPoint p = m_geometry->Main().At(sig.main);
+            AZ::Vector3 forward = V(p.forward);
+            forward.SetZ(0);
+            forward.Normalize();
+            if (sig.westbound) forward = -forward;
             const AZ::Vector3 right = forward.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
-            AZ::Vector3 flat = forward;
-            flat.SetZ(0);
-            const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(flat, AZ::Vector3::CreateAxisZ()),
-                V(p.position) + right * 3.4f - AZ::Vector3(0, 0, 0.2f));
+            float outward = 3.4f;
+            if (sig.zoneSiding >= 0)
+            {
+                // a siding on this side: stand beside it instead
+                const double offset = m_geometry->Siding(sig.zoneSiding).offset;  // + is left of eastbound
+                const bool sidingOnRight = sig.westbound ? offset > 0 : offset < 0;
+                if (sidingOnRight) outward += float(std::fabs(offset));
+            }
+            const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(forward, AZ::Vector3::CreateAxisZ()),
+                V(p.position) + right * outward - AZ::Vector3(0, 0, 0.2f));
             if (AZ::Entity* mast = Spawn("Signal", "assets/models/signals/signalmast/signalmast.fbx.azmodel", "assets/materials/signalmast.azmaterial"))
             {
                 AZ::TransformBus::Event(mast->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
@@ -287,19 +305,18 @@ namespace IronHorizon
             }
             m_signalViews.push_back(view);
         }
-        AZ_Printf("IronHorizon", "Signals: %d", m_signals->Count());
+        AZ_Printf("IronHorizon", "Signals: %zu", m_signalViews.size());
     }
 
     void TestLineComponent::ShowSignals()
     {
-        if (m_ai) m_signals->Update({m_train.get(), m_ai.get()});
-        else m_signals->Update({m_train.get()});
         static const char* lit[3] = {"assets/materials/signalgreen.azmaterial", "assets/materials/signalyellow.azmaterial",
                                      "assets/materials/signalred.azmaterial"};
-        for (int i = 0; i < m_signals->Count() && i < int(m_signalViews.size()); ++i)
+        const std::vector<Sim::Railway::SignalInfo> signals = m_railway->Signals();
+        for (size_t i = 0; i < signals.size() && i < m_signalViews.size(); ++i)
         {
             // which lens: green for Clear, yellow for Approach, red for Stop
-            const Sim::Aspect a = m_signals->AspectOf(i);
+            const Sim::Aspect a = signals[i].aspect;
             const int lens = a == Sim::Aspect::Clear ? 0 : (a == Sim::Aspect::Approach ? 1 : 2);
             SignalView& view = m_signalViews[i];
             if (view.shown == lens) continue;
@@ -342,9 +359,16 @@ namespace IronHorizon
         const double from = m_track->RouteFrom(i) - 5.0, to = m_track->RouteTo(i) + 5.0;
         const bool before = m_train->HeadPosition() < from;
         const bool past = m_train->TailPosition() > to;
-        const bool aiBefore = !m_ai || m_ai->HeadPosition() < from;
-        const bool aiPast = m_ai && m_ai->TailPosition() > to;
-        const bool aiOn = m_ai && !aiBefore && !aiPast;  // any part of the AI train on the siding or its points
+        // the westbound freight, by main-line distance along its own route
+        bool aiOn = false;
+        if (m_ai)
+        {
+            const double l = m_aiRoute->Length();
+            const double a = m_aiRoute->Locate(l - m_ai->HeadPosition()).main, b = m_aiRoute->Locate(l - m_ai->TailPosition()).main;
+            const double lo = AZ::GetMin(a, b), hi = AZ::GetMax(a, b);
+            const Sim::SidingSpec& spec = m_track->Siding(i);
+            aiOn = hi > spec.from - 5.0 && lo < spec.to + 5.0;
+        }
         if (aiOn || (!before && !past))
         {
             m_message = AZStd::string::format("%s: the train is on the switch", m_track->Siding(i).name);
@@ -357,10 +381,7 @@ namespace IronHorizon
         {
             m_train->Shift(change);
         }
-        if (aiPast && !aiBefore)
-        {
-            m_ai->Shift(change);
-        }
+
         m_message = AZStd::string::format("%s: lined for the %s", m_track->Siding(i).name, siding ? "siding" : "main");
         m_messageUntil = m_time + 3;
     }
@@ -479,50 +500,49 @@ namespace IronHorizon
     void TestLineComponent::BuildAiTrain(double headAt)
     {
         DestroyConsist(m_aiCars);
-        m_ai = AZStd::make_unique<Sim::Train>(*m_track);
+        // its own route: the line lined into the summit siding, run westward
+        m_aiRoute = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        m_aiRoute->Line(0, true);
+        m_aiTrack = AZStd::make_unique<Sim::ReversedTrack>(*m_aiRoute);
+        m_ai = AZStd::make_unique<Sim::Train>(*m_aiTrack);
         m_ai->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
         for (int i = 0; i < 20; ++i)
         {
             m_ai->AddCar(i % 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
         }
-        m_ai->PlaceAt(headAt);
+        m_ai->PlaceAt(m_aiRoute->Length() - headAt);  // headAt: main-line distance of its head
         m_aiDriver = Sim::AutoDriver{};
         SpawnConsist(*m_ai, m_aiCars);
-        PlaceCars(*m_ai, m_aiCars);
+        PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
     }
 
     void TestLineComponent::CheckCollision()
     {
-        // You ran into the train ahead: both stop where they are, brakes in emergency.
-        if (!m_ai) return;
-        const double gap = (m_ai->TailPosition() - m_ai->Cars().back().spec.length * 0.5) -
-                           (m_train->HeadPosition() + m_train->Cars().front().spec.length * 0.5);
-        if (gap < 0.3 && std::fabs(m_train->Speed()) > 0.05)
-        {
-            const double closing = std::fabs(m_train->Speed() - m_ai->Speed()) * Mph;
-            m_train->SetSpeed(0);
-            m_ai->SetSpeed(0);
-            m_controls.emergency = true;
-            m_message = AZStd::string::format("Collision with the train ahead at %.0f mph", closing);
-            m_messageUntil = m_time + 6;
-        }
+        // You ran into the other train: both stop where they are, brakes in emergency.
+        if (!m_ai || !m_railway->Clash() || (std::fabs(m_train->Speed()) < 0.05 && std::fabs(m_ai->Speed()) < 0.05)) return;
+        const double closing = (std::fabs(m_train->Speed()) + std::fabs(m_ai->Speed())) * Mph;
+        m_train->SetSpeed(0);
+        m_ai->SetSpeed(0);
+        m_controls.emergency = true;
+        m_message = AZStd::string::format("Collision with the other train at %.0f mph", closing);
+        m_messageUntil = m_time + 6;
     }
 
     void TestLineComponent::PlaceTrain()
     {
-        PlaceCars(*m_train, m_cars);
-        if (m_ai) PlaceCars(*m_ai, m_aiCars);
+        PlaceCars(*m_train, *m_track, m_cars);
+        if (m_ai) PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
     }
 
-    void TestLineComponent::PlaceCars(const Sim::Train& train, AZStd::vector<CarView>& views)
+    void TestLineComponent::PlaceCars(const Sim::Train& train, const Sim::Track& track, AZStd::vector<CarView>& views)
     {
         const auto& cars = train.Cars();
         for (size_t i = 0; i < cars.size() && i < views.size(); ++i)
         {
             CarView& view = views[i];
             const double half = view.truckCentres * 0.5;
-            const AZ::Transform front = OnTrack(cars[i].position + half, 0);
-            const AZ::Transform rear = OnTrack(cars[i].position - half, 0);
+            const AZ::Transform front = OnTrackOf(track, cars[i].position + half, 0);
+            const AZ::Transform rear = OnTrackOf(track, cars[i].position - half, 0);
             if (view.frontTruck.entity)
                 AZ::TransformBus::Event(view.frontTruck.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, front);
             if (view.rearTruck.entity)
@@ -560,6 +580,7 @@ namespace IronHorizon
             // Change engines, standing still: the 4-8-8-4 or the AC diesel on the same train.
             m_power = m_power == Power::Diesel ? Power::Steam : Power::Diesel;
             BuildTrain(m_train->HeadPosition());
+            if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
             return true;
         }
         if ((id == Key::EditTab || id == Key::AlphanumericC) && began)
@@ -677,9 +698,10 @@ namespace IronHorizon
         }
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
+        m_railway->Update();
         if (m_ai)
         {
-            m_ai->Step(dt, m_aiDriver.Drive(*m_ai, *m_signals, m_aiLimit, dt), m_weather);
+            m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
         }
         CheckCollision();
         m_odometer += std::fabs(m_train->HeadPosition() - before);
@@ -866,12 +888,12 @@ namespace IronHorizon
         line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
             m_controls.emergency ? "  ·  EMERGENCY" : ""), m_controls.emergency ? red : dim);
         line(AZStd::string::format("Grade %+.1f%%  ·  milepost %.2f", here.grade * 100, m_train->HeadPosition() / MetresPerMile), white);
-        if (const int sig = m_signals ? m_signals->Next(m_train->HeadPosition() + 1.0) : -1; sig >= 0)
+        if (const Sim::Railway::Ahead ahead = m_railway->SignalsAhead(m_playerMove); ahead.valid)
         {
-            const Sim::Aspect a = m_signals->AspectOf(sig);
+            const Sim::Aspect a = ahead.aspect;
             const AZ::Color green(0.45f, 1.0f, 0.6f, 1.0f), yellow(1.0f, 0.85f, 0.3f, 1.0f);
             line(AZStd::string::format("Signal ahead: %s, %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"),
-                (m_signals->At(sig) - m_train->HeadPosition()) / MetresPerMile), a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red));
+                ahead.distance / MetresPerMile), a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red));
         }
         if (const int sw = NextSwitch(); sw >= 0)
         {
@@ -881,8 +903,10 @@ namespace IronHorizon
         }
         if (m_ai)
         {
-            const double gap = m_ai->TailPosition() - m_train->HeadPosition();
-            line(AZStd::string::format("Train ahead: %.1f mi, %.0f mph", gap / MetresPerMile, std::fabs(m_ai->Speed()) * Mph), dim);
+            const Sim::TrackNetwork::Place them = m_railway->HeadPlace(m_aiMove), us = m_railway->HeadPlace(m_playerMove);
+            line(AZStd::string::format("Westbound freight: %.1f mi %s, %.0f mph%s", std::fabs(them.main - us.main) / MetresPerMile,
+                them.main > us.main ? "ahead" : "behind", std::fabs(m_ai->Speed()) * Mph,
+                them.siding >= 0 ? (std::fabs(m_ai->Speed()) < 0.05 ? ", waiting in the siding" : ", in the siding") : ""), dim);
         }
         if (m_time < m_messageUntil)
         {

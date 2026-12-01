@@ -143,13 +143,13 @@ namespace IronHorizon::Sim
         {
             const SidingState& t = m_sidings[i];
             if (!t.lined) continue;
-            m_pieces.push_back({&m_main, route, onMain, t.spec.from});
+            m_pieces.push_back({&m_main, route, onMain, t.spec.from, -1});
             route += t.spec.from - onMain;
-            m_pieces.push_back({t.track.get(), route, 0.0, t.track->Length()});
+            m_pieces.push_back({t.track.get(), route, 0.0, t.track->Length(), i});
             route += t.track->Length();
             onMain = t.spec.to;
         }
-        m_pieces.push_back({&m_main, route, onMain, m_main.Length()});
+        m_pieces.push_back({&m_main, route, onMain, m_main.Length(), -1});
         route += m_main.Length() - onMain;
         m_length = route;
     }
@@ -163,6 +163,29 @@ namespace IronHorizon::Sim
             if (d >= p.routeStart) piece = &p;
         }
         return piece->track->At(piece->from + (d - piece->routeStart));
+    }
+
+    TrackNetwork::Place TrackNetwork::Locate(double distance) const
+    {
+        const double d = std::clamp(distance, 0.0, m_length);
+        const Piece* piece = &m_pieces.front();
+        for (const Piece& p : m_pieces)
+        {
+            if (d >= p.routeStart) piece = &p;
+        }
+        Place place;
+        const double along = piece->from + (d - piece->routeStart);
+        if (piece->siding < 0)
+        {
+            place.main = along;
+        }
+        else
+        {
+            const SidingSpec& spec = m_sidings[piece->siding].spec;
+            place.siding = piece->siding;
+            place.main = spec.from + (spec.to - spec.from) * (along / std::max(1e-9, piece->to));
+        }
+        return place;
     }
 
     double TrackNetwork::Line(int i, bool siding)

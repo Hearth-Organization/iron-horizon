@@ -21,6 +21,7 @@
 #include "../Sim/Track.h"
 #include "../Sim/Train.h"
 #include "../Sim/Signals.h"
+#include "../Sim/Railway.h"
 
 namespace AZ
 {
@@ -71,7 +72,7 @@ namespace IronHorizon
         bool SteamInput(const AzFramework::InputChannel& input);
         void DrawSteamGauges(const AZStd::function<void(const AZStd::string&, const AZ::Color&, float)>& line);
         void PlaceTrain();
-        void PlaceCars(const Sim::Train& train, AZStd::vector<CarView>& views);
+        void PlaceCars(const Sim::Train& train, const Sim::Track& track, AZStd::vector<CarView>& views);
         void SpawnConsist(const Sim::Train& train, AZStd::vector<CarView>& views);
         void DestroyConsist(AZStd::vector<CarView>& views);
         void BuildAiTrain(double headAt);
@@ -80,6 +81,7 @@ namespace IronHorizon
         void DrawHud();
         void PlaceLights(const AZ::Transform& loco);
         AZ::Transform OnTrack(double distance, double up) const;
+        static AZ::Transform OnTrackOf(const Sim::Track& track, double distance, double up);
 
         AZ::EntityId m_camera;
         AZ::EntityId m_environment;              // the level's Atom Default Environment, for the photoreal look
@@ -91,7 +93,10 @@ namespace IronHorizon
 
         AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
-        AZStd::unique_ptr<Sim::SignalSystem> m_signals;
+        // the railway: both directions' signals, the single-track stretches, meets at the sidings
+        AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
+        AZStd::unique_ptr<Sim::Railway> m_railway;
+        int m_playerMove = -1, m_aiMove = -1;
         struct SignalView { AZ::Entity* lamps[3] = {nullptr, nullptr, nullptr}; int shown = -1; };
         AZStd::vector<SignalView> m_signalViews;
         Sim::Controls m_controls;
@@ -103,11 +108,13 @@ namespace IronHorizon
 
         AZStd::vector<AZ::Entity*> m_world;
         AZStd::vector<CarView> m_cars;
-        // the AI freight running ahead of you, obeying the signals
+        // the AI freight coming the other way, up the south face, lined into the summit siding for the meet
+        AZStd::unique_ptr<Sim::TrackNetwork> m_aiRoute;
+        AZStd::unique_ptr<Sim::ReversedTrack> m_aiTrack;
         AZStd::unique_ptr<Sim::Train> m_ai;
         AZStd::vector<CarView> m_aiCars;
         Sim::AutoDriver m_aiDriver;
-        double m_aiStartAhead = 4500.0;  // m ahead of you when the level starts
+        double m_aiStartBelowTop = 2500.0;  // m below the summit siding on the south face when the level starts
         double m_aiLimit = 17.9;         // 40 mph
 
         // held keys
