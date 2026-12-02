@@ -9,6 +9,7 @@
 #include <AzCore/Math/Quaternion.h>
 #include <AzCore/Math/Transform.h>
 #include <AzCore/std/sort.h>
+#include <AzFramework/Terrain/TerrainDataRequestBus.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -36,6 +37,18 @@ namespace IronHorizon
     Forest::Forest(AZ::Render::MeshFeatureProcessorInterface* meshes)
         : m_meshes(meshes)
     {
+        for (int s = 0; s < Seasons; ++s)
+        {
+            m_grassAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/grass%s.azmaterial", ForestSeasons[s]));
+        }
+        for (int c = 0; c < GrassClumps; ++c)
+        {
+            const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/grass/grassclump%d/grassclump%d.fbx.azmodel", c, c));
+            if (id.IsValid())
+            {
+                m_grassModels[c] = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+            }
+        }
         for (int s = 0; s < Seasons; ++s)
         {
             m_farAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/trees/fartrees%s.azmaterial", ForestSeasons[s]));
@@ -90,6 +103,10 @@ namespace IronHorizon
         {
             if (far.built) m_meshes->ReleaseMesh(far.mesh);
         }
+        for (auto& [id, handles] : m_grassCells)
+        {
+            for (auto& h : handles) m_meshes->ReleaseMesh(h);
+        }
         for (auto& [id, cell] : m_cells)
         {
             for (Handle& h : cell.handles)
@@ -121,7 +138,11 @@ namespace IronHorizon
         };
         for (int s = 0; s < Seasons; ++s)
         {
-            if (!settled(m_farAsset[s])) return false;
+            if (!settled(m_farAsset[s]) || !settled(m_grassAsset[s])) return false;
+        }
+        for (int s = 0; s < Seasons; ++s)
+        {
+            if (m_grassAsset[s].IsReady()) m_grassMaterial[s] = AZ::RPI::Material::FindOrCreate(m_grassAsset[s]);
         }
         for (int s = 0; s < Seasons; ++s)
         {
@@ -254,6 +275,7 @@ namespace IronHorizon
             return;
         }
         UpdateFar(camera);
+        UpdateGrass(camera);
         if (m_trees.empty())
         {
             return;
@@ -323,6 +345,13 @@ namespace IronHorizon
     void Forest::SetSeason(int season)
     {
         m_season = AZStd::clamp(season, 0, Seasons - 1);
+        for (auto& [id, handles] : m_grassCells)
+        {
+            for (auto& h : handles)
+            {
+                if (m_grassMaterial[m_season]) m_meshes->SetCustomMaterials(h, m_grassMaterial[m_season]);
+            }
+        }
         for (auto& [id, far] : m_farCells)
         {
             if (far.built && m_farMaterial[m_season])
@@ -525,6 +554,122 @@ namespace IronHorizon
                 break;
             }
             BuildFar(w.cell);
+        }
+    }
+}
+
+namespace IronHorizon
+{
+    bool Forest::LoadGrass(const char* path)
+    {
+        AZStd::vector<char> data;
+        if (!ReadForestFile(path, "IHGR", data))
+        {
+            return false;
+        }
+        int version = 0;
+        memcpy(&version, &data[4], 4);
+        memcpy(&m_grassN, &data[8], 4);
+        memcpy(&m_grassOriginX, &data[12], 4);
+        memcpy(&m_grassOriginY, &data[16], 4);
+        memcpy(&m_grassMapCell, &data[20], 4);
+        const size_t at = 24, cells = size_t(m_grassN) * m_grassN;
+        if (version != 1 || data.size() < at + cells)
+        {
+            m_grassN = 0;
+            return false;
+        }
+        m_grassMap.assign(reinterpret_cast<const uint8_t*>(&data[at]), reinterpret_cast<const uint8_t*>(&data[at]) + cells);
+        return true;
+    }
+
+    void Forest::ShowGrass(int gx, int gy)
+    {
+        auto& handles = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
+        const auto& material = m_grassMaterial[m_season];
+        if (!material)
+        {
+            return;
+        }
+        // the same clumps in the same places every time this patch comes into view (a hash of where it is)
+        uint32_t seed = uint32_t(gx) * 73856093u ^ uint32_t(gy) * 19349663u;
+        const auto random = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / float(1 << 24); };
+        const int steps = int(GrassCell / GrassSpacing);
+        for (int j = 0; j < steps; ++j)
+        {
+            for (int i = 0; i < steps; ++i)
+            {
+                const float x = (gx + (i + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
+                const float y = (gy + (j + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
+                const int mx = int((x - m_grassOriginX) / m_grassMapCell), my = int((y - m_grassOriginY) / m_grassMapCell);
+                const float keep = (mx >= 0 && my >= 0 && mx < m_grassN && my < m_grassN) ? m_grassMap[size_t(my) * m_grassN + mx] / 255.0f : 0.0f;
+                const int clump = int(random() * GrassClumps) % GrassClumps;
+                const float yaw = random() * 6.2831853f, size = 0.7f + random() * 0.6f;
+                if (random() >= keep || !m_grassModels[clump].GetId().IsValid())
+                {
+                    continue;
+                }
+                float z = 0.0f;
+                bool exists = false;
+                AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                    x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                if (!exists)
+                {
+                    continue;
+                }
+                AZ::Render::MeshHandleDescriptor desc(m_grassModels[clump], material);
+                desc.m_isRayTracingEnabled = false;
+                auto h = m_meshes->AcquireMesh(desc);
+                m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size));
+                handles.push_back(AZStd::move(h));
+            }
+        }
+    }
+
+    void Forest::UpdateGrass(const AZ::Vector3& camera)
+    {
+        if (m_grassMap.empty())
+        {
+            return;
+        }
+        const int cx = int(std::floor(camera.GetX() / GrassCell)), cy = int(std::floor(camera.GetY() / GrassCell));
+        const int reach = int(GrassReach / GrassCell) + 1;
+        const auto inReach = [&](int gx, int gy)
+        {
+            const float dx = (gx + 0.5f) * GrassCell - camera.GetX(), dy = (gy + 0.5f) * GrassCell - camera.GetY();
+            return dx * dx + dy * dy < GrassReach * GrassReach;
+        };
+        for (auto it = m_grassCells.begin(); it != m_grassCells.end();)
+        {
+            const int gx = int(int32_t(uint32_t(it->first))), gy = int(it->first >> 32);
+            if (!inReach(gx, gy))
+            {
+                for (auto& h : it->second) m_meshes->ReleaseMesh(h);
+                it = m_grassCells.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        int built = 0;
+        for (int r = 0; r <= reach && built < 4; ++r)   // nearest rings first, a few patches a frame
+        {
+            for (int gy = cy - r; gy <= cy + r && built < 4; ++gy)
+            {
+                for (int gx = cx - r; gx <= cx + r && built < 4; ++gx)
+                {
+                    if (AZStd::max(std::abs(gx - cx), std::abs(gy - cy)) != r || !inReach(gx, gy))
+                    {
+                        continue;
+                    }
+                    if (m_grassCells.find((int64_t(gy) << 32) | uint32_t(gx)) == m_grassCells.end())
+                    {
+                        ShowGrass(gx, gy);
+                        ++built;
+                    }
+                }
+            }
         }
     }
 }

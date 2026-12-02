@@ -1,0 +1,106 @@
+"""Where grass grows, for the real grass blades the game draws round the camera (Gem/Source/Game/Grass.cpp), and the
+grass clump models themselves.
+
+usage: python3 Tools/make_grass.py      (after Tools/make_heightmap.py; bpy, numpy, Pillow)
+
+Writes Assets/World/grass.bin: "IHGR", version 1, cells across (int32), origin x y and cell size (float32), then a
+byte a cell, south row first: how thick the grass is (0..255): full on meadows, thin under the trees, none on rock,
+snow, the shore or in the lake. And Assets/Models/Grass/GrassClump<n>: a clump of blades (real geometry, each blade
+bending over a little), with Assets/Materials/Grass<Season>.material.
+"""
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import make_world as mw  # noqa: E402
+
+TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
+N = 2048
+SEASON_COLOURS = {"Spring": (0.30, 0.48, 0.12), "Summer": (0.26, 0.40, 0.11), "Autumn": (0.55, 0.47, 0.24),
+                  "Winter": (0.50, 0.44, 0.30)}
+
+
+def density_map():
+    from PIL import Image
+    meta = json.load(open(TERRAIN / "terrain.json"))
+    load = lambda n: np.asarray(Image.open(TERRAIN / f"{n}_gsi.png").resize((N, N), Image.BILINEAR), np.float32)[::-1] / 255
+    grass = np.clip(load("meadow") + load("forest") * 0.35, 0, 1)
+    cell = meta["size"][0] / N
+    # none on the railway's ballast and shelf: clear the cells within about 7 m of the track
+    pts = mw.line_points()
+    dense = np.concatenate([np.linspace(a, b, 8, endpoint=False) for a, b in zip(pts, pts[1:])])
+    from scipy.spatial import cKDTree
+    xs = meta["min"][0] + (np.arange(N) + 0.5) * cell
+    ys = meta["min"][1] + (np.arange(N) + 0.5) * cell
+    near = np.zeros((N, N), bool)
+    j0 = ((dense[:, 0] - meta["min"][0]) / cell).astype(int)
+    i0 = ((dense[:, 1] - meta["min"][1]) / cell).astype(int)
+    for di in range(-2, 3):
+        for dj in range(-2, 3):
+            i, j = np.clip(i0 + di, 0, N - 1), np.clip(j0 + dj, 0, N - 1)
+            close = np.hypot(xs[j] - dense[:, 0], ys[i] - dense[:, 1]) < 7.0 + cell * 0.7
+            near[i[close], j[close]] = True
+    grass[near] = 0
+    out = mw.ROOT / "Assets" / "World" / "grass.bin"
+    with open(out, "wb") as fh:
+        fh.write(b"IHGR" + struct.pack("<iifff", 1, N, meta["min"][0], meta["min"][1], cell))
+        fh.write(np.round(grass * 255).astype(np.uint8).tobytes())
+    print("grass map", N, "x", N, "cells of %.1f m" % cell)
+
+
+def clumps(count=3):
+    rng = np.random.default_rng(77)
+    for n in range(count):
+        v, f, uv, nrm = [], [], [], []
+        for _ in range(70):
+            r = math.sqrt(rng.random()) * 0.35
+            a = rng.uniform(0, 2 * math.pi)
+            base = np.array([math.cos(a) * r, math.sin(a) * r, -0.02])
+            height = rng.uniform(0.25, 0.6)
+            lean = rng.uniform(0, 2 * math.pi)
+            bend = rng.uniform(0.1, 0.45)
+            width = rng.uniform(0.008, 0.016)
+            side = np.array([-math.sin(lean), math.cos(lean), 0.0])
+            out = np.array([math.cos(lean), math.sin(lean), 0.0])
+            segs = 4
+            start = len(v)
+            for s in range(segs + 1):
+                t = s / segs
+                p = base + np.array([0, 0, height * t]) + out * bend * height * t * t
+                w = width * (1 - t * 0.9)
+                normal = (out * 0.3 + np.array([0, 0, 1.0]))
+                normal /= np.linalg.norm(normal)
+                for k in (-1, 1):
+                    v.append(tuple(p + side * w * k))
+                    uv.append((0.5 + 0.5 * k, 1 - t))
+                    nrm.append(tuple(normal))
+            for s in range(segs):
+                a0 = start + s * 2
+                f.append((a0, a0 + 1, a0 + 3, a0 + 2))
+        mw.export("Grass", f"GrassClump{n}", v, f, uv, normals=nrm)
+
+
+def materials():
+    from PIL import Image
+    tex = mw.ROOT / "Assets" / "Textures" / "grass_blade.png"
+    h = 256
+    t = np.linspace(1, 0, h)[:, None] * np.ones((1, 16))   # top of the blade at the top of the picture
+    shade = 0.45 + 0.55 * t                                 # darker at the root
+    tip = np.clip((t - 0.85) / 0.15, 0, 1)                  # tips a little dry
+    rgb = np.stack([shade + tip * 0.25, shade + tip * 0.15, shade * 0.9], -1)
+    Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).save(tex)
+    for season, col in SEASON_COLOURS.items():
+        mw.material(f"Grass{season}", "grass_blade.png", col, rough=0.7,
+                    extra={"general.doubleSided": True})
+
+
+if __name__ == "__main__":
+    density_map()
+    materials()
+    clumps()

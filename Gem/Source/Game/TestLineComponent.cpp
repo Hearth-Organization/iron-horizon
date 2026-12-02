@@ -546,6 +546,7 @@ namespace IronHorizon
                 m_forest = AZStd::make_unique<Forest>(meshes);
                 const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
                 const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
+                m_forest->LoadGrass("@projectroot@/Assets/World/grass.bin");
                 if (!near && !far)
                 {
                     m_forest.reset();

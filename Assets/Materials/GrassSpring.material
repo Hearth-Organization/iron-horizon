@@ -1,0 +1,16 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.3,
+            0.48,
+            0.12,
+            1.0
+        ],
+        "roughness.factor": 0.7,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/grass_blade.png",
+        "general.doubleSided": true
+    }
+}

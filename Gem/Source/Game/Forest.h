@@ -29,6 +29,9 @@ namespace IronHorizon
         // The far stand-ins (Tools/make_forest.py far_forest.bin): a flat picture of each tree, over the whole map,
         // drawn past where the real trees stop, one mesh per 512 m cell, built as the camera comes in range.
         bool LoadFar(const char* path);
+        // Real grass round the camera (Tools/make_grass.py grass.bin and GrassClump models): clumps of blades on a
+        // jittered grid where the map says grass grows, out to GRASS_REACH m.
+        bool LoadGrass(const char* path);
         // Streams cells in and out round the camera (a few cells a frame, nearest first).
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
@@ -46,6 +49,8 @@ namespace IronHorizon
 
         void Show(int cell, int ring);
         void UpdateFar(const AZ::Vector3& camera);
+        void UpdateGrass(const AZ::Vector3& camera);
+        void ShowGrass(int gx, int gy);
         void BuildFar(int cell);
         void Hide(int cell);
         AZ::Data::Asset<AZ::RPI::MaterialAsset> QueueMaterial(const AZStd::string& path);
@@ -75,6 +80,15 @@ namespace IronHorizon
         AZStd::unordered_map<int, FarCell> m_farCells;
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_farAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_farMaterial[Seasons];
+        static constexpr int GrassClumps = 3;
+        static constexpr float GrassCell = 8.0f, GrassReach = 45.0f, GrassSpacing = 0.75f;
+        int m_grassN = 0;
+        float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
+        AZStd::vector<uint8_t> m_grassMap;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
+        AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
+        AZStd::unordered_map<int64_t, AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle>> m_grassCells;
         float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };
 }
