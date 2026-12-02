@@ -42,10 +42,11 @@ def detail_map(name):
     the big blotches that showed the tiling are gone."""
     from scipy.ndimage import gaussian_filter
     out = SCAN / name / f"{name}_fine_diff.png"
-    a = (np.asarray(Image.open(SCAN / name / f"{name}_diff.png").convert("RGB"), np.float32) / 255) ** 2.2
+    # the engine blends in display (sRGB) values, so mid grey is sRGB 128 and the ratio is taken in those values too
+    a = np.asarray(Image.open(SCAN / name / f"{name}_diff.png").convert("RGB"), np.float32) / 255
     blur = np.stack([gaussian_filter(a[..., c], a.shape[0] / 6, mode="wrap") for c in range(3)], -1)
     b = np.clip(0.5 * a / np.maximum(blur, 1e-3), 0, 1)
-    Image.fromarray((b ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(out)
+    Image.fromarray((b * 255 + 0.5).astype(np.uint8)).save(out)
     return out
 
 
