@@ -383,7 +383,7 @@ class Mountain:
         h = np.where(dist <= SHELF, shelf, shelf + np.clip(nat - shelf, -fill, cut))
         in_tunnel = np.zeros(len(P), bool)
         for s0, s1 in spans:
-            in_tunnel |= (st > s0 + 4) & (st < s1 - 4)
+            in_tunnel |= (st > s0 + 4) & (st < s1 - 4) & (dist < 80.0)   # over the bore only, not out to the edge
         h = np.where(in_tunnel, np.maximum(nat, z + CROWN + 3.0), h)
         return h, dist, z, st
 

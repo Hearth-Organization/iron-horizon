@@ -1,0 +1,148 @@
+"""Puts Hearth Engine's terrain (the Terrain gem) into the Mountain Line level, from what Tools/make_heightmap.py wrote:
+the ground's heights, where it's snow and where bare rock, its colour from afar, and a hole at each tunnel mouth.
+
+usage: python3 Tools/make_terrain_level.py
+
+Adds to Levels/MountainLine/MountainLine.prefab (running it again replaces what it added before, nothing else):
+  the level: Terrain World (heights -50..1200 m, sampled every 2 m) and Terrain World Renderer
+  "Terrain": the whole area as a box, a layer spawner, the height gradient, snow and rock surfaces with their
+             materials (Assets/Materials/TerrainSnow, TerrainRock), the colour map
+  "Terrain Height", "Terrain Snow", "Terrain Rock": image gradients over the Terrain's box
+  "Terrain Hole N": a higher-priority spawner with no ground, which leaves a gap for each tunnel mouth
+Asset references carry the id the Asset Processor gives the file (a name UUID of its project path, lower case).
+"""
+import copy
+import hashlib
+import json
+import random
+import uuid
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LEVEL = ROOT / "Levels" / "MountainLine" / "MountainLine.prefab"
+TERRAIN = ROOT / "Assets" / "Terrain" / "mountainline"
+MARK = "Terrain"                       # the entities this tool owns are named "Terrain" or "Terrain ..."
+FIRST_ID = 7300000000000
+
+
+def source_uuid(project_path):
+    h = bytearray(hashlib.sha1(project_path.lower().encode()).digest()[:16])
+    h[6] = (h[6] & 0x0F) | 0x50
+    h[8] = (h[8] & 0x3F) | 0x80
+    return "{%s}" % str(uuid.UUID(bytes=bytes(h))).upper()
+
+
+def image(path):
+    return {"assetId": {"guid": source_uuid(path), "subId": 1000}, "assetHint": path.lower() + ".streamingimage"}
+
+
+def material(path):
+    return {"assetId": {"guid": source_uuid(path)}, "assetHint": path.lower().replace(".material", ".azmaterial")}
+
+
+def tag(name):
+    return {"SurfaceTagCrc": zlib.crc32(name.lower().encode())}
+
+
+def main():
+    doc = json.loads(LEVEL.read_text())
+    meta = json.loads((TERRAIN / "terrain.json").read_text())
+    rng = random.Random(4014)
+    level_id = doc["ContainerEntity"]["Id"]
+
+    # forget what an earlier run added
+    doc["Entities"] = {k: e for k, e in doc["Entities"].items()
+                       if not (e["Name"] == MARK or e["Name"].startswith(MARK + " "))}
+    level_comps = doc["ContainerEntity"]["Components"]
+    for key in [k for k, c in level_comps.items() if c["$type"] in ("EditorTerrainWorldComponent", "EditorTerrainWorldRendererComponent")]:
+        del level_comps[key]
+
+    # the editor's own bookkeeping components, as every entity in the level has them
+    template = next(e for e in doc["Entities"].values() if e["Name"] == "Global Sky")
+    keep = {"EditorInspectorComponent", "EditorOnlyEntityComponent", "EditorPendingCompositionComponent", "EditorEntitySortComponent",
+            "EditorDisabledCompositionComponent", "EditorEntityIconComponent", "EditorLockComponent", "EditorVisibilityComponent"}
+    base = {k: c for k, c in template["Components"].items() if c["$type"] in keep}
+    transform_type = "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent"
+    next_id = [FIRST_ID]
+
+    def new_id():
+        next_id[0] += 1
+        return "Entity_[%d]" % next_id[0]
+
+    def component(ctype, **fields):
+        c = {"$type": ctype, "Id": rng.getrandbits(63)}
+        c.update(fields)
+        return c
+
+    def entity(eid, name, parent, translate, comps):
+        e = {"Id": eid, "Name": name, "Components": {}}
+        for k, c in base.items():
+            c = copy.deepcopy(c)
+            c["Id"] = rng.getrandbits(63)
+            if c["$type"] == "EditorEntitySortComponent":
+                c.pop("Child Entity Order", None)
+            e["Components"]["Component_[%d]" % c["Id"]] = c
+        t = component(transform_type, **{"Parent Entity": parent, "Transform Data": {"Translate": [round(v, 3) for v in translate]}})
+        e["Components"]["Component_[%d]" % t["Id"]] = t
+        for c in comps:
+            e["Components"]["Component_[%d]" % c["Id"]] = c
+        doc["Entities"][eid] = e
+        return e
+
+    x0, y0 = meta["min"]
+    sx, sy = meta["size"]
+    z0, z1 = meta["height_min"], meta["height_max"]
+    centre = [x0 + sx / 2, y0 + sy / 2, (z0 + z1) / 2]
+    bounds = [sx, sy, z1 - z0]
+    folder = "Assets/Terrain/mountainline/"
+
+    terrain_id, height_id, snow_id, rock_id = new_id(), new_id(), new_id(), new_id()
+
+    def gradient(eid, name, picture, sampling):
+        entity(eid, name, terrain_id, [0, 0, 0], [
+            component("EditorImageGradientComponent", Previewer={"BoundsEntity": ""},
+                      Configuration={"StreamingImageAsset": image(folder + picture), "SamplingType": sampling}),
+            component("EditorGradientTransformComponent", Configuration={"ShapeReference": "", "Bounds": bounds, "Translate": centre}),
+            component("EditorReferenceShapeComponent", Configuration={"ShapeEntityId": terrain_id}),
+        ])
+
+    snow_mat = material("Assets/Materials/TerrainSnow.material")
+    rock_mat = material("Assets/Materials/TerrainRock.material")
+    entity(terrain_id, MARK, level_id, centre, [
+        component("EditorAxisAlignedBoxShapeComponent", AxisAlignedBoxShape={"Configuration": {"Dimensions": bounds}}),
+        component("EditorTerrainLayerSpawnerComponent"),
+        component("EditorTerrainHeightGradientListComponent", Configuration={"GradientEntities": [height_id]}),
+        component("EditorTerrainSurfaceGradientListComponent", Configuration={"Mappings": [
+            {"Gradient Entity": snow_id, "Surface Tag": tag("snow")},
+            {"Gradient Entity": rock_id, "Surface Tag": tag("rock")}]}),
+        component("EditorTerrainSurfaceMaterialsListComponent", Configuration={
+            "DefaultMaterial": {"Surface": tag("snow"), "MaterialAsset": snow_mat},
+            "Mappings": [{"Surface": tag("snow"), "MaterialAsset": snow_mat}, {"Surface": tag("rock"), "MaterialAsset": rock_mat}]}),
+        component("EditorTerrainMacroMaterialComponent", Configuration={"MacroColor": image(folder + "macro_basecolor.png")}),
+    ])
+    gradient(height_id, MARK + " Height", "height_gsi.png", 2)   # bicubic: smooth slopes from the 4 m samples
+    gradient(snow_id, MARK + " Snow", "snow_gsi.png", 1)
+    gradient(rock_id, MARK + " Rock", "rock_gsi.png", 1)
+
+    for n, hole in enumerate(meta["holes"], 1):
+        lo, hi = hole["min"], hole["max"]
+        entity(new_id(), "%s Hole %d" % (MARK, n), level_id, [(a + b) / 2 for a, b in zip(lo, hi)], [
+            component("EditorAxisAlignedBoxShapeComponent",
+                      AxisAlignedBoxShape={"Configuration": {"Dimensions": [round(b - a, 3) for a, b in zip(lo, hi)]}}),
+            component("EditorTerrainLayerSpawnerComponent", Configuration={"Priority": 100, "UseGroundPlane": False}),
+        ])
+
+    world = component("EditorTerrainWorldComponent", Configuration={
+        "MinHeight": -50.0, "MaxHeight": 1200.0, "HeightQueryResolution": 2.0, "SurfaceDataQueryResolution": 2.0})
+    renderer = component("EditorTerrainWorldRendererComponent")
+    for c in (world, renderer):
+        level_comps["Component_[%d]" % c["Id"]] = c
+
+    LEVEL.write_text(json.dumps(doc, indent=4) + "\n")
+    print("terrain:", len([e for e in doc["Entities"].values() if e["Name"].startswith(MARK)]), "entities;",
+          len(meta["holes"]), "holes; box", [round(v) for v in bounds], "centred", [round(v) for v in centre])
+
+
+if __name__ == "__main__":
+    main()

@@ -24,6 +24,7 @@
 #include <AzCore/Math/Quaternion.h>
 #include <AzCore/Serialization/EditContext.h>
 #include <AzCore/Serialization/SerializeContext.h>
+#include <AzCore/Settings/SettingsRegistry.h>
 #include <AzCore/std/string/string.h>
 #include <AzFramework/Components/CameraBus.h>
 #include <AzFramework/Components/TransformComponent.h>
@@ -385,9 +386,17 @@ namespace IronHorizon
 
     void TestLineComponent::BuildWorld()
     {
-        // The mountain, in tiles (snow where it's gentle, rock where it's steep), already in world coordinates.
+        // The mountain. The level's terrain (the engine's Terrain gem, Tools/make_terrain_level.py) is the ground now;
+        // the old ground meshes (tiles, snow where it's gentle, rock where it's steep) come back with
+        // /IronHorizon/World/MeshGround true, to compare or if the terrain ever fails to show.
+        bool meshGround = false;
+        if (auto* registry = AZ::SettingsRegistry::Get())
+        {
+            registry->Get(meshGround, "/IronHorizon/World/MeshGround");
+        }
         for (const World::Tile& tile : World::Tiles)
         {
+            if (!meshGround) break;
             const AZStd::string base = AZStd::string::format("assets/models/terrain/%s", tile.name);
             if (tile.snow)
             {
