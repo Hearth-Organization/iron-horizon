@@ -84,6 +84,11 @@ namespace IronHorizon
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
+        void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
+        void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
+        void Dig(const AZ::ConsoleCommandContainer& a) { Run("ih_dig", a); }
+        void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
+        void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
@@ -94,6 +99,13 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_haze", Haze, AZ::ConsoleFunctorFlags::Null,
             "ih_haze <density, -1 the level's> [top of the haze layer in m, 0 none]: the haze by eye");
         AZ_CONSOLEFREEFUNC("ih_modules", Modules, AZ::ConsoleFunctorFlags::Null, "ih_modules: list the engine modules the game loaded");
+        AZ_CONSOLEFREEFUNC("ih_ground", GroundCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_ground [0|1]: put out the real-ground test patch beside the train (or take it away) and look at it");
+        AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
+            "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
+        AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
+        AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1>: wet the test patch (1 soaks it; dirt turns to mud)");
+        AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
             "ih_skytune <sunlight stops> [sky stops] [ambient stops]: brighter or darker than the time of day gives, by eye");
         AZ_CONSOLEFREEFUNC("ih_time", Time, AZ::ConsoleFunctorFlags::Null,
@@ -234,6 +246,32 @@ namespace IronHorizon
             m_linesideAt = -1;
             m_linesideSide = 11.0f;
             m_linesideHeight = 2.2f;
+        }
+        else if (name == "ih_ground")
+        {
+            if (!args.empty() && value == 0)
+            {
+                m_patch.reset();
+                if (m_view == View::Ground) m_view = View::Chase;
+            }
+            else
+            {
+                // beside the line a little ahead of the train, its snow about level with the rails
+                const AZ::Transform spot = OnTrack(AZ::GetMin(m_train->HeadPosition() + 40.0, m_track->Length() - 1.0), 0);
+                const AZ::Vector3 at = spot.GetTranslation() + spot.GetBasisY() * 20.0f;
+                m_patch = AZStd::make_unique<GroundPatch>(at - AZ::Vector3(6.0f, 6.0f, 2.8f), 48, 48, 40, 0.25);
+                m_view = View::Ground;
+                AZ_Printf("IronHorizon", "ih_ground: a 12 x 12 m patch of real ground at (%.0f, %.0f)", at.GetX(), at.GetY());
+            }
+        }
+        else if (name == "ih_pour" || name == "ih_dig" || name == "ih_wet" || name == "ih_press")
+        {
+            if (!m_patch)
+            {
+                AZ_Printf("IronHorizon", "%s: put the test patch out first (ih_ground)", name.c_str());
+                return;
+            }
+            AZ_Printf("IronHorizon", "%s: %s", name.c_str(), m_patch->Command(name, args).c_str());
         }
         else if (name == "ih_lineside")
         {
@@ -1225,6 +1263,19 @@ namespace IronHorizon
         PlaceTrain();
         ShowSignals();
         UpdateCamera(float(dt));
+        if (m_patch)
+        {
+            m_patch->Step(3);   // a few passes a frame: you see it slide and slump
+            AZ::Transform sunTm = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(sunTm, m_sun, &AZ::TransformBus::Events::GetWorldTM);
+            auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get();
+            AZ::RPI::ViewportContextPtr viewport = viewports ? viewports->GetDefaultViewportContext() : nullptr;
+            if (viewport)
+            {
+                // the light shines along the sun entity's +Y: the way to the sun is the other way
+                m_patch->Draw(viewport->GetRenderScene().get(), -sunTm.GetBasisY().GetNormalizedSafe());
+            }
+        }
         if (m_hud) DrawHud();
         m_bridge.Tick(deltaTime);
     }
@@ -1255,6 +1306,12 @@ namespace IronHorizon
             smooth = smooth.IsZero() ? want : smooth.Lerp(want, AZ::GetMin(1.0f, dt * 2.0f));
             const AZ::Vector3 target = loco.GetTranslation() + AZ::Vector3(0, 0, 3.0f);
             view = AZ::Transform::CreateLookAt(smooth, target);
+        }
+        else if (m_view == View::Ground && m_patch)
+        {
+            // looking down at the patch from a corner, as you'd stand watching a digger
+            const AZ::Vector3 centre = m_patch->Centre();
+            view = AZ::Transform::CreateLookAt(centre + AZ::Vector3(-10.0f, -14.0f, 8.0f), centre - AZ::Vector3(0, 0, 1.0f));
         }
         else
         {

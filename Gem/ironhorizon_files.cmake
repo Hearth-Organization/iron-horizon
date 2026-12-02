@@ -9,6 +9,8 @@ set(FILES
     Source/Debug/GameBridge.h
     Source/Game/Content.cpp
     Source/Game/Content.h
+    Source/Game/GroundPatch.cpp
+    Source/Game/GroundPatch.h
     Source/Game/TestLineComponent.cpp
     Source/Game/TestLineComponent.h
     Source/Game/WorldAssets.h

@@ -154,7 +154,7 @@ namespace IronHorizon::Sim
         return m;
     }
 
-    void Ground::Pour(int i, int j, Material material, double volume)
+    void Ground::Pour(int i, int j, Material material, double volume, bool settle)
     {
         double left = volume / (m_cell * m_cell * m_cell);   // in cells' worth
         int k = std::max(TopCell(i, j), 0);
@@ -187,10 +187,10 @@ namespace IronHorizon::Sim
             left -= add;
             if (c.fill >= 1.0f - 1e-6f) ++k;
         }
-        Settle();
+        if (settle) Settle();
     }
 
-    double Ground::Dig(double ci, double cj, double ck, double radius)
+    double Ground::Dig(double ci, double cj, double ck, double radius, bool settle)
     {
         const double r = radius / m_cell;
         double kg = 0;
@@ -205,11 +205,11 @@ namespace IronHorizon::Sim
                     kg += c.fill * v * c.density;
                     c = Cell{};
                 }
-        Settle();
+        if (settle) Settle();
         return kg;
     }
 
-    void Ground::Press(int i0, int i1, int j0, int j1, double pressure)
+    void Ground::Press(int i0, int i1, int j0, int j1, double pressure, bool settle)
     {
         for (int j = std::max(j0, 0); j <= std::min(j1, m_ny - 1); ++j)
             for (int i = std::max(i0, 0); i <= std::min(i1, m_nx - 1); ++i)
@@ -238,7 +238,7 @@ namespace IronHorizon::Sim
                 }
                 RepackColumn(i, j);
             }
-        Settle();
+        if (settle) Settle();
     }
 
     void Ground::RepackColumn(int i, int j)
@@ -270,7 +270,7 @@ namespace IronHorizon::Sim
         }
     }
 
-    void Ground::Wet(int i0, int i1, int j0, int j1, double water)
+    void Ground::Wet(int i0, int i1, int j0, int j1, double water, bool settle)
     {
         for (int j = std::max(j0, 0); j <= std::min(j1, m_ny - 1); ++j)
             for (int i = std::max(i0, 0); i <= std::min(i1, m_nx - 1); ++i)
@@ -285,7 +285,7 @@ namespace IronHorizon::Sim
                         c.density = static_cast<float>(Info(Material::Mud).density);
                     }
                 }
-        Settle();
+        if (settle) Settle();
     }
 
     bool Ground::FallPass()

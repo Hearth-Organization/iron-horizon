@@ -25,6 +25,7 @@
 #include "../Sim/Railway.h"
 #include "../Debug/GameBridge.h"
 #include "Content.h"
+#include "GroundPatch.h"
 
 namespace AZ
 {
@@ -72,7 +73,7 @@ namespace IronHorizon
             AZStd::vector<Piece> front, rear;   // parts riding on each truck (imported trucks and their wheelsets)
             double truckCentres = 0;  // distance between truck centres, m
         };
-        enum class View { Cab, Chase, Lineside, Count };
+        enum class View { Cab, Chase, Lineside, Ground, Count };   // Ground: the real-ground test patch
         enum class Power { Diesel, Steam, Content };
         bool SpawnContent(const Sim::Train::Car& car, CarView& view);
         AZStd::unordered_map<AZStd::string, Content::Vehicle> m_content;  // imported vehicles, by id
@@ -121,6 +122,7 @@ namespace IronHorizon
 
         AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
+        AZStd::unique_ptr<GroundPatch> m_patch;  // the real-ground test patch (ih_ground), when it's out
         // the railway: both directions' signals, the single-track stretches, meets at the sidings
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
         AZStd::unique_ptr<Sim::Railway> m_railway;

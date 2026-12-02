@@ -55,16 +55,18 @@ namespace IronHorizon::Sim
 
         // Pours this many cubic metres of material onto column (i, j) from above, a cell's worth at a time,
         // letting it settle as it goes (as a dump truck or a hopper would).
-        void Pour(int i, int j, Material material, double volume);
+        void Pour(int i, int j, Material material, double volume, bool settle = true);
         // Digs out everything within the radius (m) of the point (cell units, any height), as a bucket would;
         // returns the mass taken (kg). The ground then falls and slides where it's no longer held.
-        double Dig(double ci, double cj, double ck, double radius);
+        double Dig(double ci, double cj, double ck, double radius, bool settle = true);
         // Presses a footprint (cells i0..i1, j0..j1) with this pressure (Pa) from above: snow and soil pack down.
-        void Press(int i0, int i1, int j0, int j1, double pressure);
+        void Press(int i0, int i1, int j0, int j1, double pressure, bool settle = true);
         // Wets the ground in a footprint, 0 dry .. 1 soaked (rain, a flood); soaked dirt turns to mud.
-        void Wet(int i0, int i1, int j0, int j1, double water);
+        void Wet(int i0, int i1, int j0, int j1, double water, bool settle = true);
 
-        // Lets everything fall and slide until it's at rest (or the passes run out). Returns the passes taken.
+        // (settle false: leave it to Settle a few passes at a time, so the game can show it moving.)
+        // Lets everything fall and slide until it's at rest (or the passes run out). Returns the passes taken (fewer
+        // than maxPasses means it's at rest).
         int Settle(int maxPasses = 4000);
 
         // The top of the ground in a column (m), counting partly filled cells.
