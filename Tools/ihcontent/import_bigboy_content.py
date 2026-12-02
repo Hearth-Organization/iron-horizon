@@ -144,6 +144,20 @@ def gather(objs, kinds, axles, crank_of):
     return parts, records
 
 
+def paint(src, dst):
+    """The model's painted maps are masks: white where the black paint shows, dark for the lettering, numbers and
+    grime that its Cycles materials laid on in silver. Bakes that into the colour the engine's material can use."""
+    from PIL import Image
+    with Image.open(src) as im:
+        mask = np.asarray(im.convert("L"), dtype=np.float32) / 255.0
+    black, silver = 0.03, 0.85
+    value = black + (1.0 - mask) * (silver - black)
+    out = Image.fromarray(np.clip(value * 255.0, 0, 255).astype(np.uint8), "L").convert("RGB")
+    if max(out.size) > 2048:
+        out = out.resize((2048, 2048), Image.LANCZOS)
+    out.save(dst)
+
+
 def write_material(out, vid, name, tex_dir):
     look = bb.LOOKS.get(name.lower(), ((0.2, 0.2, 0.2), 0.3, 0.6, None, 1.0))
     colour, metal, rough, image, alpha = look
@@ -151,8 +165,7 @@ def write_material(out, vid, name, tex_dir):
     if image:
         src = os.path.join(tex_dir, image + ".png")
         if os.path.isfile(src):
-            import shutil
-            shutil.copy(src, os.path.join(out, slug(image) + ".png"))
+            paint(src, os.path.join(out, slug(image) + ".png"))
             values["baseColor.textureMap"] = "../" + slug(image) + ".png"
     if alpha < 0.95:
         values.update({"opacity.mode": "Blended", "opacity.factor": max(0.15, alpha), "general.doubleSided": True})
