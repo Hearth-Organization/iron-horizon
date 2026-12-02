@@ -1,6 +1,6 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-    "materialTypeVersion": 5,
+    "materialType": "../IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
     "propertyValues": {
         "baseColor.textureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_diff.png",
         "normal.textureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_nor.png",
@@ -8,6 +8,17 @@
         "occlusion.diffuseTextureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_ao.png",
         "metallic.factor": 0.0,
         "uv.tileU": 0.3704,
-        "uv.tileV": 0.3704
+        "uv.tileV": 0.3704,
+        "groundBlend.height": 0.35,
+        "groundBlend.offset": 0.3,
+        "groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png",
+        "groundBlend.mapMin": [
+            -11520.0,
+            -7680.0
+        ],
+        "groundBlend.mapSize": [
+            17280.0,
+            17280.0
+        ]
     }
 }

@@ -163,6 +163,73 @@
                         }
                     }
                 ]
+            },
+            {
+                "name": "groundBlend",
+                "displayName": "Ground Blend",
+                "description": "Iron Horizon: the base of a trunk or rock takes the ground's colour and faces up (Frostbite's terrain blend), from the terrain's own colour map.",
+                "properties": [
+                    {
+                        "name": "height",
+                        "displayName": "Height",
+                        "description": "How far up from the plant's or rock's foot it reaches, m (0: off)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 5.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_groundBlendHeight"
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "displayName": "Offset",
+                        "description": "Where the blend starts above the foot, m (feet sit a little under the ground)",
+                        "type": "Float",
+                        "defaultValue": 0.3,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_groundBlendOffset"
+                        }
+                    },
+                    {
+                        "name": "map",
+                        "displayName": "Ground Colour Map",
+                        "description": "The terrain's colour map",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_groundMap"
+                        }
+                    },
+                    {
+                        "name": "mapMin",
+                        "displayName": "Map Min Corner",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            0.0,
+                            0.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_groundMapMin"
+                        }
+                    },
+                    {
+                        "name": "mapSize",
+                        "displayName": "Map Size",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            1.0,
+                            1.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_groundMapSize"
+                        }
+                    }
+                ]
             }
         ]
     },

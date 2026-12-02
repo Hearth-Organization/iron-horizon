@@ -34,6 +34,73 @@ WIND_GROUP = {
     ],
 }
 
+GROUND_GROUP = {
+    "name": "groundBlend",
+    "displayName": "Ground Blend",
+    "description": "Iron Horizon: the base of a trunk or rock takes the ground's colour and faces up (Frostbite's terrain "
+                   "blend), from the terrain's own colour map.",
+    "properties": [
+        {"name": "height", "displayName": "Height", "description": "How far up from the plant's or rock's foot it "
+         "reaches, m (0: off)", "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 5.0,
+         "connection": {"type": "ShaderInput", "name": "m_groundBlendHeight"}},
+        {"name": "offset", "displayName": "Offset", "description": "Where the blend starts above the foot, m (feet sit "
+         "a little under the ground)", "type": "Float", "defaultValue": 0.3,
+         "connection": {"type": "ShaderInput", "name": "m_groundBlendOffset"}},
+        {"name": "map", "displayName": "Ground Colour Map", "description": "The terrain's colour map",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_groundMap"}},
+        {"name": "mapMin", "displayName": "Map Min Corner", "type": "Vector2", "defaultValue": [0.0, 0.0],
+         "connection": {"type": "ShaderInput", "name": "m_groundMapMin"}},
+        {"name": "mapSize", "displayName": "Map Size", "type": "Vector2", "defaultValue": [1.0, 1.0],
+         "connection": {"type": "ShaderInput", "name": "m_groundMapSize"}},
+    ],
+}
+
+GROUND_CODE = r'''
+// ---- Iron Horizon ground blend (Tools/make_wind_type.py) ----
+void IH_GroundBlend(inout Surface surface, VsSystemValues SV, const MaterialParameters params)
+{
+    if (params.m_groundBlendHeight <= 0.0)
+    {
+        return;
+    }
+    float3 foot = mul(GetObjectToWorldMatrix(SV), float4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float3 p = surface.position;
+    // a ragged edge, as soil and moss creep up unevenly
+    float ragged = 0.35 * params.m_groundBlendHeight * (sin(p.x * 7.1 + p.y * 3.3) * sin(p.y * 5.7 - p.z * 4.1) + 0.3 * sin(p.z * 23.0 + p.x * 11.0));
+    float h = p.z - foot.z - params.m_groundBlendOffset + ragged;
+    float w = 1.0 - smoothstep(0.0, params.m_groundBlendHeight, h);
+    if (w <= 0.0)
+    {
+        return;
+    }
+    float2 uv = (p.xy - params.m_groundMapMin) / params.m_groundMapSize;
+    uv.y = 1.0 - uv.y;   // the map's top row is the north edge
+    real3 ground = real3(GetMaterialTexture(params.m_groundMap).Sample(GetMaterialTextureSampler(), uv).rgb);
+    // keep the surface's own light and dark (bark furrows, rock cracks) under the ground's colour
+    real lum = dot(surface.baseColor, real3(0.3, 0.59, 0.11));
+    real3 tinted = ground * saturate(lum / max(dot(ground, real3(0.3, 0.59, 0.11)), 0.02));
+    real3 blended = lerp(surface.baseColor, lerp(ground, tinted, 0.5), real(w));
+    surface.SetAlbedoAndSpecularF0(blended, real(0.5), surface.metallic);
+    surface.normal = normalize(lerp(surface.normal, real3(0.0, 0.0, 1.0), real(w * 0.6)));
+    surface.roughnessLinear = lerp(surface.roughnessLinear, real(0.95), real(w));
+    surface.CalculateRoughnessA();
+}
+
+Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params, float4 uvDxDy, bool customDerivatives)
+{
+    Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params, uvDxDy, customDerivatives);
+    IH_GroundBlend(surface, SV, params);
+    return surface;
+}
+
+Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
+{
+    Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params);
+    IH_GroundBlend(surface, SV, params);
+    return surface;
+}
+'''
+
 WIND_CODE = r'''
 // ---- Iron Horizon wind (Tools/make_wind_type.py) ----
 float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter)
@@ -101,12 +168,16 @@ def main(engine):
     group = json.dumps(WIND_GROUP, indent=4).replace("\n", "\n            ")
     marker = '"$import": "MaterialInputs/GeneralCommonPropertyGroup.json"\n            }'
     assert marker in text
-    text = text.replace(marker, marker + ",\n            " + group)
+    ground = json.dumps(GROUND_GROUP, indent=4).replace("\n", "\n            ")
+    text = text.replace(marker, marker + ",\n            " + group + ",\n            " + ground)
     (OUT / "IHWind.materialtype").write_text(text)
     (OUT / "IHWind_Defines.azsli").write_text((types / "EnhancedPBR_Defines.azsli").read_text())
     # the shader code: EnhancedPBR's, each branch's vertex step wrapped
     code = (types / "EnhancedPBR.azsli").read_text()
     pix = "    #include <Atom/Feature/Common/Assets/Shaders/Materials/EnhancedPBR/EnhancedPBR_VertexEval.azsli>\n"
+    surf = "    #include <Atom/Feature/Common/Assets/Shaders/Materials/EnhancedPBR/EnhancedPBR_SurfaceEval.azsli>\n"
+    assert code.count(surf) == 1
+    code = code.replace(surf, "    #define EvaluateSurface EvaluateSurface_IHGround\n" + surf + GROUND_CODE)
     geo = "    #include <Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_VertexEval.azsli>\n"
     dep = "    #include <Atom/Feature/Common/Assets/Shaders/Materials/DepthPass_VertexEval.azsli>\n"
     for inc in (pix, geo, dep):

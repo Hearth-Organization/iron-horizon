@@ -374,7 +374,11 @@ SCANNED_BARK = {"Lodgepole": "pine_bark", "Ponderosa": "pine_bark", "RedOak": "j
 
 
 WIND_TREE = {"wind.bend": 0.0004, "wind.flutter": 0.03}   # a 30 m crown's top sways ~0.35 m in a full gust
-WIND_WOOD = {"wind.bend": 0.0004, "wind.flutter": 0.0}    # the same sway, so the leaves stay on their branches
+GROUND_MAP = {"groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png",   # the terrain's colour map
+              "groundBlend.mapMin": [-11520.0, -7680.0], "groundBlend.mapSize": [17280.0, 17280.0]}   # its terrain.json
+# the same sway, so the leaves stay on their branches; the trunk's foot takes the ground's colour (Frostbite's blend)
+WIND_WOOD = dict({"wind.bend": 0.0004, "wind.flutter": 0.0, "groundBlend.height": 0.6, "groundBlend.offset": 0.3}, **GROUND_MAP)
+ROCK = dict({"groundBlend.height": 0.35, "groundBlend.offset": 0.3}, **GROUND_MAP)       # boulders: no wind
 
 
 def write_material(name, values, enhanced=False, wind=None):
@@ -483,7 +487,7 @@ def textures():
                 "normal.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_nor.png",
                 "roughness.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_rough.png",
                 "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_ao.png",
-                "metallic.factor": 0.0, "uv.tileU": round(1.0 / size, 4), "uv.tileV": round(1.0 / size, 4)})
+                "metallic.factor": 0.0, "uv.tileU": round(1.0 / size, 4), "uv.tileV": round(1.0 / size, 4)}, wind=ROCK)
             continue
         if s.get("shrub"):
             # shrubs share a tree's bark and foliage pictures (juniper the spruce's blue-green needles,

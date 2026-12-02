@@ -95,7 +95,9 @@ def main(pixels=4096, masks_only=False):
     # a forest from afar is mostly canopy (dark green) with the floor showing through the gaps
     canopy = np.array([0.035, 0.06, 0.03], np.float32)
     thick = np.clip(density, 0, 1)[..., None]
-    forest_c = canopy * thick + lin(95, 84, 60) * (1 - thick)   # needle litter and duff, browner than green
+    # needle litter and duff, browner than green; a little canopy shade (the far stand-in trees, out to 9 km, are the
+    # canopy now: at full canopy colour the ground under the trees came out near black, and so did the trunks' feet)
+    forest_c = canopy * thick * 0.35 + lin(95, 84, 60) * (1 - thick * 0.35)
     rock_c = c("mossy_rock") * (0.85 + 0.3 * noise(202, 90))[..., None]
     tones = {"rock": rock_c, "snow": c("snow_02"), "shore": c("river_small_rocks"), "forest": forest_c, "meadow": meadow_c}
     colour = sum(np.broadcast_to(tones[k], heights.shape + (3,)) * masks[k][..., None] for k in masks)
