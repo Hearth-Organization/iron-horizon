@@ -1,4 +1,5 @@
 #include "TestLineComponent.h"
+#include "Forest.h"
 #include "WorldAssets.h"
 #include "../Render/Photoreal.h"
 #include "../Render/RayTracing.h"
@@ -438,6 +439,9 @@ namespace IronHorizon
         AZ_Printf("IronHorizon", "Test line: %.1f miles, %zu world pieces, %zu cars", m_track->Length() / MetresPerMile, m_world.size(),
             m_cars.size());
     }
+
+    TestLineComponent::TestLineComponent() = default;
+    TestLineComponent::~TestLineComponent() = default;
 
     void TestLineComponent::Deactivate()
     {

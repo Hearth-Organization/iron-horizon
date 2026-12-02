@@ -25,7 +25,6 @@
 #include "../Sim/Railway.h"
 #include "../Debug/GameBridge.h"
 #include "Content.h"
-#include "Forest.h"
 #include "GroundPatch.h"
 
 namespace AZ
@@ -35,6 +34,8 @@ namespace AZ
 
 namespace IronHorizon
 {
+    class Forest;   // Forest.h needs the Atom feature headers, which only the game's own library sees
+
     class TestLineComponent
         : public AZ::Component
         , public AZ::TickBus::Handler
@@ -43,6 +44,8 @@ namespace IronHorizon
     public:
         AZ_COMPONENT(TestLineComponent, "{6B0E2A51-3C47-4F1D-9A8B-2E5D7C9F1A34}");
         static void Reflect(AZ::ReflectContext* context);
+        TestLineComponent();
+        ~TestLineComponent() override;
 
         // The test line running now (for the ih_* console commands), or null.
         static TestLineComponent* Running();
