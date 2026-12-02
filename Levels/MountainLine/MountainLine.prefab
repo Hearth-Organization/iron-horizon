@@ -80,8 +80,8 @@
                     },
                     "DetailMaterialConfiguration": {
                         "UseHeightBasedBlending": true,
-                        "RenderDistance": 1500.0,
-                        "FadeDistance": 400.0,
+                        "RenderDistance": 700.0,
+                        "FadeDistance": 350.0,
                         "Scale": 1.0
                     }
                 }
