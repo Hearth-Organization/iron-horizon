@@ -166,6 +166,7 @@ namespace IronHorizon
         AZStd::string m_message;   // a short note on screen (a switch thrown, or why it can't be)
         double m_messageUntil = 0;
         bool m_hud = true;
+        bool m_portrait = false;   // ih_portrait: camera rolled a quarter turn, for filming 9:16 at full size
         GameBridge m_bridge;
     };
 }

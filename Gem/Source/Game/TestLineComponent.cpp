@@ -60,6 +60,7 @@ namespace IronHorizon
         void Lights(const AZ::ConsoleCommandContainer& a) { Run("ih_lights", a); }
         void Horn(const AZ::ConsoleCommandContainer& a) { Run("ih_horn", a); }
         void Hud(const AZ::ConsoleCommandContainer& a) { Run("ih_hud", a); }
+        void Portrait(const AZ::ConsoleCommandContainer& a) { Run("ih_portrait", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
@@ -71,6 +72,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
         AZ_CONSOLEFREEFUNC("ih_lights", Lights, AZ::ConsoleFunctorFlags::Null, "ih_lights <0|1>: headlight and ditch lights");
         AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
+        AZ_CONSOLEFREEFUNC("ih_portrait", Portrait, AZ::ConsoleFunctorFlags::Null,
+            "ih_portrait <0|1> [vertical fov deg]: roll the camera a quarter turn so a landscape window films a 9:16 shot");
         AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
         AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam|imported id>: change engines (the train stops first)");
         AZ_CONSOLEFREEFUNC("ih_content", ContentList, AZ::ConsoleFunctorFlags::Null, "ih_content: list the imported vehicles");
@@ -233,6 +236,24 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_portrait")
+        {
+            // The window can't be taller than the screen, so a 9:16 shot is filmed in a 16:9 window with the camera
+            // rolled a quarter turn; the frames are turned upright afterwards. The camera's own field of view is
+            // vertical, which on the turned frame is the shot's width, so it's set from the wanted vertical view.
+            static float normalFov = 0;
+            if (normalFov <= 0)
+            {
+                Camera::CameraRequestBus::EventResult(normalFov, m_camera, &Camera::CameraComponentRequests::GetFovDegrees);
+            }
+            m_portrait = value != 0;
+            const float tall = args.size() > 1 ? float(std::atof(args[1].c_str())) : 70.0f;
+            const float across = m_portrait
+                ? AZ::RadToDeg(2.0f * std::atan(std::tan(AZ::DegToRad(tall) * 0.5f) * (1080.0f / 1920.0f)))
+                : normalFov;
+            Camera::CameraRequestBus::Event(m_camera, &Camera::CameraComponentRequests::SetFovDegrees, across);
+            m_hud = !m_portrait && m_hud;
+        }
         else if (name == "ih_content")
         {
             AZStd::string list;
@@ -1106,6 +1127,11 @@ namespace IronHorizon
             const AZ::Transform spot = OnTrack(m_linesideAt, 0);
             const AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * m_linesideSide + AZ::Vector3(0, 0, m_linesideHeight);
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
+        }
+        if (m_portrait)
+        {
+            // roll about the camera's look axis (+Y)
+            view.SetRotation(view.GetRotation() * AZ::Quaternion::CreateRotationY(AZ::Constants::HalfPi));
         }
         AZ::TransformBus::Event(m_camera, &AZ::TransformBus::Events::SetWorldTM, view);
     }
