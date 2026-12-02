@@ -141,13 +141,14 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     }
 
     const float macroRoughness = 1.0;
-    const float macroSpecularF0 = 0.5;
+    // Iron Horizon: bare ground shines less than the engine's default 4% (soil, litter ~2%)
+    const float macroSpecularF0 = 0.35;
     const float macroMetalness = 0.0;
 
     if (hasDetailSurface)
     {
         float3 blendedColor = lerp(detailSurface.m_color, macroColor, detailFactor);
-        float blendedSpecularF0 = lerp(detailSurface.m_specularF0, macroSpecularF0, detailFactor);
+        float blendedSpecularF0 = lerp(detailSurface.m_specularF0 * 0.7, macroSpecularF0, detailFactor);
         surface.SetAlbedoAndSpecularF0(blendedColor, blendedSpecularF0, detailSurface.m_metalness * (1.0 - detailFactor));
 
         surface.roughnessLinear = lerp(detailSurface.m_roughness, macroRoughness, detailFactor);
@@ -181,6 +182,9 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
 
     // Shadow, Occlusion
     lightingData.diffuseAmbientOcclusion = detailSurface.m_occlusion;
+    // Iron Horizon: the ground's own crumbs, litter and grass hide most of the sky from a low view; without this the
+    // sky's reflection turns shaded forest floor and meadow navy blue
+    lightingData.specularOcclusion = detailSurface.m_occlusion * detailSurface.m_occlusion * 0.45;
 
     // Diffuse and Specular response
     lightingData.specularResponse = FresnelSchlickWithRoughness(lightingData.GetSpecularNdotV(), surface.specularF0, surface.roughnessLinear);
