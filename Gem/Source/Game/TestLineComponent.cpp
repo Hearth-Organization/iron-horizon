@@ -548,28 +548,30 @@ namespace IronHorizon
         m_train = AZStd::make_unique<Sim::Train>(*m_track);
         if (m_power == Power::Content)
         {
-            auto it = m_content.find(m_contentId);
-            if (it == m_content.end()) it = m_content.emplace(m_contentId, Content::Load(m_contentId)).first;
-            const Content::Vehicle* tender = nullptr;
-            if (it->second.valid && !it->second.tender.empty())
+            // copies: loading the tender can grow the cache and move what an iterator pointed at
+            auto load = [this](const AZStd::string& id) -> Content::Vehicle
             {
-                auto t = m_content.find(it->second.tender);
-                if (t == m_content.end()) t = m_content.emplace(it->second.tender, Content::Load(it->second.tender)).first;
-                tender = t->second.valid ? &t->second : nullptr;
-            }
-            if (it->second.valid && it->second.engineType == "steam" && tender)
+                auto found = m_content.find(id);
+                if (found == m_content.end()) found = m_content.emplace(id, Content::Load(id)).first;
+                return found->second;
+            };
+            const Content::Vehicle engineVehicle = load(m_contentId);
+            const Content::Vehicle tenderVehicle = engineVehicle.valid && !engineVehicle.tender.empty() ? load(engineVehicle.tender) : Content::Vehicle{};
+            AZ_Printf("IronHorizon", "content engine %s: %s, tender %s: %s", m_contentId.c_str(), engineVehicle.valid ? "ok" : "not found",
+                engineVehicle.tender.c_str(), tenderVehicle.valid ? "ok" : "none");
+            if (engineVehicle.valid && engineVehicle.engineType == "steam" && tenderVehicle.valid)
             {
                 // a steam engine with its own tender: our steam physics, its own size and weight
-                Sim::CarSpec engine = Content::CarSpecFor(it->second);
-                Sim::CarSpec tenderSpec = Content::CarSpecFor(*tender);
+                Sim::CarSpec engine = Content::CarSpecFor(engineVehicle);
+                Sim::CarSpec tenderSpec = Content::CarSpecFor(tenderVehicle);
                 tenderSpec.emptyMass = Sim::SteamTender().emptyMass;   // and coal and water as ours carries
                 tenderSpec.loadMass = Sim::SteamTender().loadMass;
                 tenderSpec.axles = Sim::SteamTender().axles;
                 m_train->AddSteamLocomotive(engine, Sim::ArticulatedSteamSpec(), tenderSpec);
             }
-            else if (it->second.valid)
+            else if (engineVehicle.valid)
             {
-                m_train->AddLocomotive(Content::CarSpecFor(it->second), Content::LocomotiveSpecFor(it->second));
+                m_train->AddLocomotive(Content::CarSpecFor(engineVehicle), Content::LocomotiveSpecFor(engineVehicle));
             }
             else
             {
