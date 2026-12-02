@@ -8,13 +8,22 @@
             0.055,
             1.0
         ],
-        "roughness.factor": 0.03,
+        "roughness.factor": 0.05,
         "metallic.factor": 0.0,
         "normal.textureMap": "../Textures/water_normal.png",
+        "uv.tileU": 0.2162,
+        "uv.tileV": 0.2162,
         "opacity.mode": "Blended",
         "opacity.factor": 0.82,
         "opacity.alphaSource": "None",
         "opacity.alphaAffectsSpecular": 1.0,
-        "normal.factor": 0.35
+        "normal.factor": 0.3,
+        "detailLayerGroup.enableDetailLayer": true,
+        "detailLayerGroup.enableNormals": true,
+        "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
+        "detailLayerGroup.normalDetailStrength": 0.6,
+        "detailUV.tileU": 1.2698,
+        "detailUV.tileV": 1.2698,
+        "detailUV.rotateDegrees": 37.0
     }
 }

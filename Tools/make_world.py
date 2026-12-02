@@ -439,7 +439,7 @@ def lake_bed(P, h, dist):
     return h + (lowered - h) * keep
 
 
-def water_normal(size=1024, seed=9):
+def water_normal(size=1024, seed=9, name="water_normal", wind_angle=0.5, longest=2):
     """A tiling ripple normal map: wind waves from a spectrum (longer waves stronger, mostly one way), so it repeats
     seamlessly and has no pattern a viewer can pick out."""
     from PIL import Image
@@ -447,16 +447,16 @@ def water_normal(size=1024, seed=9):
     k = np.fft.fftfreq(size) * size
     KX, KY = np.meshgrid(k, k)
     K = np.hypot(KX, KY) + 1e-6
-    wind = np.array([np.cos(0.5), np.sin(0.5)])
+    wind = np.array([np.cos(wind_angle), np.sin(wind_angle)])
     facing = np.abs((KX * wind[0] + KY * wind[1]) / K) ** 2
-    amp = K ** -1.9 * (0.25 + facing) * (K > 2) * np.exp(-(K / 150.0) ** 2)
+    amp = K ** -1.9 * (0.25 + facing) * (K > longest) * np.exp(-(K / 150.0) ** 2)
     spec = amp * np.exp(2j * np.pi * rng.random((size, size)))
     height = np.real(np.fft.ifft2(spec))
     height /= np.abs(height).max()
     gy, gx = np.gradient(height)
     n = np.dstack([-gx * 30, -gy * 30, np.ones_like(height)])
     n /= np.linalg.norm(n, axis=2, keepdims=True)
-    Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8)).save(ROOT / "Assets" / "Textures" / "water_normal.png")
+    Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8)).save(ROOT / "Assets" / "Textures" / f"{name}.png")
 
 
 def lake_water():
@@ -1086,9 +1086,15 @@ def materials():
                  extra={"emissive.enable": True, "emissive.color": [*col, 1.0], "emissive.intensity": 7.0})
     material("SignalDark", None, (0.03, 0.03, 0.035), rough=0.15)
     # the lake: dark clear water, mirror-smooth with small wind ripples, the bed showing through near the shore
-    material("LakeWater", None, (0.025, 0.05, 0.055), rough=0.03, normal="water_normal.png", tile=1.0,
+    # Two ripple layers at sizes that never line up (37 m and 6.3 m, the small one turned 37 degrees, from different
+    # seeds): one 8 m picture over the whole lake showed as a lattice from any height. (The mesh's UVs are 8 m.)
+    material("LakeWater", None, (0.025, 0.05, 0.055), rough=0.05, normal="water_normal.png", tile=round(8 / 37, 4),
              extra={"opacity.mode": "Blended", "opacity.factor": 0.82, "opacity.alphaSource": "None",
-                    "opacity.alphaAffectsSpecular": 1.0, "normal.factor": 0.35})
+                    "opacity.alphaAffectsSpecular": 1.0, "normal.factor": 0.3,
+                    "detailLayerGroup.enableDetailLayer": True, "detailLayerGroup.enableNormals": True,
+                    "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
+                    "detailLayerGroup.normalDetailStrength": 0.6,
+                    "detailUV.tileU": round(8 / 6.3, 4), "detailUV.tileV": round(8 / 6.3, 4), "detailUV.rotateDegrees": 37.0})
     material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7)
     material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6)
 
@@ -1110,6 +1116,7 @@ if __name__ == "__main__":
         terrain(line_points())
     if "lake" in what:
         water_normal()
+        water_normal(seed=31, name="water_fine_normal", wind_angle=1.1, longest=4)
         lake_water()
     elif "tunnels" in what:   # just the tunnels and their mouths (the terrain gem draws the rest)
         pts = line_points()
