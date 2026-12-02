@@ -1,0 +1,164 @@
+"""The mountain line's forests: where trees grow, which kinds, and every tree's place, from the terrain's own heights.
+
+usage: python3 Tools/make_forest.py      (after Tools/make_heightmap.py; needs numpy, scipy, Pillow)
+
+Where trees grow (fields()), as in the real Rockies' valleys and slopes:
+  - none above the tree line (fading out 700-820 m), on cliffs (slope over about 45 degrees), within 20 m of the
+    track (the railway keeps its right of way clear), in the lake or on its shore, or in meadows and clearings
+  - which kinds: cottonwoods, birch and red maple by the water; oaks and maples on the low valley sides; aspen in
+    groves; ponderosa pine on dry south-facing slopes; lodgepole pine and Douglas-fir on the middle slopes;
+    Engelmann spruce high up
+Writes Assets/World/forest.bin: every tree within 1.6 km of the line, sorted into 64 m cells, for the game to stream
+round the camera (Gem/Source/Game/Forest.cpp reads it):
+  "IHFR", version 1, cell size, origin x y (float32), cells across x y (int32), then (cells + 1) uint32 offsets
+  into the trees, then 8 bytes a tree: x and y in the cell (uint16, 0..65535 across it), height of its foot
+  ((z + 100) * 50, uint16), kind * 4 + variant (uint8), yaw (high 4 bits, 16ths of a turn) and size (low 4 bits,
+  0.55 + 0.04 * n of the model's own size).
+"""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import make_world as mw  # noqa: E402
+
+TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
+OUT = mw.ROOT / "Assets" / "World" / "forest.bin"
+KINDS = ["Lodgepole", "Ponderosa", "Spruce", "DouglasFir", "Aspen", "Birch", "RedOak", "WhiteOak", "SugarMaple",
+         "RedMaple", "Cottonwood"]          # the order make_trees.py's KINDS has; the game's Forest.cpp has it too
+VARIANTS = 3                                 # make_trees.py samples: <Kind>0..2
+SPACING = 6.5                                # m between stems in full forest (about 240 trees a hectare)
+REACH = 1600.0                               # trees this far from the line
+CELL = 64.0
+TREE_LINE = (700.0, 820.0)
+
+
+def smooth(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def load_heights():
+    from PIL import Image
+    meta = json.load(open(TERRAIN / "terrain.json"))
+    q = np.asarray(Image.open(TERRAIN / "height_gsi16.tif"), np.float64)[::-1]
+    h = meta["height_min"] + q / 65535.0 * (meta["height_max"] - meta["height_min"])
+    return h, np.array(meta["min"]), meta["cell"]
+
+
+def fields(h, lo, cell, pts):
+    """How thick the forest is (0..1) at each height-map cell, and each kind's share there: (density, weights[kind])."""
+    from scipy.spatial import cKDTree
+    ny, nx = h.shape
+    xs = lo[0] + (np.arange(nx) + 0.5) * cell
+    ys = lo[1] + (np.arange(ny) + 0.5) * cell
+    X, Y = np.meshgrid(xs, ys)
+    P = np.c_[X.ravel(), Y.ravel()]
+    gy, gx = np.gradient(h, cell, cell)
+    slope = np.hypot(gx, gy)
+    dense = []
+    for a, b in zip(pts, pts[1:]):
+        for t in np.linspace(0, 1, 5, endpoint=False):
+            dense.append(a + (b - a) * t)
+    dist = cKDTree(np.array(dense)[:, :2]).query(P)[0].reshape(h.shape)
+    inside = mw.lake_shore(P).reshape(h.shape)
+    clear = mw.value_noise(P[:, 0], P[:, 1], 91, 380).reshape(h.shape)
+    grove = mw.value_noise(P[:, 0], P[:, 1], 92, 230).reshape(h.shape)
+    edge = mw.value_noise(P[:, 0], P[:, 1], 93, 60).reshape(h.shape)
+
+    density = smooth((TREE_LINE[1] - h) / (TREE_LINE[1] - TREE_LINE[0]))
+    density *= smooth((0.95 - slope) / 0.25)
+    density *= smooth((dist - 20.0) / 15.0)
+    density *= smooth((-inside - 12.0) / 25.0) * (inside < 0)
+    density *= smooth((clear + 0.36 + edge * 0.10) / 0.12)          # meadows and clearings (about one tenth), ragged edges
+    density *= np.where(h < LOW_MEADOW, smooth((h - 1.0) / 6.0), 1.0)   # the wet valley floor stays open grass
+
+    low = smooth((160.0 - h) / 110.0)
+    high = smooth((h - 320.0) / 160.0)
+    mid = np.clip(1.0 - low - high, 0, 1)
+    dry = np.clip(gy / (slope + 1e-3), 0, 1) * smooth(slope / 0.3)   # ground rising northward faces the sun
+    water = np.clip(1.0 + inside / 250.0, 0, 1) * (inside < 0)
+    aspen = smooth((grove - 0.3) / 0.15)
+    w = {
+        "Cottonwood": water * low * 3.0,
+        "Aspen": aspen * (low + mid) * 3.0 + 0.12 * mid,
+        "Birch": low * 0.5 + water * 0.5,
+        "RedOak": low * 0.45 * (1 - water),
+        "WhiteOak": low * 0.35 * (1 - water) * (0.5 + dry),
+        "SugarMaple": low * 0.6 * (1 - dry * 0.5),
+        "RedMaple": low * 0.45 + water * 0.3,
+        "Ponderosa": mid * (0.25 + 1.6 * dry),
+        "Lodgepole": mid * 0.9 + high * 0.3,
+        "DouglasFir": mid * (1.0 - dry * 0.5) + low * 0.25,
+        "Spruce": high * 1.6 + mid * 0.2 * (1 - dry),
+    }
+    return density, w, dist, inside, slope
+
+
+LOW_MEADOW = 4.0   # below this height the valley floor is wet meadow
+
+
+def main():
+    h, lo, cell = load_heights()
+    pts = mw.line_points()
+    print("fields over", h.shape, "cells of %.2f m" % cell, flush=True)
+    density, w, dist, inside, slope = fields(h, lo, cell, pts)
+    rng = np.random.default_rng(1869)
+    ny, nx = h.shape
+    size = np.array([nx, ny]) * cell
+    # stems on a jittered grid, kept where the forest is that thick
+    gx = np.arange(lo[0] + SPACING / 2, lo[0] + size[0], SPACING)
+    gy = np.arange(lo[1] + SPACING / 2, lo[1] + size[1], SPACING)
+    trees = []
+    weights = np.stack([w[k] for k in KINDS], -1)
+    for y in gy:
+        P = np.c_[gx + rng.uniform(-0.45, 0.45, len(gx)) * SPACING, np.full(len(gx), y) + rng.uniform(-0.45, 0.45, len(gx)) * SPACING]
+        i = np.clip(((P[:, 1] - lo[1]) / cell).astype(int), 0, ny - 1)
+        j = np.clip(((P[:, 0] - lo[0]) / cell).astype(int), 0, nx - 1)
+        keep = (dist[i, j] < REACH) & (rng.random(len(P)) < density[i, j])
+        if not keep.any():
+            continue
+        P, i, j = P[keep], i[keep], j[keep]
+        wk = weights[i, j] + 1e-6
+        cum = np.cumsum(wk / wk.sum(1, keepdims=True), 1)
+        kind = (rng.random(len(P))[:, None] > cum).sum(1).clip(0, len(KINDS) - 1)
+        # the terrain's own surface there (bilinear between cell middles, as the engine draws it), a little below
+        f = (P - lo) / cell - 0.5
+        f0 = np.floor(f).astype(int)
+        t = f - f0
+        a0, a1 = np.clip(f0[:, 1], 0, ny - 1), np.clip(f0[:, 1] + 1, 0, ny - 1)
+        b0, b1 = np.clip(f0[:, 0], 0, nx - 1), np.clip(f0[:, 0] + 1, 0, nx - 1)
+        z = (h[a0, b0] * (1 - t[:, 0]) + h[a0, b1] * t[:, 0]) * (1 - t[:, 1]) + \
+            (h[a1, b0] * (1 - t[:, 0]) + h[a1, b1] * t[:, 0]) * t[:, 1] - 0.3 - slope[i, j] * 0.6
+        trees.append(np.c_[P, z, kind, rng.integers(0, VARIANTS, len(P)), rng.integers(0, 16, len(P)),
+                           # mostly grown trees, some young ones
+                           np.clip(np.round(rng.beta(4, 1.6, len(P)) * 15), 0, 15)])
+    T = np.concatenate(trees)
+    ncx, ncy = int(np.ceil(size[0] / CELL)), int(np.ceil(size[1] / CELL))
+    cx = ((T[:, 0] - lo[0]) // CELL).astype(int)
+    cy = ((T[:, 1] - lo[1]) // CELL).astype(int)
+    cid = cy * ncx + cx
+    order = np.argsort(cid, kind="stable")
+    T, cid, cx, cy = T[order], cid[order], cx[order], cy[order]
+    offsets = np.searchsorted(cid, np.arange(ncx * ncy + 1)).astype(np.uint32)
+    rec = np.zeros(len(T), dtype=[("x", "<u2"), ("y", "<u2"), ("z", "<u2"), ("kv", "u1"), ("ys", "u1")])
+    rec["x"] = np.clip((T[:, 0] - lo[0] - cx * CELL) / CELL * 65535, 0, 65535)
+    rec["y"] = np.clip((T[:, 1] - lo[1] - cy * CELL) / CELL * 65535, 0, 65535)
+    rec["z"] = np.clip((T[:, 2] + 100) * 50, 0, 65535)
+    rec["kv"] = T[:, 3].astype(int) * 4 + T[:, 4].astype(int)
+    rec["ys"] = T[:, 5].astype(int) * 16 + T[:, 6].astype(int)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUT, "wb") as fh:
+        fh.write(b"IHFR" + struct.pack("<ifffii", 1, CELL, lo[0], lo[1], ncx, ncy))
+        fh.write(offsets.tobytes())
+        fh.write(rec.tobytes())
+    counts = np.bincount(T[:, 3].astype(int), minlength=len(KINDS))
+    print("trees:", len(T), dict(zip(KINDS, counts.tolist())), "file %.1f MB" % (OUT.stat().st_size / 1e6))
+
+
+if __name__ == "__main__":
+    main()

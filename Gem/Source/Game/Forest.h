@@ -1,0 +1,60 @@
+#pragma once
+// The mountain line's forests: every tree Tools/make_forest.py placed (Assets/World/forest.bin), drawn round the
+// camera straight through the mesh feature processor (no entities: tens of thousands of trees, drawn instanced).
+// Near the camera every tree, with its trunk; further out one tree in THIN, crowns only (the terrain's own forest
+// colour fills between them). The models' own lower levels of detail take over with distance.
+#include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
+#include <Atom/RPI.Public/Material/Material.h>
+#include <AzCore/Math/Vector3.h>
+#include <AzCore/std/containers/unordered_map.h>
+#include <AzCore/std/containers/vector.h>
+#include <AzCore/std/string/string.h>
+
+namespace IronHorizon
+{
+    class Forest
+    {
+    public:
+        static constexpr int Kinds = 11;      // make_forest.py KINDS, in that order
+        static constexpr int Variants = 3;
+        static constexpr int Seasons = 4;     // spring, summer, autumn, winter
+
+        explicit Forest(AZ::Render::MeshFeatureProcessorInterface* meshes);
+        ~Forest();
+        Forest(const Forest&) = delete;
+        Forest& operator=(const Forest&) = delete;
+
+        bool Load(const char* path);
+        // Streams cells in and out round the camera (a few cells a frame, nearest first).
+        void Update(const AZ::Vector3& camera);
+        // Swaps every crown to that season's foliage (0 spring .. 3 winter).
+        void SetSeason(int season);
+        int Season() const { return m_season; }
+        // Console ih_forest [near m] [far m] [thin]: how far trees are drawn. Returns what it's set to.
+        AZStd::string Command(const AZStd::vector<AZStd::string>& args);
+        int Drawn() const { return m_drawn; }
+        size_t Trees() const { return m_trees.size(); }
+
+    private:
+        struct Tree { uint16_t x, y, z; uint8_t kindVariant, yawSize; };
+        struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; };
+        struct Cell { int ring = 0; AZStd::vector<Handle> handles; };
+
+        void Show(int cell, int ring);
+        void Hide(int cell);
+        AZ::Data::Instance<AZ::RPI::Material> Material(const AZStd::string& path);
+
+        AZ::Render::MeshFeatureProcessorInterface* m_meshes = nullptr;
+        float m_cellSize = 64.0f, m_originX = 0.0f, m_originY = 0.0f;
+        int m_cellsX = 0, m_cellsY = 0;
+        AZStd::vector<uint32_t> m_offsets;
+        AZStd::vector<Tree> m_trees;
+        AZStd::unordered_map<int, Cell> m_cells;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_wood[Kinds][Variants], m_foliage[Kinds][Variants];
+        AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
+        int m_season = 1;
+        float m_near = 550.0f, m_far = 1500.0f;
+        int m_thin = 4;
+        int m_drawn = 0;
+    };
+}

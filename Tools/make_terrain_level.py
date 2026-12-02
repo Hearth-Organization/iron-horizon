@@ -97,7 +97,11 @@ def main():
     bounds = [sx, sy, z1 - z0]
     folder = "Assets/Terrain/mountainline/"
 
-    terrain_id, height_id, snow_id, rock_id = new_id(), new_id(), new_id(), new_id()
+    terrain_id, height_id = new_id(), new_id()
+    surfaces = {"snow": "TerrainSnow", "rock": "TerrainRock", "meadow": "TerrainMeadowSummer",
+                "forest": "TerrainForestSummer", "shore": "GroundGravel"}
+    ids = {name: new_id() for name in surfaces}
+    mats = {name: material(f"Assets/Materials/{m}.material") for name, m in surfaces.items()}
 
     def gradient(eid, name, picture, sampling):
         entity(eid, name, terrain_id, [0, 0, 0], [
@@ -107,23 +111,20 @@ def main():
             component("EditorReferenceShapeComponent", Configuration={"ShapeEntityId": terrain_id}),
         ])
 
-    snow_mat = material("Assets/Materials/TerrainSnow.material")
-    rock_mat = material("Assets/Materials/TerrainRock.material")
     entity(terrain_id, MARK, level_id, centre, [
         component("EditorAxisAlignedBoxShapeComponent", AxisAlignedBoxShape={"Configuration": {"Dimensions": bounds}}),
         component("EditorTerrainLayerSpawnerComponent"),
         component("EditorTerrainHeightGradientListComponent", Configuration={"GradientEntities": [height_id]}),
         component("EditorTerrainSurfaceGradientListComponent", Configuration={"Mappings": [
-            {"Gradient Entity": snow_id, "Surface Tag": tag("snow")},
-            {"Gradient Entity": rock_id, "Surface Tag": tag("rock")}]}),
+            {"Gradient Entity": ids[n], "Surface Tag": tag(n)} for n in surfaces]}),
         component("EditorTerrainSurfaceMaterialsListComponent", Configuration={
-            "DefaultMaterial": {"Surface": tag("snow"), "MaterialAsset": snow_mat},
-            "Mappings": [{"Surface": tag("snow"), "MaterialAsset": snow_mat}, {"Surface": tag("rock"), "MaterialAsset": rock_mat}]}),
+            "DefaultMaterial": {"Surface": tag("meadow"), "MaterialAsset": mats["meadow"]},
+            "Mappings": [{"Surface": tag(n), "MaterialAsset": mats[n]} for n in surfaces]}),
         component("EditorTerrainMacroMaterialComponent", Configuration={"MacroColor": image(folder + "macro_basecolor.png")}),
     ])
     gradient(height_id, MARK + " Height", "height_gsi16.tif", 1)   # bilinear, as the mouth pieces blend into it
-    gradient(snow_id, MARK + " Snow", "snow_gsi.png", 1)
-    gradient(rock_id, MARK + " Rock", "rock_gsi.png", 1)
+    for n in surfaces:
+        gradient(ids[n], f"{MARK} {n.title()}", f"{n}_gsi.png", 1)
 
     for n, hole in enumerate(meta["holes"], 1):
         lo, hi = hole["min"], hole["max"]

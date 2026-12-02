@@ -1,12 +1,12 @@
 """The mountain line's ground as a heightmap for Hearth Engine's terrain (the Terrain gem), from the same Mountain that
 make_world.py builds its ground meshes from: the railway's formation, cuttings and embankments, the tunnels' mountains.
 
-usage: python3 Tools/make_heightmap.py [pixels across, default 4096]
+usage: python3 Tools/make_heightmap.py [pixels across, default 4096] [masks: keep the heights, redo the ground kinds]
 
 Writes Assets/Terrain/mountainline/:
   height_gsi16.tif  16-bit greyscale heights, north (+y) up, deflate with a predictor (about 21 MB) (_gsi16: the engine keeps all 16 bits; a PNG or plain _gsi
                     came out 8-bit, terraced in 4 m steps). The engine wants a power of two across: 4096 by default.
-  rock_gsi.png, snow_gsi.png  where bare rock shows (steep ground) and where snow lies (the rest), 0..1
+  rock_gsi.png, snow_gsi.png, shore_gsi.png, forest_gsi.png, meadow_gsi.png  what the ground is where, 0..1
   macro_basecolor.png  the ground's colour from afar (snow, rock, a little shading by height)
   terrain.json   where it lies (min corner, size), the heights 0 and 65535 stand for, the cell, and a hole box at
                  each tunnel mouth (the terrain leaves a gap there for the portal and the bore)
@@ -25,7 +25,7 @@ import make_world as mw  # noqa: E402
 OUT = mw.ROOT / "Assets" / "Terrain" / "mountainline"
 
 
-def main(pixels=4096):
+def main(pixels=4096, masks_only=False):
     from PIL import Image
     pts = mw.line_points()
     m = mw.Mountain(pts)
@@ -37,28 +37,42 @@ def main(pixels=4096):
           flush=True)
     xs = lo[0] + (np.arange(nx) + 0.5) * cell
     heights = np.zeros((ny, nx), np.float32)
-    for j in range(ny):                      # a row at a time keeps memory down
+    if masks_only:   # the heights as they are: just what the ground is made of again
+        import make_forest as mf
+        heights = mf.load_heights()[0].astype(np.float32)
+    for j in range(0 if masks_only else ny, ny):                      # a row at a time keeps memory down
         y = lo[1] + (j + 0.5) * cell
         P = np.stack([xs, np.full(nx, y)], 1)
         heights[j] = m.ground(P, spans)[0]
         if j % 200 == 0:
             print("row", j, "of", ny, flush=True)
     zmin, zmax = float(heights.min()) - 1.0, float(heights.max()) + 1.0
+    if masks_only:   # the same scale the height file was written with
+        old = json.load(open(OUT / "terrain.json"))
+        zmin, zmax = old["height_min"], old["height_max"]
     q = np.round((heights - zmin) / (zmax - zmin) * 65535).astype(np.uint16)
     OUT.mkdir(parents=True, exist_ok=True)
     for old in ("height.png", "height_gsi.png"):
         (OUT / old).unlink(missing_ok=True)
-    Image.fromarray(q[::-1]).save(OUT / "height_gsi16.tif", compression="tiff_adobe_deflate", tiffinfo={317: 2})   # image rows run top (north) down
-    # Steep ground is bare rock, the rest snow (as the old ground meshes did, slope over 0.95), blended over a band so
-    # the edge isn't a line; the railway's shelf stays snow.
-    gy, gx = np.gradient(heights, cell, cell)
-    steep = np.hypot(gx, gy)
-    rock = np.clip((steep - 0.75) / 0.4, 0.0, 1.0)
-    rock = rock * rock * (3 - 2 * rock)
-    for name, mask in (("rock", rock), ("snow", 1.0 - rock)):
+    if not masks_only:
+        Image.fromarray(q[::-1]).save(OUT / "height_gsi16.tif", compression="tiff_adobe_deflate", tiffinfo={317: 2})   # image rows run top (north) down
+    # What the ground is: bare rock where steep; snow above the alpine line; forest floor under the trees
+    # (Tools/make_forest.py's density); gravel on the lake's shore and bed; meadow grass everywhere else. Each blends
+    # over a band so no edge is a line. (The seasons swap the meadow and forest materials, and snow covers all in winter.)
+    import make_forest as mf
+    density, _, dist, inside, steep = mf.fields(heights, lo, cell, pts)
+    rock = mf.smooth((steep - 0.75) / 0.4)
+    alpine = mf.smooth((heights - 850.0) / 90.0) * (1 - rock)
+    shore = mf.smooth((inside + 14.0) / 8.0) * (1 - rock)
+    forest = mf.smooth((density - 0.15) / 0.3) * (1 - rock) * (1 - alpine) * (1 - shore)
+    meadow = np.clip(1 - rock - alpine - shore - forest, 0, 1)
+    masks = {"rock": rock, "snow": alpine, "shore": shore, "forest": forest, "meadow": meadow}
+    for name, mask in masks.items():
         Image.fromarray(np.round(mask * 255).astype(np.uint8)[::-1]).save(OUT / (name + "_gsi.png"))
-    snow_colour, rock_colour = np.array([0.90, 0.92, 0.96]), np.array([0.33, 0.31, 0.29])
-    colour = snow_colour * (1 - rock[..., None]) + rock_colour * rock[..., None]
+    # from afar: the forest canopy's dark green, meadow grass, rock, snow, the shore's grey gravel (summer)
+    tones = {"rock": (0.33, 0.31, 0.29), "snow": (0.90, 0.92, 0.96), "shore": (0.45, 0.43, 0.40),
+             "forest": (0.10, 0.16, 0.09), "meadow": (0.30, 0.38, 0.17)}
+    colour = sum(np.array(tones[k]) * masks[k][..., None] for k in masks)
     colour *= (0.94 + 0.06 * (heights / max(zmax, 1.0)))[..., None]
     Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).save(OUT / "macro_basecolor.png")
     # A hole in the ground round each tunnel mouth, where make_world.py's fine mouth ground lies instead (the rock cut
@@ -72,4 +86,5 @@ def main(pixels=4096):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 4096)
+    args = [a for a in sys.argv[1:] if a != "masks"]
+    main(int(args[0]) if args else 4096, masks_only="masks" in sys.argv[1:])

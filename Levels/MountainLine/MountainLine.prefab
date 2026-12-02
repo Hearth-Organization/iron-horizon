@@ -58,9 +58,9 @@
                 "Id": 17603871973518473220,
                 "LocalBookmarkFileName": "MountainLine.setreg"
             },
-            "Component_[2012955410902573025]": {
+            "Component_[6163943587611760980]": {
                 "$type": "EditorTerrainWorldComponent",
-                "Id": 2012955410902573025,
+                "Id": 6163943587611760980,
                 "Configuration": {
                     "MinHeight": -50.0,
                     "MaxHeight": 1200.0,
@@ -68,9 +68,9 @@
                     "SurfaceDataQueryResolution": 2.0
                 }
             },
-            "Component_[5683145688953443554]": {
+            "Component_[2189105762878063535]": {
                 "$type": "EditorTerrainWorldRendererComponent",
-                "Id": 5683145688953443554
+                "Id": 2189105762878063535
             }
         }
     },
@@ -837,7 +837,7 @@
                         "Translate": [
                             -2880.0,
                             960.0,
-                            530.781
+                            519.994
                         ]
                     }
                 },
@@ -849,7 +849,7 @@
                             "Dimensions": [
                                 17280.0,
                                 17280.0,
-                                1073.4137234687805
+                                1094.98828125
                             ]
                         }
                     }
@@ -883,6 +883,24 @@
                                 "Surface Tag": {
                                     "SurfaceTagCrc": 927579042
                                 }
+                            },
+                            {
+                                "Gradient Entity": "Entity_[7300000000005]",
+                                "Surface Tag": {
+                                    "SurfaceTagCrc": 3023709559
+                                }
+                            },
+                            {
+                                "Gradient Entity": "Entity_[7300000000006]",
+                                "Surface Tag": {
+                                    "SurfaceTagCrc": 2824688564
+                                }
+                            },
+                            {
+                                "Gradient Entity": "Entity_[7300000000007]",
+                                "Surface Tag": {
+                                    "SurfaceTagCrc": 3851989072
+                                }
                             }
                         ]
                     }
@@ -893,13 +911,13 @@
                     "Configuration": {
                         "DefaultMaterial": {
                             "Surface": {
-                                "SurfaceTagCrc": 914597299
+                                "SurfaceTagCrc": 3023709559
                             },
                             "MaterialAsset": {
                                 "assetId": {
-                                    "guid": "{A6F80F31-C19E-5259-8BFC-594EA4197B51}"
+                                    "guid": "{25D30CDB-1621-51D5-A1A7-683BC4C7A8EE}"
                                 },
-                                "assetHint": "assets/materials/terrainsnow.azmaterial"
+                                "assetHint": "assets/materials/terrainmeadowsummer.azmaterial"
                             }
                         },
                         "Mappings": [
@@ -923,6 +941,39 @@
                                         "guid": "{816A992A-C179-592C-8D43-DA3ADAC5DEC2}"
                                     },
                                     "assetHint": "assets/materials/terrainrock.azmaterial"
+                                }
+                            },
+                            {
+                                "Surface": {
+                                    "SurfaceTagCrc": 3023709559
+                                },
+                                "MaterialAsset": {
+                                    "assetId": {
+                                        "guid": "{25D30CDB-1621-51D5-A1A7-683BC4C7A8EE}"
+                                    },
+                                    "assetHint": "assets/materials/terrainmeadowsummer.azmaterial"
+                                }
+                            },
+                            {
+                                "Surface": {
+                                    "SurfaceTagCrc": 2824688564
+                                },
+                                "MaterialAsset": {
+                                    "assetId": {
+                                        "guid": "{940E311C-F243-5C41-8D93-953E22C8FCD4}"
+                                    },
+                                    "assetHint": "assets/materials/terrainforestsummer.azmaterial"
+                                }
+                            },
+                            {
+                                "Surface": {
+                                    "SurfaceTagCrc": 3851989072
+                                },
+                                "MaterialAsset": {
+                                    "assetId": {
+                                        "guid": "{F9CCB786-FA87-56E9-9E3B-D46C5C308F16}"
+                                    },
+                                    "assetHint": "assets/materials/groundgravel.azmaterial"
                                 }
                             }
                         ]
@@ -1016,12 +1067,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1073.4137234687805
+                            1094.98828125
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            530.7814195156097
+                            519.994140625
                         ]
                     }
                 },
@@ -1107,12 +1158,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1073.4137234687805
+                            1094.98828125
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            530.7814195156097
+                            519.994140625
                         ]
                     }
                 },
@@ -1198,12 +1249,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1073.4137234687805
+                            1094.98828125
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            530.7814195156097
+                            519.994140625
                         ]
                     }
                 },
@@ -1218,43 +1269,316 @@
         },
         "Entity_[7300000000005]": {
             "Id": "Entity_[7300000000005]",
-            "Name": "Terrain Hole 1",
+            "Name": "Terrain Meadow",
             "Components": {
-                "Component_[2620332363730241793]": {
-                    "$type": "EditorLockComponent",
-                    "Id": 2620332363730241793
-                },
                 "Component_[2064673415269877758]": {
-                    "$type": "EditorDisabledCompositionComponent",
+                    "$type": "EditorLockComponent",
                     "Id": 2064673415269877758
                 },
                 "Component_[7338324221068620176]": {
-                    "$type": "EditorPendingCompositionComponent",
+                    "$type": "EditorDisabledCompositionComponent",
                     "Id": 7338324221068620176
                 },
                 "Component_[3101263065130520968]": {
-                    "$type": "EditorEntitySortComponent",
+                    "$type": "EditorPendingCompositionComponent",
                     "Id": 3101263065130520968
                 },
                 "Component_[715886082741847637]": {
-                    "$type": "EditorOnlyEntityComponent",
+                    "$type": "EditorEntitySortComponent",
                     "Id": 715886082741847637
                 },
                 "Component_[5383290003650325164]": {
-                    "$type": "EditorEntityIconComponent",
+                    "$type": "EditorOnlyEntityComponent",
                     "Id": 5383290003650325164
                 },
                 "Component_[7428253189241936593]": {
-                    "$type": "EditorVisibilityComponent",
+                    "$type": "EditorEntityIconComponent",
                     "Id": 7428253189241936593
                 },
                 "Component_[7766555916816855651]": {
-                    "$type": "EditorInspectorComponent",
+                    "$type": "EditorVisibilityComponent",
                     "Id": 7766555916816855651
                 },
                 "Component_[6827163747367961565]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 6827163747367961565
+                },
+                "Component_[4158572384315505256]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 6827163747367961565,
+                    "Id": 4158572384315505256,
+                    "Parent Entity": "Entity_[7300000000001]",
+                    "Transform Data": {
+                        "Translate": [
+                            0,
+                            0,
+                            0
+                        ]
+                    }
+                },
+                "Component_[3755742695225427521]": {
+                    "$type": "EditorImageGradientComponent",
+                    "Id": 3755742695225427521,
+                    "Previewer": {
+                        "BoundsEntity": ""
+                    },
+                    "Configuration": {
+                        "StreamingImageAsset": {
+                            "assetId": {
+                                "guid": "{C06D0740-D410-5D0F-A345-CA80BB5980A8}",
+                                "subId": 1000
+                            },
+                            "assetHint": "assets/terrain/mountainline/meadow_gsi.png.streamingimage"
+                        },
+                        "SamplingType": 1
+                    }
+                },
+                "Component_[4773414118274393096]": {
+                    "$type": "EditorGradientTransformComponent",
+                    "Id": 4773414118274393096,
+                    "Configuration": {
+                        "ShapeReference": "",
+                        "Bounds": [
+                            17280.0,
+                            17280.0,
+                            1094.98828125
+                        ],
+                        "Translate": [
+                            -2880.0,
+                            960.0,
+                            519.994140625
+                        ]
+                    }
+                },
+                "Component_[2620332363730241793]": {
+                    "$type": "EditorReferenceShapeComponent",
+                    "Id": 2620332363730241793,
+                    "Configuration": {
+                        "ShapeEntityId": "Entity_[7300000000001]"
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000006]": {
+            "Id": "Entity_[7300000000006]",
+            "Name": "Terrain Forest",
+            "Components": {
+                "Component_[3163528431950128373]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 3163528431950128373
+                },
+                "Component_[4556289945139661598]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 4556289945139661598
+                },
+                "Component_[2138249912498462035]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 2138249912498462035
+                },
+                "Component_[8802408852057720120]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 8802408852057720120
+                },
+                "Component_[8383755889090836567]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 8383755889090836567
+                },
+                "Component_[4923953590610929100]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 4923953590610929100
+                },
+                "Component_[3650068307035634361]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 3650068307035634361
+                },
+                "Component_[469287287397243908]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 469287287397243908
+                },
+                "Component_[7720965144654416762]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 7720965144654416762,
+                    "Parent Entity": "Entity_[7300000000001]",
+                    "Transform Data": {
+                        "Translate": [
+                            0,
+                            0,
+                            0
+                        ]
+                    }
+                },
+                "Component_[1778947496315876321]": {
+                    "$type": "EditorImageGradientComponent",
+                    "Id": 1778947496315876321,
+                    "Previewer": {
+                        "BoundsEntity": ""
+                    },
+                    "Configuration": {
+                        "StreamingImageAsset": {
+                            "assetId": {
+                                "guid": "{4F322AB3-EE97-5829-B096-52A966F012AB}",
+                                "subId": 1000
+                            },
+                            "assetHint": "assets/terrain/mountainline/forest_gsi.png.streamingimage"
+                        },
+                        "SamplingType": 1
+                    }
+                },
+                "Component_[4534260477499803212]": {
+                    "$type": "EditorGradientTransformComponent",
+                    "Id": 4534260477499803212,
+                    "Configuration": {
+                        "ShapeReference": "",
+                        "Bounds": [
+                            17280.0,
+                            17280.0,
+                            1094.98828125
+                        ],
+                        "Translate": [
+                            -2880.0,
+                            960.0,
+                            519.994140625
+                        ]
+                    }
+                },
+                "Component_[651252591637700667]": {
+                    "$type": "EditorReferenceShapeComponent",
+                    "Id": 651252591637700667,
+                    "Configuration": {
+                        "ShapeEntityId": "Entity_[7300000000001]"
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000007]": {
+            "Id": "Entity_[7300000000007]",
+            "Name": "Terrain Shore",
+            "Components": {
+                "Component_[4671997793224110364]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 4671997793224110364
+                },
+                "Component_[9152696351853787104]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 9152696351853787104
+                },
+                "Component_[8055091746440255853]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 8055091746440255853
+                },
+                "Component_[3846401868718545152]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 3846401868718545152
+                },
+                "Component_[4536622552446803668]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 4536622552446803668
+                },
+                "Component_[2560089194406738796]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 2560089194406738796
+                },
+                "Component_[6015902044784457081]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 6015902044784457081
+                },
+                "Component_[1250067902880111964]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 1250067902880111964
+                },
+                "Component_[2717500432283334420]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 2717500432283334420,
+                    "Parent Entity": "Entity_[7300000000001]",
+                    "Transform Data": {
+                        "Translate": [
+                            0,
+                            0,
+                            0
+                        ]
+                    }
+                },
+                "Component_[3371667237552253187]": {
+                    "$type": "EditorImageGradientComponent",
+                    "Id": 3371667237552253187,
+                    "Previewer": {
+                        "BoundsEntity": ""
+                    },
+                    "Configuration": {
+                        "StreamingImageAsset": {
+                            "assetId": {
+                                "guid": "{5C95C993-60F4-5817-88E5-094F0B284C0D}",
+                                "subId": 1000
+                            },
+                            "assetHint": "assets/terrain/mountainline/shore_gsi.png.streamingimage"
+                        },
+                        "SamplingType": 1
+                    }
+                },
+                "Component_[6468749298028853519]": {
+                    "$type": "EditorGradientTransformComponent",
+                    "Id": 6468749298028853519,
+                    "Configuration": {
+                        "ShapeReference": "",
+                        "Bounds": [
+                            17280.0,
+                            17280.0,
+                            1094.98828125
+                        ],
+                        "Translate": [
+                            -2880.0,
+                            960.0,
+                            519.994140625
+                        ]
+                    }
+                },
+                "Component_[4770630399788079041]": {
+                    "$type": "EditorReferenceShapeComponent",
+                    "Id": 4770630399788079041,
+                    "Configuration": {
+                        "ShapeEntityId": "Entity_[7300000000001]"
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000008]": {
+            "Id": "Entity_[7300000000008]",
+            "Name": "Terrain Hole 1",
+            "Components": {
+                "Component_[8723548991828526073]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 8723548991828526073
+                },
+                "Component_[6334118627764408496]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 6334118627764408496
+                },
+                "Component_[4260346246473210814]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 4260346246473210814
+                },
+                "Component_[2274177376309124409]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 2274177376309124409
+                },
+                "Component_[231489630510446178]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 231489630510446178
+                },
+                "Component_[7384442406074676963]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 7384442406074676963
+                },
+                "Component_[3023006369717412765]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 3023006369717412765
+                },
+                "Component_[3244044458618821063]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 3244044458618821063
+                },
+                "Component_[4277415890995454268]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 4277415890995454268,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1264,9 +1588,9 @@
                         ]
                     }
                 },
-                "Component_[3755742695225427521]": {
+                "Component_[1951919358912031296]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 3755742695225427521,
+                    "Id": 1951919358912031296,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1277,9 +1601,9 @@
                         }
                     }
                 },
-                "Component_[4773414118274393096]": {
+                "Component_[4213036577505204674]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 4773414118274393096,
+                    "Id": 4213036577505204674,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1287,45 +1611,45 @@
                 }
             }
         },
-        "Entity_[7300000000006]": {
-            "Id": "Entity_[7300000000006]",
+        "Entity_[7300000000009]": {
+            "Id": "Entity_[7300000000009]",
             "Name": "Terrain Hole 2",
             "Components": {
-                "Component_[4534260477499803212]": {
+                "Component_[4437625785013060089]": {
                     "$type": "EditorLockComponent",
-                    "Id": 4534260477499803212
+                    "Id": 4437625785013060089
                 },
-                "Component_[651252591637700667]": {
+                "Component_[1484430236186183023]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 651252591637700667
+                    "Id": 1484430236186183023
                 },
-                "Component_[3163528431950128373]": {
+                "Component_[8899225981249937871]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 3163528431950128373
+                    "Id": 8899225981249937871
                 },
-                "Component_[4556289945139661598]": {
+                "Component_[2769422210147635306]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 4556289945139661598
+                    "Id": 2769422210147635306
                 },
-                "Component_[2138249912498462035]": {
+                "Component_[3002363383075843000]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 2138249912498462035
+                    "Id": 3002363383075843000
                 },
-                "Component_[8802408852057720120]": {
+                "Component_[2927452771622745187]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 8802408852057720120
+                    "Id": 2927452771622745187
                 },
-                "Component_[8383755889090836567]": {
+                "Component_[8827193879461279145]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 8383755889090836567
+                    "Id": 8827193879461279145
                 },
-                "Component_[4923953590610929100]": {
+                "Component_[660663760503282055]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 4923953590610929100
+                    "Id": 660663760503282055
                 },
-                "Component_[3650068307035634361]": {
+                "Component_[377812631347013394]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 3650068307035634361,
+                    "Id": 377812631347013394,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1335,9 +1659,9 @@
                         ]
                     }
                 },
-                "Component_[4158572384315505256]": {
+                "Component_[3530025312107446885]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 4158572384315505256,
+                    "Id": 3530025312107446885,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1348,9 +1672,9 @@
                         }
                     }
                 },
-                "Component_[1778947496315876321]": {
+                "Component_[868229205063522265]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 1778947496315876321,
+                    "Id": 868229205063522265,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1358,45 +1682,45 @@
                 }
             }
         },
-        "Entity_[7300000000007]": {
-            "Id": "Entity_[7300000000007]",
+        "Entity_[7300000000010]": {
+            "Id": "Entity_[7300000000010]",
             "Name": "Terrain Hole 3",
             "Components": {
-                "Component_[3371667237552253187]": {
+                "Component_[1522248122497012891]": {
                     "$type": "EditorLockComponent",
-                    "Id": 3371667237552253187
+                    "Id": 1522248122497012891
                 },
-                "Component_[6468749298028853519]": {
+                "Component_[7297301727313348975]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 6468749298028853519
+                    "Id": 7297301727313348975
                 },
-                "Component_[4770630399788079041]": {
+                "Component_[1663357829204222692]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 4770630399788079041
+                    "Id": 1663357829204222692
                 },
-                "Component_[4671997793224110364]": {
+                "Component_[5161871239134072839]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 4671997793224110364
+                    "Id": 5161871239134072839
                 },
-                "Component_[9152696351853787104]": {
+                "Component_[1407763002494008027]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 9152696351853787104
+                    "Id": 1407763002494008027
                 },
-                "Component_[8055091746440255853]": {
+                "Component_[8338498046039022705]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 8055091746440255853
+                    "Id": 8338498046039022705
                 },
-                "Component_[3846401868718545152]": {
+                "Component_[5628814640062188393]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 3846401868718545152
+                    "Id": 5628814640062188393
                 },
-                "Component_[4536622552446803668]": {
+                "Component_[6779267065375118047]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 4536622552446803668
+                    "Id": 6779267065375118047
                 },
-                "Component_[2560089194406738796]": {
+                "Component_[4743129503878293359]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 2560089194406738796,
+                    "Id": 4743129503878293359,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1406,9 +1730,9 @@
                         ]
                     }
                 },
-                "Component_[469287287397243908]": {
+                "Component_[8304794782408081226]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 469287287397243908,
+                    "Id": 8304794782408081226,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1419,9 +1743,9 @@
                         }
                     }
                 },
-                "Component_[7720965144654416762]": {
+                "Component_[2827358644984746255]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 7720965144654416762,
+                    "Id": 2827358644984746255,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1429,45 +1753,45 @@
                 }
             }
         },
-        "Entity_[7300000000008]": {
-            "Id": "Entity_[7300000000008]",
+        "Entity_[7300000000011]": {
+            "Id": "Entity_[7300000000011]",
             "Name": "Terrain Hole 4",
             "Components": {
-                "Component_[2717500432283334420]": {
+                "Component_[3452251016490090156]": {
                     "$type": "EditorLockComponent",
-                    "Id": 2717500432283334420
+                    "Id": 3452251016490090156
                 },
-                "Component_[1951919358912031296]": {
+                "Component_[698477971569213913]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 1951919358912031296
+                    "Id": 698477971569213913
                 },
-                "Component_[4213036577505204674]": {
+                "Component_[5670877281220953453]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 4213036577505204674
+                    "Id": 5670877281220953453
                 },
-                "Component_[8723548991828526073]": {
+                "Component_[7414590393226293695]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 8723548991828526073
+                    "Id": 7414590393226293695
                 },
-                "Component_[6334118627764408496]": {
+                "Component_[925273087001211112]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 6334118627764408496
+                    "Id": 925273087001211112
                 },
-                "Component_[4260346246473210814]": {
+                "Component_[7541611379677456788]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 4260346246473210814
+                    "Id": 7541611379677456788
                 },
-                "Component_[2274177376309124409]": {
+                "Component_[932377629603419903]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 2274177376309124409
+                    "Id": 932377629603419903
                 },
-                "Component_[231489630510446178]": {
+                "Component_[3400835715581145718]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 231489630510446178
+                    "Id": 3400835715581145718
                 },
-                "Component_[7384442406074676963]": {
+                "Component_[9054567791562318406]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 7384442406074676963,
+                    "Id": 9054567791562318406,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1477,9 +1801,9 @@
                         ]
                     }
                 },
-                "Component_[6015902044784457081]": {
+                "Component_[307835087522481014]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 6015902044784457081,
+                    "Id": 307835087522481014,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1490,9 +1814,9 @@
                         }
                     }
                 },
-                "Component_[1250067902880111964]": {
+                "Component_[9032526707270728690]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 1250067902880111964,
+                    "Id": 9032526707270728690,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1500,45 +1824,45 @@
                 }
             }
         },
-        "Entity_[7300000000009]": {
-            "Id": "Entity_[7300000000009]",
+        "Entity_[7300000000012]": {
+            "Id": "Entity_[7300000000012]",
             "Name": "Terrain Hole 5",
             "Components": {
-                "Component_[4277415890995454268]": {
+                "Component_[2754962511185684622]": {
                     "$type": "EditorLockComponent",
-                    "Id": 4277415890995454268
+                    "Id": 2754962511185684622
                 },
-                "Component_[3530025312107446885]": {
+                "Component_[3352046420026644065]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 3530025312107446885
+                    "Id": 3352046420026644065
                 },
-                "Component_[868229205063522265]": {
+                "Component_[9015058307979074656]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 868229205063522265
+                    "Id": 9015058307979074656
                 },
-                "Component_[4437625785013060089]": {
+                "Component_[9012473617637579347]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 4437625785013060089
+                    "Id": 9012473617637579347
                 },
-                "Component_[1484430236186183023]": {
+                "Component_[8868213540431335731]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 1484430236186183023
+                    "Id": 8868213540431335731
                 },
-                "Component_[8899225981249937871]": {
+                "Component_[8040100016507284071]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 8899225981249937871
+                    "Id": 8040100016507284071
                 },
-                "Component_[2769422210147635306]": {
+                "Component_[7511719080207869134]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 2769422210147635306
+                    "Id": 7511719080207869134
                 },
-                "Component_[3002363383075843000]": {
+                "Component_[5340568376429800304]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 3002363383075843000
+                    "Id": 5340568376429800304
                 },
-                "Component_[2927452771622745187]": {
+                "Component_[2649109990955058825]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 2927452771622745187,
+                    "Id": 2649109990955058825,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1548,9 +1872,9 @@
                         ]
                     }
                 },
-                "Component_[3023006369717412765]": {
+                "Component_[160286728113295987]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 3023006369717412765,
+                    "Id": 160286728113295987,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1561,9 +1885,9 @@
                         }
                     }
                 },
-                "Component_[3244044458618821063]": {
+                "Component_[8682439442373327275]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 3244044458618821063,
+                    "Id": 8682439442373327275,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1571,45 +1895,45 @@
                 }
             }
         },
-        "Entity_[7300000000010]": {
-            "Id": "Entity_[7300000000010]",
+        "Entity_[7300000000013]": {
+            "Id": "Entity_[7300000000013]",
             "Name": "Terrain Hole 6",
             "Components": {
-                "Component_[377812631347013394]": {
+                "Component_[6906183956135771481]": {
                     "$type": "EditorLockComponent",
-                    "Id": 377812631347013394
+                    "Id": 6906183956135771481
                 },
-                "Component_[8304794782408081226]": {
+                "Component_[2198335496388643583]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 8304794782408081226
+                    "Id": 2198335496388643583
                 },
-                "Component_[2827358644984746255]": {
+                "Component_[951447642590522044]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 2827358644984746255
+                    "Id": 951447642590522044
                 },
-                "Component_[1522248122497012891]": {
+                "Component_[1431971431476132449]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 1522248122497012891
+                    "Id": 1431971431476132449
                 },
-                "Component_[7297301727313348975]": {
+                "Component_[2577369255528756100]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 7297301727313348975
+                    "Id": 2577369255528756100
                 },
-                "Component_[1663357829204222692]": {
+                "Component_[1660656703045089506]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 1663357829204222692
+                    "Id": 1660656703045089506
                 },
-                "Component_[5161871239134072839]": {
+                "Component_[5023009208681202887]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 5161871239134072839
+                    "Id": 5023009208681202887
                 },
-                "Component_[1407763002494008027]": {
+                "Component_[438475843093845645]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 1407763002494008027
+                    "Id": 438475843093845645
                 },
-                "Component_[8338498046039022705]": {
+                "Component_[8006791440537985500]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 8338498046039022705,
+                    "Id": 8006791440537985500,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1619,9 +1943,9 @@
                         ]
                     }
                 },
-                "Component_[8827193879461279145]": {
+                "Component_[7080847296230350563]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 8827193879461279145,
+                    "Id": 7080847296230350563,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1632,9 +1956,9 @@
                         }
                     }
                 },
-                "Component_[660663760503282055]": {
+                "Component_[944145784429191623]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 660663760503282055,
+                    "Id": 944145784429191623,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1642,45 +1966,45 @@
                 }
             }
         },
-        "Entity_[7300000000011]": {
-            "Id": "Entity_[7300000000011]",
+        "Entity_[7300000000014]": {
+            "Id": "Entity_[7300000000014]",
             "Name": "Terrain Hole 7",
             "Components": {
-                "Component_[4743129503878293359]": {
+                "Component_[2093751897707653220]": {
                     "$type": "EditorLockComponent",
-                    "Id": 4743129503878293359
+                    "Id": 2093751897707653220
                 },
-                "Component_[307835087522481014]": {
+                "Component_[1133330924151001017]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 307835087522481014
+                    "Id": 1133330924151001017
                 },
-                "Component_[9032526707270728690]": {
+                "Component_[650084986848066556]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 9032526707270728690
+                    "Id": 650084986848066556
                 },
-                "Component_[3452251016490090156]": {
+                "Component_[2173305290811331865]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 3452251016490090156
+                    "Id": 2173305290811331865
                 },
-                "Component_[698477971569213913]": {
+                "Component_[3009256651214030469]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 698477971569213913
+                    "Id": 3009256651214030469
                 },
-                "Component_[5670877281220953453]": {
+                "Component_[2462432845813926650]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 5670877281220953453
+                    "Id": 2462432845813926650
                 },
-                "Component_[7414590393226293695]": {
+                "Component_[2012955410902573025]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 7414590393226293695
+                    "Id": 2012955410902573025
                 },
-                "Component_[925273087001211112]": {
+                "Component_[5683145688953443554]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 925273087001211112
+                    "Id": 5683145688953443554
                 },
-                "Component_[7541611379677456788]": {
+                "Component_[8086595185546717728]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 7541611379677456788,
+                    "Id": 8086595185546717728,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1690,9 +2014,9 @@
                         ]
                     }
                 },
-                "Component_[5628814640062188393]": {
+                "Component_[6416135133843732758]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 5628814640062188393,
+                    "Id": 6416135133843732758,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1703,9 +2027,9 @@
                         }
                     }
                 },
-                "Component_[6779267065375118047]": {
+                "Component_[5751632617493157826]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 6779267065375118047,
+                    "Id": 5751632617493157826,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1713,45 +2037,45 @@
                 }
             }
         },
-        "Entity_[7300000000012]": {
-            "Id": "Entity_[7300000000012]",
+        "Entity_[7300000000015]": {
+            "Id": "Entity_[7300000000015]",
             "Name": "Terrain Hole 8",
             "Components": {
-                "Component_[9054567791562318406]": {
+                "Component_[2976810317722092107]": {
                     "$type": "EditorLockComponent",
-                    "Id": 9054567791562318406
+                    "Id": 2976810317722092107
                 },
-                "Component_[160286728113295987]": {
+                "Component_[268966924474776742]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 160286728113295987
+                    "Id": 268966924474776742
                 },
-                "Component_[8682439442373327275]": {
+                "Component_[7243212379372709977]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 8682439442373327275
+                    "Id": 7243212379372709977
                 },
-                "Component_[2754962511185684622]": {
+                "Component_[7023028194922901621]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 2754962511185684622
+                    "Id": 7023028194922901621
                 },
-                "Component_[3352046420026644065]": {
+                "Component_[3667385068893248174]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 3352046420026644065
+                    "Id": 3667385068893248174
                 },
-                "Component_[9015058307979074656]": {
+                "Component_[4751570039146055090]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 9015058307979074656
+                    "Id": 4751570039146055090
                 },
-                "Component_[9012473617637579347]": {
+                "Component_[2155429806627717301]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 9012473617637579347
+                    "Id": 2155429806627717301
                 },
-                "Component_[8868213540431335731]": {
+                "Component_[3830521268372539126]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 8868213540431335731
+                    "Id": 3830521268372539126
                 },
-                "Component_[8040100016507284071]": {
+                "Component_[529460228409703512]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 8040100016507284071,
+                    "Id": 529460228409703512,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1761,9 +2085,9 @@
                         ]
                     }
                 },
-                "Component_[932377629603419903]": {
+                "Component_[1280757592067420745]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 932377629603419903,
+                    "Id": 1280757592067420745,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1774,9 +2098,9 @@
                         }
                     }
                 },
-                "Component_[3400835715581145718]": {
+                "Component_[4026926294674602889]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 3400835715581145718,
+                    "Id": 4026926294674602889,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1784,45 +2108,45 @@
                 }
             }
         },
-        "Entity_[7300000000013]": {
-            "Id": "Entity_[7300000000013]",
+        "Entity_[7300000000016]": {
+            "Id": "Entity_[7300000000016]",
             "Name": "Terrain Hole 9",
             "Components": {
-                "Component_[2649109990955058825]": {
+                "Component_[844351371610855310]": {
                     "$type": "EditorLockComponent",
-                    "Id": 2649109990955058825
+                    "Id": 844351371610855310
                 },
-                "Component_[7080847296230350563]": {
+                "Component_[1985919815723825273]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 7080847296230350563
+                    "Id": 1985919815723825273
                 },
-                "Component_[944145784429191623]": {
+                "Component_[51814428554640001]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 944145784429191623
+                    "Id": 51814428554640001
                 },
-                "Component_[6906183956135771481]": {
+                "Component_[7222350752076474487]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 6906183956135771481
+                    "Id": 7222350752076474487
                 },
-                "Component_[2198335496388643583]": {
+                "Component_[2494856711145701095]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 2198335496388643583
+                    "Id": 2494856711145701095
                 },
-                "Component_[951447642590522044]": {
+                "Component_[1628776962138033555]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 951447642590522044
+                    "Id": 1628776962138033555
                 },
-                "Component_[1431971431476132449]": {
+                "Component_[2614920901809160960]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 1431971431476132449
+                    "Id": 2614920901809160960
                 },
-                "Component_[2577369255528756100]": {
+                "Component_[121940719557347098]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 2577369255528756100
+                    "Id": 121940719557347098
                 },
-                "Component_[1660656703045089506]": {
+                "Component_[2273017615137471493]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 1660656703045089506,
+                    "Id": 2273017615137471493,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1832,9 +2156,9 @@
                         ]
                     }
                 },
-                "Component_[7511719080207869134]": {
+                "Component_[4603073814125032854]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 7511719080207869134,
+                    "Id": 4603073814125032854,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1845,9 +2169,9 @@
                         }
                     }
                 },
-                "Component_[5340568376429800304]": {
+                "Component_[4410179104386867682]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 5340568376429800304,
+                    "Id": 4410179104386867682,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
@@ -1855,45 +2179,45 @@
                 }
             }
         },
-        "Entity_[7300000000014]": {
-            "Id": "Entity_[7300000000014]",
+        "Entity_[7300000000017]": {
+            "Id": "Entity_[7300000000017]",
             "Name": "Terrain Hole 10",
             "Components": {
-                "Component_[8006791440537985500]": {
+                "Component_[102682587896537720]": {
                     "$type": "EditorLockComponent",
-                    "Id": 8006791440537985500
+                    "Id": 102682587896537720
                 },
-                "Component_[6416135133843732758]": {
+                "Component_[2048791734372093476]": {
                     "$type": "EditorDisabledCompositionComponent",
-                    "Id": 6416135133843732758
+                    "Id": 2048791734372093476
                 },
-                "Component_[5751632617493157826]": {
+                "Component_[2594727914274047167]": {
                     "$type": "EditorPendingCompositionComponent",
-                    "Id": 5751632617493157826
+                    "Id": 2594727914274047167
                 },
-                "Component_[2093751897707653220]": {
+                "Component_[5160319002977492189]": {
                     "$type": "EditorEntitySortComponent",
-                    "Id": 2093751897707653220
+                    "Id": 5160319002977492189
                 },
-                "Component_[1133330924151001017]": {
+                "Component_[5145866029572498271]": {
                     "$type": "EditorOnlyEntityComponent",
-                    "Id": 1133330924151001017
+                    "Id": 5145866029572498271
                 },
-                "Component_[650084986848066556]": {
+                "Component_[5770981212674812794]": {
                     "$type": "EditorEntityIconComponent",
-                    "Id": 650084986848066556
+                    "Id": 5770981212674812794
                 },
-                "Component_[2173305290811331865]": {
+                "Component_[441974675094565764]": {
                     "$type": "EditorVisibilityComponent",
-                    "Id": 2173305290811331865
+                    "Id": 441974675094565764
                 },
-                "Component_[3009256651214030469]": {
+                "Component_[5670257933728972962]": {
                     "$type": "EditorInspectorComponent",
-                    "Id": 3009256651214030469
+                    "Id": 5670257933728972962
                 },
-                "Component_[2462432845813926650]": {
+                "Component_[807082931173128939]": {
                     "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
-                    "Id": 2462432845813926650,
+                    "Id": 807082931173128939,
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
@@ -1903,9 +2227,9 @@
                         ]
                     }
                 },
-                "Component_[5023009208681202887]": {
+                "Component_[1215627274636406954]": {
                     "$type": "EditorAxisAlignedBoxShapeComponent",
-                    "Id": 5023009208681202887,
+                    "Id": 1215627274636406954,
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
@@ -1916,9 +2240,9 @@
                         }
                     }
                 },
-                "Component_[438475843093845645]": {
+                "Component_[4195210326226243195]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
-                    "Id": 438475843093845645,
+                    "Id": 4195210326226243195,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false

@@ -25,6 +25,7 @@
 #include "../Sim/Railway.h"
 #include "../Debug/GameBridge.h"
 #include "Content.h"
+#include "Forest.h"
 #include "GroundPatch.h"
 
 namespace AZ
@@ -122,6 +123,7 @@ namespace IronHorizon
 
         AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
+        AZStd::unique_ptr<Forest> m_forest;      // the mountain line's forests, streamed round the camera
         AZStd::unique_ptr<GroundPatch> m_patch;  // the real-ground test patch (ih_ground), when it's out
         // the railway: both directions' signals, the single-track stretches, meets at the sidings
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks

@@ -87,6 +87,8 @@ namespace IronHorizon
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
+        void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
+        void SeasonCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_season", a); }
         void Dig(const AZ::ConsoleCommandContainer& a) { Run("ih_dig", a); }
         void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
@@ -102,6 +104,9 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_modules", Modules, AZ::ConsoleFunctorFlags::Null, "ih_modules: list the engine modules the game loaded");
         AZ_CONSOLEFREEFUNC("ih_ground", GroundCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_ground [0|1]: put out the real-ground test patch beside the train (or take it away) and look at it");
+        AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_forest [near m] [far m] [thin]: every tree out to near, one in thin out to far (crowns only)");
+        AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
         AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
             "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
         AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
@@ -275,6 +280,21 @@ namespace IronHorizon
                 AZ_Printf("IronHorizon", "ih_ground: a 12 x 12 m patch of real ground at (%.0f, %.0f)", at.GetX(), at.GetY());
             }
         }
+        else if (name == "ih_forest")
+        {
+            AZ_Printf("IronHorizon", "ih_forest: %s", m_forest ? m_forest->Command(args).c_str() : "no forest loaded");
+        }
+        else if (name == "ih_season")
+        {
+            static const char* const names[] = {"spring", "summer", "autumn", "winter"};
+            int season = args.empty() ? 1 : std::atoi(args[0].c_str());
+            for (int i = 0; i < 4 && !args.empty(); ++i)
+            {
+                if (args[0] == names[i]) season = i;
+            }
+            if (m_forest) m_forest->SetSeason(season);
+            AZ_Printf("IronHorizon", "ih_season: %s", names[AZ::GetClamp(season, 0, 3)]);
+        }
         else if (name == "ih_pour" || name == "ih_dig" || name == "ih_wet" || name == "ih_press")
         {
             if (!m_patch)
@@ -433,6 +453,7 @@ namespace IronHorizon
         };
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
+        m_forest.reset();
         for (SignalView& view : m_signalViews)
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
         m_signalViews.clear();
@@ -503,6 +524,18 @@ namespace IronHorizon
         }
         // The lake beside the line's first three kilometres (Tools/make_world.py lake).
         m_world.push_back(Spawn("Lake", "assets/models/water/lake/lake.fbx.azmodel", "assets/materials/lakewater.azmaterial"));
+        // The forests (Tools/make_forest.py), streamed round the camera.
+        if (AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()))
+        {
+            if (auto* meshes = scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>())
+            {
+                m_forest = AZStd::make_unique<Forest>(meshes);
+                if (!m_forest->Load("@projectroot@/Assets/World/forest.bin"))
+                {
+                    m_forest.reset();
+                }
+            }
+        }
         // The track: the main line, then each siding beside it.
         LayTrack(m_track->Main(), 0, m_track->Main().Length());
         for (int i = 0; i < m_track->SidingCount(); ++i)
@@ -1276,6 +1309,12 @@ namespace IronHorizon
         PlaceTrain();
         ShowSignals();
         UpdateCamera(float(dt));
+        if (m_forest && m_camera.IsValid())
+        {
+            AZ::Transform cam = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(cam, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+            m_forest->Update(cam.GetTranslation());
+        }
         if (m_patch)
         {
             m_patch->Step(3);   // a few passes a frame: you see it slide and slump
