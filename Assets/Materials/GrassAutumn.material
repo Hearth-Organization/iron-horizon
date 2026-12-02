@@ -1,6 +1,6 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-    "materialTypeVersion": 5,
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
     "propertyValues": {
         "baseColor.color": [
             0.42,
@@ -11,6 +11,8 @@
         "roughness.factor": 0.7,
         "metallic.factor": 0.0,
         "baseColor.textureMap": "../Textures/grass_blade.png",
-        "general.doubleSided": true
+        "general.doubleSided": true,
+        "wind.bend": 0.25,
+        "wind.flutter": 0.015
     }
 }

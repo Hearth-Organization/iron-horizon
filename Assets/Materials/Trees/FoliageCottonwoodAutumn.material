@@ -1,5 +1,5 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/EnhancedPBR.materialtype",
+    "materialType": "../IHTypes/IHWind.materialtype",
     "materialTypeVersion": 6,
     "propertyValues": {
         "opacity.mode": "Cutout",
@@ -22,6 +22,8 @@
             1.0,
             1.0
         ],
-        "baseColor.textureMap": "../../Textures/Trees/leaves_cottonwood_autumn.png"
+        "baseColor.textureMap": "../../Textures/Trees/leaves_cottonwood_autumn.png",
+        "wind.bend": 0.0004,
+        "wind.flutter": 0.03
     }
 }

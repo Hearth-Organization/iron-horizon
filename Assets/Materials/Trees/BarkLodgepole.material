@@ -1,6 +1,6 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-    "materialTypeVersion": 5,
+    "materialType": "../IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
     "propertyValues": {
         "baseColor.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_diff.png",
         "normal.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_nor.png",
@@ -8,6 +8,8 @@
         "occlusion.diffuseTextureMap": "../../Textures/Scanned/pine_bark/pine_bark_ao.png",
         "metallic.factor": 0.0,
         "uv.tileU": 0.25,
-        "uv.tileV": 1.0
+        "uv.tileV": 1.0,
+        "wind.bend": 0.0004,
+        "wind.flutter": 0.0
     }
 }

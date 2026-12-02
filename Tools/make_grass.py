@@ -96,8 +96,10 @@ def materials():
     rgb = np.stack([shade + tip * 0.12, shade + tip * 0.08, shade * 0.85], -1)
     Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).save(tex)
     for season, col in SEASON_COLOURS.items():
+        # our wind type (Tools/make_wind_type.py): a 0.6 m blade's tip leans ~9 cm in a full gust, and flutters
         mw.material(f"Grass{season}", "grass_blade.png", col, rough=0.7,
-                    extra={"general.doubleSided": True})
+                    extra={"general.doubleSided": True, "wind.bend": 0.25, "wind.flutter": 0.015},
+                    material_type="IHTypes/IHWind.materialtype", version=6)
 
 
 if __name__ == "__main__":

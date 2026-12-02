@@ -373,9 +373,19 @@ SCANNED_BARK = {"Lodgepole": "pine_bark", "Ponderosa": "pine_bark", "RedOak": "j
                 "WhiteOak": "jolcham_oak_bark_01"}   # photo-scanned bark where we have a real match
 
 
-def write_material(name, values, enhanced=False):
-    """A material file; enhanced: the engine's EnhancedPBR type, which lets light through thin things (leaves)."""
+WIND_TREE = {"wind.bend": 0.0004, "wind.flutter": 0.03}   # a 30 m crown's top sways ~0.35 m in a full gust
+WIND_WOOD = {"wind.bend": 0.0004, "wind.flutter": 0.0}    # the same sway, so the leaves stay on their branches
+
+
+def write_material(name, values, enhanced=False, wind=None):
+    """A material file; enhanced: the engine's EnhancedPBR type, which lets light through thin things (leaves); wind:
+    our own wind type (Tools/make_wind_type.py, EnhancedPBR that the wind moves) with these wind values."""
     MAT.mkdir(parents=True, exist_ok=True)
+    if wind:
+        m = {"materialType": "../IHTypes/IHWind.materialtype", "materialTypeVersion": 6,
+             "propertyValues": dict(values, **wind)}
+        (MAT / f"{name}.material").write_text(json.dumps(m, indent=4) + "\n")
+        return
     kind = "EnhancedPBR" if enhanced else "StandardPBR"
     m = {"materialType": f"@gemroot:Atom_Feature_Common@/Assets/Materials/Types/{kind}.materialtype",
          "materialTypeVersion": 6 if enhanced else 5, "propertyValues": values}
@@ -480,10 +490,11 @@ def textures():
             # serviceberry the aspen's small round leaves), with their own materials so seasons swap the same way
             write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
                                            "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
-                                           "roughness.factor": 0.9, "metallic.factor": 0.0})
+                                           "roughness.factor": 0.9, "metallic.factor": 0.0}, wind=WIND_WOOD)
             for season in SEASONS:
                 write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{
-                    "baseColor.textureMap": f"../../Textures/Trees/{foliage_texture(kind, season)}.png"}), enhanced=True)
+                    "baseColor.textureMap": f"../../Textures/Trees/{foliage_texture(kind, season)}.png"}), enhanced=True,
+                    wind=WIND_TREE)
             continue
         col, nrm = bark(s["bark"], rng)
         col.save(TEX / f"bark_{s['bark']}.png")
@@ -498,11 +509,11 @@ def textures():
                 "normal.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_nor.png",
                 "roughness.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_rough.png",
                 "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{scanned}/{scanned}_ao.png",
-                "metallic.factor": 0.0, "uv.tileU": round(0.5 / size, 4), "uv.tileV": round(2.0 / size, 4)})
+                "metallic.factor": 0.0, "uv.tileU": round(0.5 / size, 4), "uv.tileV": round(2.0 / size, 4)}, wind=WIND_WOOD)
         else:
             write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
                                            "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
-                                           "roughness.factor": 0.9, "metallic.factor": 0.0})
+                                           "roughness.factor": 0.9, "metallic.factor": 0.0}, wind=WIND_WOOD)
         for season in SEASONS:
             stem = foliage_texture(kind, season)
             if stem not in done:
@@ -513,7 +524,7 @@ def textures():
                 shade_atlas(card_img).save(TEX / f"{stem}.png")
                 done.add(stem)
             write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/{stem}.png"}),
-                           enhanced=True)
+                           enhanced=True, wind=WIND_TREE)
     print("written textures and materials for", len(SPECIES), "kinds")
 
 

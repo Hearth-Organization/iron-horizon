@@ -43,7 +43,8 @@ def line_points():
 
 # ---------------------------------------------------------------- export helpers
 
-def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, tile=1.0, extra=None):
+def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, tile=1.0, extra=None,
+             material_type="@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype", version=5):
     MATERIALS.mkdir(parents=True, exist_ok=True)
     values = {"baseColor.color": [*color, 1.0], "roughness.factor": rough, "metallic.factor": metal}
     if base:
@@ -54,8 +55,8 @@ def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, til
         values["uv.tileU"] = tile
         values["uv.tileV"] = tile
     values.update(extra or {})
-    json.dump({"materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-               "materialTypeVersion": 5, "propertyValues": values}, open(MATERIALS / f"{name}.material", "w"), indent=4)
+    json.dump({"materialType": material_type, "materialTypeVersion": version, "propertyValues": values},
+              open(MATERIALS / f"{name}.material", "w"), indent=4)
 
 
 def _mesh_object(name, verts, faces, uvs, smooth, normals, material_name):

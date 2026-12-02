@@ -1,10 +1,12 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-    "materialTypeVersion": 5,
+    "materialType": "../IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
     "propertyValues": {
         "baseColor.textureMap": "../../Textures/Trees/bark_birch.png",
         "normal.textureMap": "../../Textures/Trees/bark_birch_normal.png",
         "roughness.factor": 0.9,
-        "metallic.factor": 0.0
+        "metallic.factor": 0.0,
+        "wind.bend": 0.0004,
+        "wind.flutter": 0.0
     }
 }
