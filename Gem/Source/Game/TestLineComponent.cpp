@@ -192,6 +192,12 @@ namespace IronHorizon
             if (!m_easyMode) { m_easyMode = true; }
             m_easySpeed = value / Mph;
             m_easyBrake = 0;
+            // ih_speed <mph> now: already rolling at that speed (for filming; a heavy freight takes minutes to get there)
+            if (args.size() >= 2 && args[1] == "now")
+            {
+                m_train->SetSpeed(m_easySpeed);
+                m_easy = Sim::EasyDriver();
+            }
         }
         else if (name == "ih_brake")
         {
