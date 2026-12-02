@@ -427,7 +427,10 @@
                             "Entity_[928442950002]",
                             "Entity_[928442950003]"
                         ],
-                        "Environment": "Entity_[1176639161715]"
+                        "Environment": "Entity_[1176639161715]",
+                        "Sun": "Entity_[1155164325235]",
+                        "GlobalSky": "Entity_[1180934129011]",
+                        "Hours": 6.4
                     }
                 }
             }

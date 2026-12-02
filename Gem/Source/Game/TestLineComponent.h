@@ -109,6 +109,12 @@ namespace IronHorizon
         AZ::EntityId m_environment;              // the level's Atom Default Environment, for the photoreal look
         AZStd::vector<AZ::EntityId> m_lights;    // headlight L, R, ditch light L, R (spot lights in the level)
         bool m_photoreal = false;
+        AZ::EntityId m_sun;                      // the level's sun (directional light and physical sky), for the time of day
+        AZ::EntityId m_globalSky;                // the level's image-based light
+        double m_hours = 6.4;                    // time of day, solar hours (ih_time)
+        double m_hourRate = 0;                   // game hours per real second (0: the clock stands still)
+        bool m_skyDirty = true;
+        float m_skyWait = 0;
         bool m_lightsOn = true;
         AZStd::vector<float> m_lightIntensity;
         double m_startAt = 600.0;  // where the train starts, m along the line

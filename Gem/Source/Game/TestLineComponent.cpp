@@ -2,6 +2,7 @@
 #include "WorldAssets.h"
 #include "../Render/Photoreal.h"
 #include "../Render/RayTracing.h"
+#include "../Render/Sky.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -61,6 +62,9 @@ namespace IronHorizon
         void Horn(const AZ::ConsoleCommandContainer& a) { Run("ih_horn", a); }
         void Hud(const AZ::ConsoleCommandContainer& a) { Run("ih_hud", a); }
         void Portrait(const AZ::ConsoleCommandContainer& a) { Run("ih_portrait", a); }
+        void Time(const AZ::ConsoleCommandContainer& a) { Run("ih_time", a); }
+        void SkyTune(const AZ::ConsoleCommandContainer& a) { Run("ih_skytune", a); }
+        void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
@@ -72,6 +76,12 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
         AZ_CONSOLEFREEFUNC("ih_lights", Lights, AZ::ConsoleFunctorFlags::Null, "ih_lights <0|1>: headlight and ditch lights");
         AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
+        AZ_CONSOLEFREEFUNC("ih_haze", Haze, AZ::ConsoleFunctorFlags::Null,
+            "ih_haze <density, -1 the level's> [top of the haze layer in m, 0 none]: the haze by eye");
+        AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
+            "ih_skytune <sunlight stops> [sky stops] [ambient stops]: brighter or darker than the time of day gives, by eye");
+        AZ_CONSOLEFREEFUNC("ih_time", Time, AZ::ConsoleFunctorFlags::Null,
+            "ih_time <hour 0-24> [game hours per real second]: the time of day, and how fast it runs (0 stands still)");
         AZ_CONSOLEFREEFUNC("ih_portrait", Portrait, AZ::ConsoleFunctorFlags::Null,
             "ih_portrait <0|1> [vertical fov deg]: roll the camera a quarter turn so a landscape window films a 9:16 shot");
         AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
@@ -127,6 +137,9 @@ namespace IronHorizon
                 ->Field("Camera", &TestLineComponent::m_camera)
                 ->Field("StartAt", &TestLineComponent::m_startAt)
                 ->Field("Environment", &TestLineComponent::m_environment)
+                ->Field("Sun", &TestLineComponent::m_sun)
+                ->Field("GlobalSky", &TestLineComponent::m_globalSky)
+                ->Field("Hours", &TestLineComponent::m_hours)
                 ->Field("Lights", &TestLineComponent::m_lights);
             if (auto* edit = serialize->GetEditContext())
             {
@@ -139,6 +152,12 @@ namespace IronHorizon
                                   "Where along the line the train starts")
                     ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_environment, "Environment",
                                   "The level's Atom Default Environment (for the photoreal look)")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_sun, "Sun",
+                                  "The level's sun: directional light and physical sky (moved for the time of day)")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_globalSky, "Global sky",
+                                  "The level's image-based light (dimmed and brightened with the sky)")
+                    ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_hours, "Time of day (h)",
+                                  "Solar hours the level starts at: 6.4 is dawn, 12 midday, 18 dusk")
                     ->DataElement(AZ::Edit::UIHandlers::Default, &TestLineComponent::m_lights, "Lights",
                                   "Headlight left, right, ditch light left, right: spot lights the locomotive carries");
             }
@@ -236,6 +255,27 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_time")
+        {
+            if (!args.empty()) m_hours = AZ::GetClamp(value, 0.0, 24.0);
+            m_hourRate = args.size() > 1 ? std::atof(args[1].c_str()) : 0.0;
+            m_skyDirty = true;
+            m_skyWait = 0;
+            AZ_Printf("IronHorizon", "ih_time: %.2f h, sun %.1f degrees up, clock x%.4f", m_hours, Sky::SunElevation(m_hours), m_hourRate);
+        }
+        else if (name == "ih_haze")
+        {
+            Sky::TuneHaze(float(value), args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f);
+            m_skyDirty = true;
+            m_skyWait = 0;
+        }
+        else if (name == "ih_skytune")
+        {
+            auto at = [&args](size_t i) { return args.size() > i ? float(std::atof(args[i].c_str())) : 0.0f; };
+            Sky::Tune(at(0), at(1), at(2));
+            m_skyDirty = true;
+            m_skyWait = 0;
+        }
         else if (name == "ih_portrait")
         {
             // The window can't be taller than the screen, so a 9:16 shot is filmed in a 16:9 window with the camera
@@ -1111,6 +1151,21 @@ namespace IronHorizon
         if (!m_photoreal)
         {
             m_photoreal = Photoreal::Apply(m_environment, RayTracing::IsOn(), true);
+        }
+        // the time of day: the clock runs at m_hourRate; the sky is worked out again a few times a second at most
+        if (m_hourRate != 0)
+        {
+            m_hours = std::fmod(m_hours + m_hourRate * dt + 24.0, 24.0);
+            m_skyDirty = true;
+        }
+        m_skyWait -= float(dt);
+        if (m_skyDirty && m_skyWait <= 0 && m_photoreal)
+        {
+            if (Sky::Apply({m_sun, m_globalSky, m_environment}, m_hours))
+            {
+                m_skyDirty = false;
+                m_skyWait = 0.2f;
+            }
         }
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);

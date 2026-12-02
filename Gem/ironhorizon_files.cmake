@@ -16,6 +16,8 @@ set(FILES
     Source/Render/Photoreal.h
     Source/Render/RayTracing.cpp
     Source/Render/RayTracing.h
+    Source/Render/Sky.cpp
+    Source/Render/Sky.h
     Source/Sim/Track.cpp
     Source/Sim/Railway.cpp
     Source/Sim/Railway.h
