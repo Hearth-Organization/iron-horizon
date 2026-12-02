@@ -25,48 +25,51 @@ MAT = ROOT / "Assets" / "Materials" / "Trees"
 SEASONS = ("Spring", "Summer", "Autumn", "Winter")
 
 # ---------------------------------------------------------------- the kinds, from the research
+# slender: height over the trunk's radius at breast height (real DBH: lodgepole 0.3-0.6 m, ponderosa 0.6-1.2,
+#   spruce 0.4-0.9, Douglas-fir 0.5-1.5, aspen 0.2-0.5, birch 0.25-0.5, red oak 0.6-0.9, white oak 0.6-1.2,
+#   sugar maple 0.5-0.9, red maple 0.3-0.75, cottonwood 0.9-1.8)
 # crown: the crown's outline, radius against height through the crown (f 0 at its base, 1 at the top), times H
 # conifer: whorl spacing (m), branches per whorl, droop of the lowest and the highest branches (rise per unit out)
 # broadleaf: excurrent (the trunk runs to the top, as aspen and birch) or decurrent (it splits into big limbs: oaks,
 #   maples, cottonwood); leaves: the leaf shape drawn on the cards; cluster: card size (m); fill: how dense the crown is
 SPECIES = {
-    "Lodgepole": dict(conifer=True, H=(18, 28), slender=70, crown_base=(0.5, 0.65),
-                      crown=lambda f: 0.11 * math.sin(math.pi * min(1, 0.25 + f * 0.8)) ** 0.6,
+    "Lodgepole": dict(conifer=True, H=(18, 28), slender=115, crown_base=(0.5, 0.65),
+                      crown=lambda f: 0.075 * (1 - f) ** 0.55 * min(1.0, 0.6 + 2.0 * f) + 0.01,   # narrow cone
                       whorl=0.55, per_whorl=(6, 9), droop=(-0.05, 0.25), needles="lodgepole", bark="lodgepole",
                       spray_w=1.4, density=1.0),
-    "Ponderosa": dict(conifer=True, H=(24, 36), slender=45, crown_base=(0.55, 0.7),
-                      crown=lambda f: 0.17 * max(0.0, 1 - (1.7 * f - 0.65) ** 2) ** 0.5 + 0.03,
+    "Ponderosa": dict(conifer=True, H=(24, 36), slender=75, crown_base=(0.55, 0.7),
+                      crown=lambda f: 0.12 * max(0.0, 1 - (1.7 * f - 0.65) ** 2) ** 0.5 + 0.03,
                       whorl=0.75, per_whorl=(5, 8), droop=(-0.15, 0.35), needles="ponderosa", bark="ponderosa",
                       spray_w=1.4, density=1.0, tufts=True),
-    "Spruce": dict(conifer=True, H=(20, 34), slender=55, crown_base=(0.03, 0.1),
-                   crown=lambda f: 0.16 * (1 - f) ** 1.05 + 0.01,
+    "Spruce": dict(conifer=True, H=(20, 34), slender=90, crown_base=(0.03, 0.1),
+                   crown=lambda f: 0.13 * (1 - f) ** 1.05 + 0.01,
                    whorl=0.5, per_whorl=(5, 7), droop=(-0.45, 0.05), needles="spruce", bark="spruce",
                    spray_w=0.85, density=1.25),
-    "DouglasFir": dict(conifer=True, H=(25, 40), slender=50, crown_base=(0.2, 0.4),
-                       crown=lambda f: 0.2 * (1 - f) ** 0.9 + 0.01,
-                       whorl=0.8, per_whorl=(4, 6), droop=(-0.35, 0.3), needles="douglasfir", bark="douglasfir",
-                       spray_w=1.0, density=0.9),
-    "Aspen": dict(conifer=False, H=(12, 22), slender=60, crown_base=(0.5, 0.65), excurrent=True,
+    "DouglasFir": dict(conifer=True, H=(25, 40), slender=70, crown_base=(0.2, 0.4),
+                       crown=lambda f: 0.15 * (1 - f) ** 0.9 + 0.01,
+                       whorl=0.6, per_whorl=(6, 9), droop=(-0.35, 0.3), needles="douglasfir", bark="douglasfir",
+                       spray_w=1.9, density=1.0),
+    "Aspen": dict(conifer=False, H=(12, 22), slender=113, crown_base=(0.5, 0.65), excurrent=True,
                   crown=lambda f: 0.12 * math.sin(math.pi * (0.12 + 0.88 * f)) ** 0.75,
-                  limbs=(14, 22), rise=1.1, leaves="aspen", bark="aspen", cluster=(1.1, 1.6), fill=1.0),
-    "Birch": dict(conifer=False, H=(12, 20), slender=55, crown_base=(0.35, 0.5), excurrent=True, stems=(1, 3),
+                  limbs=(14, 22), rise=1.1, leaves="aspen", bark="aspen", cluster=(1.1, 1.3), fill=1.0),
+    "Birch": dict(conifer=False, H=(12, 20), slender=90, crown_base=(0.35, 0.5), excurrent=True, stems=(1, 3),
                   crown=lambda f: 0.17 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.7,
-                  limbs=(12, 20), rise=0.55, leaves="birch", bark="birch", cluster=(1.2, 1.7), fill=0.9),
-    "RedOak": dict(conifer=False, H=(18, 25), slender=35, crown_base=(0.3, 0.4), excurrent=False,
+                  limbs=(12, 20), rise=0.55, leaves="birch", bark="birch", cluster=(1.1, 1.3), fill=0.9),
+    "RedOak": dict(conifer=False, H=(18, 25), slender=55, crown_base=(0.3, 0.4), excurrent=False,
                    crown=lambda f: 0.3 * math.sin(math.pi * (0.08 + 0.92 * f)) ** 0.55,
-                   limbs=(5, 7), rise=0.75, leaves="redoak", bark="redoak", cluster=(1.6, 2.3), fill=1.1),
-    "WhiteOak": dict(conifer=False, H=(16, 24), slender=30, crown_base=(0.22, 0.3), excurrent=False,
+                   limbs=(5, 7), rise=0.75, leaves="redoak", bark="redoak", cluster=(1.1, 1.3), fill=1.1),
+    "WhiteOak": dict(conifer=False, H=(16, 24), slender=45, crown_base=(0.22, 0.3), excurrent=False,
                      crown=lambda f: 0.42 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.45 * (1 - 0.25 * f),
-                     limbs=(5, 7), rise=0.35, leaves="whiteoak", bark="whiteoak", cluster=(1.7, 2.4), fill=1.0),
-    "SugarMaple": dict(conifer=False, H=(18, 25), slender=40, crown_base=(0.3, 0.4), excurrent=False,
+                     limbs=(5, 7), rise=0.35, leaves="whiteoak", bark="whiteoak", cluster=(1.1, 1.3), fill=1.0),
+    "SugarMaple": dict(conifer=False, H=(18, 25), slender=60, crown_base=(0.3, 0.4), excurrent=False,
                        crown=lambda f: 0.26 * math.sin(math.pi * (0.06 + 0.94 * f)) ** 0.6,
-                       limbs=(5, 7), rise=0.95, leaves="sugarmaple", bark="sugarmaple", cluster=(1.5, 2.1), fill=1.3),
-    "RedMaple": dict(conifer=False, H=(12, 18), slender=45, crown_base=(0.3, 0.4), excurrent=False,
-                     crown=lambda f: 0.24 * math.sin(math.pi * (0.06 + 0.94 * f)) ** 0.65,
-                     limbs=(4, 6), rise=1.0, leaves="redmaple", bark="redmaple", cluster=(1.4, 1.9), fill=1.2),
-    "Cottonwood": dict(conifer=False, H=(20, 28), slender=28, crown_base=(0.25, 0.35), excurrent=False,
+                       limbs=(5, 7), rise=0.95, leaves="sugarmaple", bark="sugarmaple", cluster=(1.1, 1.3), fill=1.3),
+    "RedMaple": dict(conifer=False, H=(12, 18), slender=60, crown_base=(0.3, 0.4), excurrent=False,
+                     crown=lambda f: 0.3 * math.sin(math.pi * (0.06 + 0.94 * f)) ** 0.65,
+                     limbs=(4, 6), rise=1.0, leaves="redmaple", bark="redmaple", cluster=(1.1, 1.3), fill=1.2),
+    "Cottonwood": dict(conifer=False, H=(20, 28), slender=40, crown_base=(0.25, 0.35), excurrent=False,
                        crown=lambda f: 0.4 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.5,
-                       limbs=(4, 6), rise=0.85, leaves="cottonwood", bark="cottonwood", cluster=(1.8, 2.5), fill=0.95),
+                       limbs=(4, 6), rise=0.85, leaves="cottonwood", bark="cottonwood", cluster=(1.1, 1.3), fill=0.95),
 }
 KINDS = tuple(SPECIES)
 
@@ -197,8 +200,15 @@ def bark(style, rng, n=512):
     return srgb(c), normal_from_height(h, 3.0)
 
 
+NEEDLE_CARD_M = {"spruce": 1.0, "douglasfir": 1.0, "lodgepole": 1.0, "ponderosa": 1.5}   # metres of branch a card shows
+LEAF_CARD_M = 1.2                                                                         # metres a leaf card spans
+
+
 def needle_card(style, rng, snow=False, n=512):
-    """A sprig on a twig running up the middle of the card (v 0 at the branch end), drawn as the real needles grow."""
+    """A sprig on a twig running up the middle of the card (v 0 at the branch end), drawn as the real needles grow,
+    at their real size on a card that shows NEEDLE_CARD_M metres of branch: spruce ~2.5 cm, Douglas-fir ~3 cm,
+    lodgepole ~5 cm, ponderosa ~18 cm."""
+    px = n / (NEEDLE_CARD_M[style] * 100)   # pixels per cm
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     twig = (80, 58, 40, 255)
@@ -220,13 +230,13 @@ def needle_card(style, rng, snow=False, n=512):
         # spruce: stiff 4-sided needles ~2.5 cm all round the twig, blue-green; Douglas-fir: soft flat needles in a
         # bottle-brush, a little longer, and its hanging cones
         green = (40, 70, 64) if style == "spruce" else (46, 82, 58)
-        L0 = (14, 22) if style == "spruce" else (18, 28)
+        L0 = (2.0 * px, 3.0 * px) if style == "spruce" else (2.5 * px, 3.8 * px)
         for path in shoots:
             for (x, y) in path:
-                for _ in range(10 if style == "spruce" else 8):
+                for _ in range(14 if style == "spruce" else 11):
                     g = rng.uniform(0.72, 1.15)
                     needle(x, y, rng.uniform(0, 2 * math.pi), rng.uniform(*L0),
-                           (int(green[0] * g), int(green[1] * g), int(green[2] * g), 255), 4)
+                           (int(green[0] * g), int(green[1] * g), int(green[2] * g), 255), 3)
         if style == "douglasfir":
             for _ in range(3):
                 x, y = shoots[rng.integers(1, len(shoots))][-1]
@@ -240,16 +250,24 @@ def needle_card(style, rng, snow=False, n=512):
         for path in shoots:
             pts = path if style == "lodgepole" else path[-4:]
             for (x, y) in pts:
-                for _ in range(9 if style == "lodgepole" else 26):
+                for _ in range(14 if style == "lodgepole" else 26):
                     g = rng.uniform(0.75, 1.15)
                     a = rng.uniform(-math.pi, 0) + rng.normal(0, 0.35)
-                    L = rng.uniform(22, 36) if style == "lodgepole" else rng.uniform(55, 95)
+                    L = rng.uniform(3.5, 6.5) * px if style == "lodgepole" else rng.uniform(13, 23) * px
                     needle(x, y, a, L, (int(green[0] * g), int(green[1] * g), int(green[2] * g), 255), 4)
+    # a real branch is many sprigs deep: lay turned copies of the sprig over it so it reads as a mass of needles
+    # (each needle stays its real size)
+    layers = {"spruce": 4, "douglasfir": 3, "lodgepole": 3, "ponderosa": 1}[style]
+    base = img.copy()
+    for k in range(1, layers):
+        turned = base.rotate((-1) ** k * (12 + 8 * k), resample=Image.BICUBIC, center=(n / 2, n * 0.95))
+        img.alpha_composite(turned)
+        d = ImageDraw.Draw(img)
     if snow:
         alpha = np.array(img)[..., 3] > 0
         ys, xs = np.nonzero(alpha)
-        for i in rng.choice(len(xs), size=min(len(xs), 150), replace=False):
-            r = rng.uniform(6, 16)
+        for i in rng.choice(len(xs), size=min(len(xs), 260), replace=False):
+            r = rng.uniform(2.0, 4.5) * px
             d.ellipse([xs[i] - r, ys[i] - r * 0.6, xs[i] + r, ys[i] + r * 0.6], fill=(235, 240, 248, 255))
     return img.filter(ImageFilter.SMOOTH)
 
@@ -315,12 +333,15 @@ def leaf_card(shape, season, rng, n=512):
     if season == "Winter":
         return img
     palette = LEAF_COLOURS["Spring"] if season == "Spring" else LEAF_COLOURS[season][shape]
-    size = {"aspen": 22, "birch": 20, "redoak": 30, "whiteoak": 30, "sugarmaple": 28, "redmaple": 24, "cottonwood": 26}[shape]
+    # real leaf lengths (cm): aspen 6, birch 8, red oak 16, white oak 15, sugar maple 11, red maple 9, cottonwood 9
+    length_cm = {"aspen": 6, "birch": 8, "redoak": 16, "whiteoak": 15, "sugarmaple": 11, "redmaple": 9, "cottonwood": 9}[shape]
+    size = length_cm * n / (LEAF_CARD_M * 100) / 2
     if season == "Spring":
-        size *= 0.8   # leaves still opening
+        size *= 0.75   # leaves still opening
+    per_tip = int(np.clip(3 * (25 / size) ** 2, 3, 14))
     for (x, y) in tips:
-        for _ in range(3):
-            cx, cy = x + rng.normal(0, 14), y + rng.normal(0, 14)
+        for _ in range(per_tip):
+            cx, cy = x + rng.normal(0, 18), y + rng.normal(0, 18)
             col = palette[rng.integers(len(palette))]
             g = rng.uniform(0.85, 1.1)
             w = size * rng.uniform(0.85, 1.15)
@@ -482,18 +503,24 @@ def grow(kind, seed):
                         tube(wood, [base, tip], [max(0.025, r0 * 0.22 * (1 - f)), 0.012], 4, 1.0)
                     side = np.array([-math.sin(a), math.cos(a), 0.0])
                     nrm = crown_normal(tip, centre)
-                    w = (L * 0.7 + 0.5) * s["spray_w"]
-                    card(leaf, base, tip - base, side, L * 1.08, w, nrm)
-                    card(leaf, base, tip - base, side * 0.5 + np.array([0, 0, 0.85]), L, w * 0.8, nrm)
+                    seg = NEEDLE_CARD_M[s["needles"]]
+                    t = 0.0
+                    while t < L:
+                        # a card for each stretch of the branch, a little wider toward the trunk
+                        w = seg * s["spray_w"] * (0.75 + 0.35 * (1 - t / L))
+                        p = base + out * t
+                        card(leaf, p, out, side, seg * 1.05, w, nrm)
+                        card(leaf, p, out, side * 0.5 + np.array([0, 0, 0.85]), seg, w * 0.8, nrm)
+                        t += seg * 0.8
                     if s.get("tufts"):
                         # ponderosa: big tufts of long needles at the branch ends
-                        for _ in range(3):
-                            d = out + rng.normal(0, 0.4, 3)
-                            card(leaf, tip - d * 0.2, d, np.cross(d, [0, 0, 1]) + 1e-3, 1.8, 1.7, nrm)
+                        for _ in range(6):
+                            d = out + rng.normal(0, 0.45, 3)
+                            card(leaf, tip - d * 0.3 - out * rng.uniform(0, 1.5), d, np.cross(d, [0, 0, 1]) + 1e-3, 1.5, 1.5, nrm)
                 z += s["whorl"] * rng.uniform(0.8, 1.2)
             top = at(h - 1.0)
             for side in ((1, 0, 0), (0, 1, 0)):
-                card(leaf, top, (0, 0, 1), side, 1.8, 0.9, np.array([0, 0, 1.0]))
+                card(leaf, top, (0, 0, 1), side, 1.2, 0.7, np.array([0, 0, 1.0]))
         else:
             # limbs: from the trunk inside the crown out to the crown's edge; excurrent kinds keep their trunk to the
             # top, the others split into a few big limbs that carry the crown
@@ -535,7 +562,7 @@ def grow(kind, seed):
                     tips.append((p0, (p0 + p1) / 2, p1))
             # leaf clusters on the branches' outer parts, as dense as the kind is
             lo, hi = s["cluster"]
-            for k in range(int(len(tips) * 4 * s["fill"])):
+            for k in range(int(len(tips) * 7 * s["fill"])):
                 b, m, t = tips[k % len(tips)]
                 p = m + (t - m) * rng.uniform(0.1, 1.15) + rng.normal(0, 0.35, 3)
                 nrm = crown_normal(p, centre)
@@ -545,7 +572,7 @@ def grow(kind, seed):
                 card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, w, size, size, nrm)
                 card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, np.cross(d, w), size, size, nrm)
             # and the crown's skin, so it reads as a full crown from a distance
-            for _ in range(int(220 * s["fill"] * (H / 18) ** 2)):
+            for _ in range(int(400 * s["fill"] * (H / 18) ** 2)):
                 f = rng.uniform(0.05, 0.97)
                 z = cb + f * (h - cb)
                 a = rng.uniform(0, 2 * math.pi)
