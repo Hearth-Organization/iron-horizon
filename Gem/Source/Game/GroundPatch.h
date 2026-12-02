@@ -5,15 +5,11 @@
 // the drawing is plain shaded colour for now.
 #include "../Sim/Ground.h"
 
-#include <AzCore/Math/Color.h>
+#include <AzCore/Component/EntityId.h>
+#include <AzCore/Math/Vector2.h>
 #include <AzCore/Math/Vector3.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/string/string.h>
-
-namespace AZ::RPI
-{
-    class Scene;
-}
 
 namespace IronHorizon
 {
@@ -22,6 +18,9 @@ namespace IronHorizon
     public:
         // corner: the block's lowest south-west corner in the world
         GroundPatch(const AZ::Vector3& corner, int nx, int ny, int nz, double cell);
+        ~GroundPatch();
+        GroundPatch(const GroundPatch&) = delete;
+        GroundPatch& operator=(const GroundPatch&) = delete;
 
         Sim::Ground& Ground() { return m_ground; }
         AZ::Vector3 Centre() const;
@@ -30,7 +29,8 @@ namespace IronHorizon
 
         // A few passes of falling and sliding (call each frame); marks the surface to be rebuilt when anything moved.
         void Step(int passes);
-        void Draw(AZ::RPI::Scene* scene, const AZ::Vector3& sun);
+        // Rebuilds the meshes when the ground has moved (no more than a few times a second while it's moving).
+        void Update(float dt);
         void Changed() { m_dirty = true; m_resting = false; }
         bool Resting() const { return m_resting; }
 
@@ -38,15 +38,23 @@ namespace IronHorizon
         // ih_press <kPa> [x y half-size]. Returns a line saying what happened.
         AZStd::string Command(const AZStd::string& name, const AZStd::vector<AZStd::string>& args);
 
+        static constexpr int Kinds = 6;   // rock (and bedrock), gravel, dirt, sand, mud, snow: one mesh each
+
     private:
+        struct MeshData
+        {
+            AZStd::vector<float> positions, normals, tangents, bitangents, uvs;
+            AZStd::vector<uint32_t> indices;
+        };
         void Rebuild();
+        void Upload(int kind, const MeshData& mesh);
 
         AZ::Vector3 m_corner;
         Sim::Ground m_ground;
         bool m_dirty = true;
         bool m_resting = false;
-        AZStd::vector<AZ::Vector3> m_verts;
-        AZStd::vector<AZ::Color> m_colours;
-        AZ::Vector3 m_litFrom = AZ::Vector3::CreateZero();
+        float m_sinceBuild = 1.0f;
+        AZ::EntityId m_entities[Kinds];
+        int m_builds = 0;
     };
 }

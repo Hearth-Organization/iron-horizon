@@ -1277,15 +1277,7 @@ namespace IronHorizon
         if (m_patch)
         {
             m_patch->Step(3);   // a few passes a frame: you see it slide and slump
-            AZ::Transform sunTm = AZ::Transform::CreateIdentity();
-            AZ::TransformBus::EventResult(sunTm, m_sun, &AZ::TransformBus::Events::GetWorldTM);
-            auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get();
-            AZ::RPI::ViewportContextPtr viewport = viewports ? viewports->GetDefaultViewportContext() : nullptr;
-            if (viewport)
-            {
-                // the light shines along the sun entity's +Y: the way to the sun is the other way
-                m_patch->Draw(viewport->GetRenderScene().get(), -sunTm.GetBasisY().GetNormalizedSafe());
-            }
+            m_patch->Update(float(dt));
         }
         if (m_hud) DrawHud();
         m_bridge.Tick(deltaTime);
