@@ -374,12 +374,13 @@ def write_material(name, values, enhanced=False):
 
 FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.factor": 0.5,
            "general.doubleSided": True, "roughness.factor": 0.75, "metallic.factor": 0.0,
-           # sunlight comes through leaves and needles (why a real crown glows rather than going black inside)
+           # sunlight comes through leaves and needles (why a real crown glows rather than going black inside), kept
+           # gentle and yellow-green like real backlit needles
            "subsurfaceScattering.transmissionMode": "ThinObject", "subsurfaceScattering.thickness": 0.15,
-           "subsurfaceScattering.transmissionTint": [0.75, 0.9, 0.45], "subsurfaceScattering.transmissionScale": 1.5,
-           # the engine tints light coming through with the scatter colour too; its default is skin (orange-red),
-           # which turned every crown rust-brown in the sun
-           "subsurfaceScattering.scatterColor": [0.55, 0.85, 0.3]}
+           "subsurfaceScattering.transmissionTint": [0.32, 0.5, 0.12], "subsurfaceScattering.transmissionScale": 0.6,
+           # the engine fades light coming through by the scatter colour, per channel: any colour other than white
+           # loses blue first and turned sunlit cards orange (its skin default red-orange)
+           "subsurfaceScattering.scatterColor": [1.0, 1.0, 1.0]}
 
 
 SHADES = (1.0, 0.72, 0.5, 0.34)   # foliage cards from the sunlit outside of a crown to its shaded heart
