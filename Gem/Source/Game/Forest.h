@@ -26,6 +26,9 @@ namespace IronHorizon
         Forest& operator=(const Forest&) = delete;
 
         bool Load(const char* path);
+        // The far stand-ins (Tools/make_forest.py far_forest.bin): a flat picture of each tree, over the whole map,
+        // drawn past where the real trees stop, one mesh per 512 m cell, built as the camera comes in range.
+        bool LoadFar(const char* path);
         // Streams cells in and out round the camera (a few cells a frame, nearest first).
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
@@ -42,6 +45,8 @@ namespace IronHorizon
         struct Cell { int ring = 0; AZStd::vector<Handle> handles; };
 
         void Show(int cell, int ring);
+        void UpdateFar(const AZ::Vector3& camera);
+        void BuildFar(int cell);
         void Hide(int cell);
         AZ::Data::Asset<AZ::RPI::MaterialAsset> QueueMaterial(const AZStd::string& path);
         bool MaterialsReady();   // true once every material has loaded (or failed); never blocks a frame
@@ -60,5 +65,16 @@ namespace IronHorizon
         float m_near = 550.0f, m_far = 1500.0f;
         int m_thin = 4;
         int m_drawn = 0;
+
+        struct FarCell { bool built = false; bool shown = false; AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; };
+        float m_farCellSize = 512.0f, m_farOriginX = 0.0f, m_farOriginY = 0.0f;
+        int m_farCellsX = 0, m_farCellsY = 0;
+        float m_farSize[Kinds][2] = {};          // each kind's picture: width, height (m)
+        AZStd::vector<uint32_t> m_farOffsets;
+        AZStd::vector<Tree> m_farTrees;
+        AZStd::unordered_map<int, FarCell> m_farCells;
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_farAsset[Seasons];
+        AZ::Data::Instance<AZ::RPI::Material> m_farMaterial[Seasons];
+        float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };
 }

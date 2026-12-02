@@ -36,6 +36,10 @@ namespace IronHorizon
     Forest::Forest(AZ::Render::MeshFeatureProcessorInterface* meshes)
         : m_meshes(meshes)
     {
+        for (int s = 0; s < Seasons; ++s)
+        {
+            m_farAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/trees/fartrees%s.azmaterial", ForestSeasons[s]));
+        }
         for (int k = 0; k < Kinds; ++k)
         {
             for (int v = 0; v < Variants; ++v)
@@ -59,8 +63,33 @@ namespace IronHorizon
         }
     }
 
+    namespace
+    {
+        bool ReadForestFile(const char* path, const char* magic, AZStd::vector<char>& data)
+        {
+            char resolved[1024] = {};
+            if (auto* io = AZ::IO::FileIOBase::GetInstance())
+            {
+                io->ResolvePath(path, resolved, sizeof(resolved));
+            }
+            AZ::IO::SystemFile file;
+            if (!file.Open(resolved, AZ::IO::SystemFile::SF_OPEN_READ_ONLY))
+            {
+                AZ_Warning("IronHorizon", false, "Forest: can't open %s", resolved);
+                return false;
+            }
+            data.resize(file.Length());
+            file.Read(data.size(), data.data());
+            return data.size() >= 28 && memcmp(data.data(), magic, 4) == 0;
+        }
+    }
+
     Forest::~Forest()
     {
+        for (auto& [id, far] : m_farCells)
+        {
+            if (far.built) m_meshes->ReleaseMesh(far.mesh);
+        }
         for (auto& [id, cell] : m_cells)
         {
             for (Handle& h : cell.handles)
@@ -90,6 +119,14 @@ namespace IronHorizon
         {
             return !a.GetId().IsValid() || a.IsReady() || a.IsError();
         };
+        for (int s = 0; s < Seasons; ++s)
+        {
+            if (!settled(m_farAsset[s])) return false;
+        }
+        for (int s = 0; s < Seasons; ++s)
+        {
+            if (m_farAsset[s].IsReady()) m_farMaterial[s] = AZ::RPI::Material::FindOrCreate(m_farAsset[s]);
+        }
         for (int k = 0; k < Kinds; ++k)
         {
             if (!settled(m_barkAsset[k])) return false;
@@ -212,7 +249,12 @@ namespace IronHorizon
 
     void Forest::Update(const AZ::Vector3& camera)
     {
-        if (m_trees.empty() || !m_meshes || !MaterialsReady())
+        if (!m_meshes || !MaterialsReady())
+        {
+            return;
+        }
+        UpdateFar(camera);
+        if (m_trees.empty())
         {
             return;
         }
@@ -281,6 +323,13 @@ namespace IronHorizon
     void Forest::SetSeason(int season)
     {
         m_season = AZStd::clamp(season, 0, Seasons - 1);
+        for (auto& [id, far] : m_farCells)
+        {
+            if (far.built && m_farMaterial[m_season])
+            {
+                m_meshes->SetCustomMaterials(far.mesh, m_farMaterial[m_season]);
+            }
+        }
         for (auto& [id, cell] : m_cells)
         {
             for (Handle& h : cell.handles)
@@ -300,5 +349,182 @@ namespace IronHorizon
         if (args.size() > 2) m_thin = AZStd::clamp(atoi(args[2].c_str()), 1, 50);
         return AZStd::string::format("every tree to %.0f m, one in %d to %.0f m; %d meshes drawn of %zu trees",
             m_near, m_thin, m_far, m_drawn, m_trees.size());
+    }
+}
+
+namespace IronHorizon
+{
+    bool Forest::LoadFar(const char* path)
+    {
+        AZStd::vector<char> data;
+        if (!ReadForestFile(path, "IHFF", data))
+        {
+            return false;
+        }
+        int version = 0;
+        memcpy(&version, &data[4], 4);
+        memcpy(&m_farCellSize, &data[8], 4);
+        memcpy(&m_farOriginX, &data[12], 4);
+        memcpy(&m_farOriginY, &data[16], 4);
+        memcpy(&m_farCellsX, &data[20], 4);
+        memcpy(&m_farCellsY, &data[24], 4);
+        const size_t sizesAt = 28, offsetsAt = sizesAt + Kinds * 8;
+        const size_t cells = size_t(m_farCellsX) * m_farCellsY;
+        const size_t treesAt = offsetsAt + (cells + 1) * 4;
+        if (version != 1 || data.size() < treesAt)
+        {
+            return false;
+        }
+        memcpy(m_farSize, &data[sizesAt], Kinds * 8);
+        m_farOffsets.resize(cells + 1);
+        memcpy(m_farOffsets.data(), &data[offsetsAt], (cells + 1) * 4);
+        m_farTrees.resize((data.size() - treesAt) / sizeof(Tree));
+        memcpy(m_farTrees.data(), &data[treesAt], m_farTrees.size() * sizeof(Tree));
+        AZ_Printf("IronHorizon", "Forest: %zu far stand-ins in %d x %d cells", m_farTrees.size(), m_farCellsX, m_farCellsY);
+        return true;
+    }
+
+    void Forest::BuildFar(int cell)
+    {
+        FarCell& far = m_farCells[cell];
+        far.built = true;
+        const uint32_t first = m_farOffsets[cell], last = m_farOffsets[cell + 1];
+        const AZ::Data::Instance<AZ::RPI::Material>& material = m_farMaterial[m_season];
+        if (first == last || !material)
+        {
+            far.built = false;
+            far.shown = false;
+            return;
+        }
+        // Each stand-in: two pictures crossed at right angles, turned its own way, standing on its foot.
+        const int cx = cell % m_farCellsX, cy = cell / m_farCellsX;
+        const float x0 = m_farOriginX + cx * m_farCellSize, y0 = m_farOriginY + cy * m_farCellSize;
+        const uint32_t count = last - first;
+        AZStd::vector<float> positions, normals, tangents, bitangents, uvs;
+        AZStd::vector<uint32_t> indices;
+        positions.reserve(count * 24);
+        AZ::Aabb box = AZ::Aabb::CreateNull();
+        for (uint32_t i = first; i < last; ++i)
+        {
+            const Tree& t = m_farTrees[i];
+            const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1);
+            const float size = 0.55f + 0.04f * (t.yawSize & 15);
+            const float w = m_farSize[kind][0] * size, h = m_farSize[kind][1] * size;
+            const AZ::Vector3 foot(x0 + t.x / 65535.0f * m_farCellSize, y0 + t.y / 65535.0f * m_farCellSize, t.z / 50.0f - 100.0f);
+            const float yaw = (t.yawSize >> 4) / 16.0f * 3.14159265f;
+            const float u0 = float(kind % 4) / 4.0f, u1 = u0 + 0.25f;
+            const float v0 = float(kind / 4) * 0.25f, v1 = v0 + 0.25f;
+            for (int q = 0; q < 2; ++q)
+            {
+                const float a = yaw + q * 1.5707963f;
+                const AZ::Vector3 side(std::cos(a) * w * 0.5f, std::sin(a) * w * 0.5f, 0.0f);
+                const AZ::Vector3 up(0.0f, 0.0f, h);
+                const AZ::Vector3 corners[4] = {foot - side, foot + side, foot + side + up, foot - side + up};
+                const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v1, v1, v0, v0};
+                // lit as a crown, mostly from above (not as a flat board)
+                AZ::Vector3 n = AZ::Vector3(-std::sin(a), std::cos(a), 0.0f) * 0.35f + AZ::Vector3(0, 0, 1);
+                n.Normalize();
+                const AZ::Vector3 tan = side.GetNormalized();
+                const AZ::Vector3 bit = n.Cross(tan);
+                const uint32_t base = uint32_t(positions.size() / 3);
+                for (int c = 0; c < 4; ++c)
+                {
+                    positions.insert(positions.end(), {corners[c].GetX(), corners[c].GetY(), corners[c].GetZ()});
+                    normals.insert(normals.end(), {n.GetX(), n.GetY(), n.GetZ()});
+                    tangents.insert(tangents.end(), {tan.GetX(), tan.GetY(), tan.GetZ(), 1.0f});
+                    bitangents.insert(bitangents.end(), {bit.GetX(), bit.GetY(), bit.GetZ()});
+                    uvs.insert(uvs.end(), {cu[c], cv[c]});
+                    box.AddPoint(corners[c]);
+                }
+                indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            }
+        }
+        const uint32_t verts = uint32_t(positions.size() / 3), icount = uint32_t(indices.size());
+        const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
+        AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
+            azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelLodAssetCreator lodCreator;
+        lodCreator.Begin(lodId);
+        lodCreator.BeginMesh();
+        lodCreator.SetMeshAabb(box);
+        lodCreator.SetMeshMaterialSlot(0);
+        lodCreator.SetMeshIndexBuffer({MakeBuffer(indices.data(), icount, sizeof(uint32_t)),
+                                       AZ::RHI::BufferViewDescriptor::CreateTyped(0, icount, AZ::RHI::Format::R32_UINT)});
+        auto stream = [&](const char* semantic, const AZStd::vector<float>& data, uint32_t floats, AZ::RHI::Format format)
+        {
+            lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
+                {MakeBuffer(data.data(), verts, floats * sizeof(float)), AZ::RHI::BufferViewDescriptor::CreateTyped(0, verts, format)});
+        };
+        stream("POSITION", positions, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("NORMAL", normals, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("TANGENT", tangents, 4, AZ::RHI::Format::R32G32B32A32_FLOAT);
+        stream("BITANGENT", bitangents, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("UV", uvs, 2, AZ::RHI::Format::R32G32_FLOAT);
+        lodCreator.EndMesh();
+        lodCreator.End(lod);
+        const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
+        AZ::Data::Asset<AZ::RPI::ModelAsset> model = AZ::Data::AssetManager::Instance().CreateAsset(modelId,
+            azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelAssetCreator modelCreator;
+        modelCreator.Begin(modelId);
+        modelCreator.SetName(AZStd::string::format("FarForest%d", cell));
+        AZ::RPI::ModelMaterialSlot slot;
+        slot.m_stableId = 0;
+        slot.m_displayName = AZ::Name("far trees");
+        slot.m_defaultMaterialAsset = m_farAsset[m_season];
+        modelCreator.AddMaterialSlot(slot);
+        modelCreator.AddLodAsset(AZStd::move(lod));
+        modelCreator.End(model);
+        AZ::Render::MeshHandleDescriptor desc(model, material);
+        desc.m_isRayTracingEnabled = false;
+        far.mesh = m_meshes->AcquireMesh(desc);
+        m_meshes->SetTransform(far.mesh, AZ::Transform::CreateIdentity());
+        far.shown = true;
+    }
+
+    void Forest::UpdateFar(const AZ::Vector3& camera)
+    {
+        if (m_farTrees.empty())
+        {
+            return;
+        }
+        const float fx = (camera.GetX() - m_farOriginX) / m_farCellSize, fy = (camera.GetY() - m_farOriginY) / m_farCellSize;
+        int builds = 0;
+        struct Want { float d; int cell; };
+        AZStd::vector<Want> toBuild;
+        for (int cy = 0; cy < m_farCellsY; ++cy)
+        {
+            for (int cx = 0; cx < m_farCellsX; ++cx)
+            {
+                const int cell = cy * m_farCellsX + cx;
+                if (m_farOffsets[cell] == m_farOffsets[cell + 1])
+                {
+                    continue;
+                }
+                const float dx = AZStd::max(0.0f, std::fabs(cx + 0.5f - fx) - 0.5f) * m_farCellSize;
+                const float dy = AZStd::max(0.0f, std::fabs(cy + 0.5f - fy) - 0.5f) * m_farCellSize;
+                const float d = std::sqrt(dx * dx + dy * dy);
+                const bool want = d >= m_farStart && d < m_farEnd;
+                auto it = m_farCells.find(cell);
+                if (want && (it == m_farCells.end() || !it->second.built))
+                {
+                    toBuild.push_back({d, cell});
+                }
+                else if (it != m_farCells.end() && it->second.built && it->second.shown != want)
+                {
+                    it->second.shown = want;
+                    m_meshes->SetVisible(it->second.mesh, want);
+                }
+            }
+        }
+        AZStd::sort(toBuild.begin(), toBuild.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        for (const Want& w : toBuild)
+        {
+            if (builds++ >= 2)   // two cells a frame: no hitch
+            {
+                break;
+            }
+            BuildFar(w.cell);
+        }
     }
 }

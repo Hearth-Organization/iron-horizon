@@ -544,7 +544,9 @@ namespace IronHorizon
                     console->PerformCommand("r_meshInstancingEnabled true");
                 }
                 m_forest = AZStd::make_unique<Forest>(meshes);
-                if (!m_forest->Load("@projectroot@/Assets/World/forest.bin"))
+                const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
+                const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
+                if (!near && !far)
                 {
                     m_forest.reset();
                 }

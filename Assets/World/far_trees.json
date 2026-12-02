@@ -1,0 +1,81 @@
+{
+ "kinds": [
+  "Lodgepole",
+  "Ponderosa",
+  "Spruce",
+  "DouglasFir",
+  "Aspen",
+  "Birch",
+  "RedOak",
+  "WhiteOak",
+  "SugarMaple",
+  "RedMaple",
+  "Cottonwood"
+ ],
+ "cell": [
+  256,
+  512
+ ],
+ "cols": 4,
+ "atlas": [
+  1024,
+  2048
+ ],
+ "sizes": {
+  "Lodgepole": {
+   "height": 24.86,
+   "width": 12.43,
+   "tree": 24.37
+  },
+  "Ponderosa": {
+   "height": 34.7,
+   "width": 17.35,
+   "tree": 34.02
+  },
+  "Spruce": {
+   "height": 29.64,
+   "width": 14.82,
+   "tree": 29.06
+  },
+  "DouglasFir": {
+   "height": 35.76,
+   "width": 17.88,
+   "tree": 35.06
+  },
+  "Aspen": {
+   "height": 14.27,
+   "width": 7.14,
+   "tree": 13.99
+  },
+  "Birch": {
+   "height": 17.69,
+   "width": 8.84,
+   "tree": 16.53
+  },
+  "RedOak": {
+   "height": 27.5,
+   "width": 13.75,
+   "tree": 19.49
+  },
+  "WhiteOak": {
+   "height": 30.76,
+   "width": 15.38,
+   "tree": 18.05
+  },
+  "SugarMaple": {
+   "height": 25.32,
+   "width": 12.66,
+   "tree": 20.38
+  },
+  "RedMaple": {
+   "height": 18.85,
+   "width": 9.42,
+   "tree": 12.03
+  },
+  "Cottonwood": {
+   "height": 43.38,
+   "width": 21.69,
+   "tree": 24.17
+  }
+ }
+}

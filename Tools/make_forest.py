@@ -34,6 +34,9 @@ VARIANTS = 3                                 # make_trees.py samples: <Kind>0..2
 SPACING = 6.5                                # m between stems in full forest (about 240 trees a hectare)
 REACH = 1600.0                               # trees this far from the line
 CELL = 64.0
+FAR_OUT = mw.ROOT / "Assets" / "World" / "far_forest.bin"
+FAR_SPACING = 20.0                           # far stand-ins: one for every ~9 real trees, over the whole map
+FAR_CELL = 512.0                             # each far cell is one mesh in the game
 TREE_LINE = (700.0, 820.0)
 
 
@@ -102,31 +105,26 @@ def fields(h, lo, cell, pts):
 LOW_MEADOW = 4.0   # below this height the valley floor is wet meadow
 
 
-def main():
-    h, lo, cell = load_heights()
-    pts = mw.line_points()
-    print("fields over", h.shape, "cells of %.2f m" % cell, flush=True)
-    density, w, dist, inside, slope = fields(h, lo, cell, pts)
-    rng = np.random.default_rng(1869)
+def scatter(h, lo, cell, density, weights, dist, slope, spacing, reach, seed):
+    """Stems on a jittered grid `spacing` apart, kept where the forest is that thick (and within `reach` of the line):
+    rows of x, y, z (foot), kind, variant, yaw (0..15), size (0..15)."""
+    rng = np.random.default_rng(seed)
     ny, nx = h.shape
     size = np.array([nx, ny]) * cell
-    # stems on a jittered grid, kept where the forest is that thick
-    gx = np.arange(lo[0] + SPACING / 2, lo[0] + size[0], SPACING)
-    gy = np.arange(lo[1] + SPACING / 2, lo[1] + size[1], SPACING)
+    gx = np.arange(lo[0] + spacing / 2, lo[0] + size[0], spacing)
+    gy = np.arange(lo[1] + spacing / 2, lo[1] + size[1], spacing)
     trees = []
-    weights = np.stack([w[k] for k in KINDS], -1)
     for y in gy:
-        P = np.c_[gx + rng.uniform(-0.45, 0.45, len(gx)) * SPACING, np.full(len(gx), y) + rng.uniform(-0.45, 0.45, len(gx)) * SPACING]
+        P = np.c_[gx + rng.uniform(-0.45, 0.45, len(gx)) * spacing, np.full(len(gx), y) + rng.uniform(-0.45, 0.45, len(gx)) * spacing]
         i = np.clip(((P[:, 1] - lo[1]) / cell).astype(int), 0, ny - 1)
         j = np.clip(((P[:, 0] - lo[0]) / cell).astype(int), 0, nx - 1)
-        keep = (dist[i, j] < REACH) & (rng.random(len(P)) < density[i, j])
+        keep = (dist[i, j] < reach) & (rng.random(len(P)) < density[i, j])
         if not keep.any():
             continue
         P, i, j = P[keep], i[keep], j[keep]
         wk = weights[i, j] + 1e-6
         cum = np.cumsum(wk / wk.sum(1, keepdims=True), 1)
         kind = (rng.random(len(P))[:, None] > cum).sum(1).clip(0, len(KINDS) - 1)
-        # the terrain's own surface there (bilinear between cell middles, as the engine draws it), a little below
         f = (P - lo) / cell - 0.5
         f0 = np.floor(f).astype(int)
         t = f - f0
@@ -135,29 +133,52 @@ def main():
         z = (h[a0, b0] * (1 - t[:, 0]) + h[a0, b1] * t[:, 0]) * (1 - t[:, 1]) + \
             (h[a1, b0] * (1 - t[:, 0]) + h[a1, b1] * t[:, 0]) * t[:, 1] - 0.3 - slope[i, j] * 0.6
         trees.append(np.c_[P, z, kind, rng.integers(0, VARIANTS, len(P)), rng.integers(0, 16, len(P)),
-                           # mostly grown trees, some young ones
-                           np.clip(np.round(rng.beta(4, 1.6, len(P)) * 15), 0, 15)])
-    T = np.concatenate(trees)
-    ncx, ncy = int(np.ceil(size[0] / CELL)), int(np.ceil(size[1] / CELL))
-    cx = ((T[:, 0] - lo[0]) // CELL).astype(int)
-    cy = ((T[:, 1] - lo[1]) // CELL).astype(int)
+                           np.clip(np.round(rng.beta(4, 1.6, len(P)) * 15), 0, 15)])   # mostly grown, some young
+    return np.concatenate(trees)
+
+
+def write_cells(path, magic, T, lo, size, cell_size, extra=b""):
+    """Trees sorted into square cells: header, (cells + 1) uint32 offsets, then 8 bytes a tree."""
+    ncx, ncy = int(np.ceil(size[0] / cell_size)), int(np.ceil(size[1] / cell_size))
+    cx = ((T[:, 0] - lo[0]) // cell_size).astype(int)
+    cy = ((T[:, 1] - lo[1]) // cell_size).astype(int)
     cid = cy * ncx + cx
     order = np.argsort(cid, kind="stable")
     T, cid, cx, cy = T[order], cid[order], cx[order], cy[order]
     offsets = np.searchsorted(cid, np.arange(ncx * ncy + 1)).astype(np.uint32)
     rec = np.zeros(len(T), dtype=[("x", "<u2"), ("y", "<u2"), ("z", "<u2"), ("kv", "u1"), ("ys", "u1")])
-    rec["x"] = np.clip((T[:, 0] - lo[0] - cx * CELL) / CELL * 65535, 0, 65535)
-    rec["y"] = np.clip((T[:, 1] - lo[1] - cy * CELL) / CELL * 65535, 0, 65535)
+    rec["x"] = np.clip((T[:, 0] - lo[0] - cx * cell_size) / cell_size * 65535, 0, 65535)
+    rec["y"] = np.clip((T[:, 1] - lo[1] - cy * cell_size) / cell_size * 65535, 0, 65535)
     rec["z"] = np.clip((T[:, 2] + 100) * 50, 0, 65535)
     rec["kv"] = T[:, 3].astype(int) * 4 + T[:, 4].astype(int)
     rec["ys"] = T[:, 5].astype(int) * 16 + T[:, 6].astype(int)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with open(OUT, "wb") as fh:
-        fh.write(b"IHFR" + struct.pack("<ifffii", 1, CELL, lo[0], lo[1], ncx, ncy))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(magic + struct.pack("<ifffii", 1, cell_size, lo[0], lo[1], ncx, ncy) + extra)
         fh.write(offsets.tobytes())
         fh.write(rec.tobytes())
+    return len(T)
+
+
+def main():
+    h, lo, cell = load_heights()
+    pts = mw.line_points()
+    print("fields over", h.shape, "cells of %.2f m" % cell, flush=True)
+    density, w, dist, inside, slope = fields(h, lo, cell, pts)
+    ny, nx = h.shape
+    size = np.array([nx, ny]) * cell
+    weights = np.stack([w[k] for k in KINDS], -1)
+    T = scatter(h, lo, cell, density, weights, dist, slope, SPACING, REACH, 1869)
+    write_cells(OUT, b"IHFR", T, lo, size, CELL)
+    # far away: stand-ins over the whole map (every mountainside, not just near the line), sparser; each kind's
+    # picture size (make_impostors.py) goes in the header so the stand-ins are the trees' real size
+    far_sizes = json.load(open(mw.ROOT / "Assets" / "World" / "far_trees.json"))["sizes"]
+    extra = b"".join(struct.pack("<ff", far_sizes[k]["width"], far_sizes[k]["height"]) for k in KINDS)
+    F = scatter(h, lo, cell, density, weights, dist, slope, FAR_SPACING, 1e9, 1870)
+    nfar = write_cells(FAR_OUT, b"IHFF", F, lo, size, FAR_CELL, extra)
     counts = np.bincount(T[:, 3].astype(int), minlength=len(KINDS))
-    print("trees:", len(T), dict(zip(KINDS, counts.tolist())), "file %.1f MB" % (OUT.stat().st_size / 1e6))
+    print("trees:", len(T), dict(zip(KINDS, counts.tolist())), "file %.1f MB" % (OUT.stat().st_size / 1e6),
+          "; far stand-ins:", nfar, "%.1f MB" % (FAR_OUT.stat().st_size / 1e6))
 
 
 if __name__ == "__main__":
