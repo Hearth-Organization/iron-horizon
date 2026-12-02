@@ -119,9 +119,19 @@ float4 SampleTexture(uint index, in MaterialContext materialContext)
     float f = frac(k);
     float2 offsetA = sin(float2(3.0, 7.0) * ia);
     float2 offsetB = sin(float2(3.0, 7.0) * (ia + 1.0));
-    float4 a = Bindless::GetTexture2D(NonUniformResourceIndex(index)).SampleGrad(TerrainMaterialSrg::m_detailSampler, materialContext.m_uv + offsetA, materialContext.m_ddx, materialContext.m_ddy);
-    float4 b = Bindless::GetTexture2D(NonUniformResourceIndex(index)).SampleGrad(TerrainMaterialSrg::m_detailSampler, materialContext.m_uv + offsetB, materialContext.m_ddx, materialContext.m_ddy);
-    return lerp(a, b, smoothstep(0.2, 0.8, f));
+    // one read where a cell's own offset holds (most of the ground), two only in the narrow seams between cells: the
+    // first version read twice everywhere and the start-up pass that builds the ground's textures ran so long the
+    // graphics driver gave up ("device lost")
+    float w = smoothstep(0.42, 0.58, f);
+    float2 uv = materialContext.m_uv + (w < 0.5 ? offsetA : offsetB);
+    float4 a = Bindless::GetTexture2D(NonUniformResourceIndex(index)).SampleGrad(TerrainMaterialSrg::m_detailSampler, uv, materialContext.m_ddx, materialContext.m_ddy);
+    if (w > 0.0 && w < 1.0)
+    {
+        float2 uvOther = materialContext.m_uv + (w < 0.5 ? offsetB : offsetA);
+        float4 b = Bindless::GetTexture2D(NonUniformResourceIndex(index)).SampleGrad(TerrainMaterialSrg::m_detailSampler, uvOther, materialContext.m_ddx, materialContext.m_ddy);
+        a = lerp(a, b, w < 0.5 ? w : 1.0 - w);
+    }
+    return a;
 }
 
 float3 GetDetailColor(in MaterialContext materialContext, in float3 macroColor)
