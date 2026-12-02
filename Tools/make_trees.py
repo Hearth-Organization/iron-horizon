@@ -358,6 +358,11 @@ def leaf_card(shape, season, rng, n=512):
     return img
 
 
+SCANNED = Path(__file__).resolve().parents[1] / "Assets" / "Textures" / "Scanned"
+SCANNED_BARK = {"Lodgepole": "pine_bark", "Ponderosa": "pine_bark", "RedOak": "jolcham_oak_bark_01",
+                "WhiteOak": "jolcham_oak_bark_01"}   # photo-scanned bark where we have a real match
+
+
 def write_material(name, values, enhanced=False):
     """A material file; enhanced: the engine's EnhancedPBR type, which lets light through thin things (leaves)."""
     MAT.mkdir(parents=True, exist_ok=True)
@@ -394,9 +399,21 @@ def textures():
         col, nrm = bark(s["bark"], rng)
         col.save(TEX / f"bark_{s['bark']}.png")
         nrm.save(TEX / f"bark_{s['bark']}_normal.png")
-        write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
-                                       "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
-                                       "roughness.factor": 0.9, "metallic.factor": 0.0})
+        scanned = SCANNED_BARK.get(kind)
+        if scanned and (SCANNED / scanned / f"{scanned}_diff.jpg").exists():
+            # photo-scanned bark (Tools/get_scanned_textures.py), at its real size: the trunk's UVs run one unit per
+            # 0.5 m round and per 2 m up (see tube()), the scan is about 2 m across
+            size = float((SCANNED / scanned / "size.txt").read_text())
+            write_material(f"Bark{kind}", {
+                "baseColor.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_diff.jpg",
+                "normal.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_nor.jpg",
+                "roughness.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_rough.jpg",
+                "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{scanned}/{scanned}_ao.jpg",
+                "metallic.factor": 0.0, "uv.tileU": round(0.5 / size, 4), "uv.tileV": round(2.0 / size, 4)})
+        else:
+            write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
+                                           "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
+                                           "roughness.factor": 0.9, "metallic.factor": 0.0})
         for season in SEASONS:
             stem = foliage_texture(kind, season)
             if stem not in done:

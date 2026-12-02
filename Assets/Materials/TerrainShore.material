@@ -1,0 +1,21 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+        ],
+        "baseColor.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_diff.jpg",
+        "normal.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_nor.jpg",
+        "roughness.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_rough.jpg",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_ao.jpg",
+        "parallax.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_disp.jpg",
+        "parallax.factor": 0.04,
+        "metallic.factor": 0.0,
+        "uv.tileU": 0.3448,
+        "uv.tileV": 0.3448
+    }
+}

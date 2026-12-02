@@ -40,7 +40,7 @@ def main(pixels=4096, masks_only=False):
     if masks_only:   # the heights as they are: just what the ground is made of again
         import make_forest as mf
         heights = mf.load_heights()[0].astype(np.float32)
-    for j in range(0 if masks_only else ny, ny):                      # a row at a time keeps memory down
+    for j in range(ny if masks_only else 0, ny):                      # a row at a time keeps memory down
         y = lo[1] + (j + 0.5) * cell
         P = np.stack([xs, np.full(nx, y)], 1)
         heights[j] = m.ground(P, spans)[0]
@@ -63,16 +63,39 @@ def main(pixels=4096, masks_only=False):
     density, _, dist, inside, steep = mf.fields(heights, lo, cell, pts)
     rock = mf.smooth((steep - 0.75) / 0.4)
     alpine = mf.smooth((heights - 850.0) / 90.0) * (1 - rock)
-    shore = mf.smooth((inside + 14.0) / 8.0) * (1 - rock)
+    shore = mf.smooth((inside + 5.0) / 3.0) * (1 - rock)   # a narrow beach, then the lake bed
     forest = mf.smooth((density - 0.15) / 0.3) * (1 - rock) * (1 - alpine) * (1 - shore)
     meadow = np.clip(1 - rock - alpine - shore - forest, 0, 1)
     masks = {"rock": rock, "snow": alpine, "shore": shore, "forest": forest, "meadow": meadow}
     for name, mask in masks.items():
         Image.fromarray(np.round(mask * 255).astype(np.uint8)[::-1]).save(OUT / (name + "_gsi.png"))
-    # from afar: the forest canopy's dark green, meadow grass, rock, snow, the shore's grey gravel (summer)
-    tones = {"rock": (0.33, 0.31, 0.29), "snow": (0.90, 0.92, 0.96), "shore": (0.45, 0.43, 0.40),
-             "forest": (0.10, 0.16, 0.09), "meadow": (0.30, 0.38, 0.17)}
-    colour = sum(np.array(tones[k]) * masks[k][..., None] for k in masks)
+    # From afar (the colour map, Frostbite's "colormap"): each surface's own scanned colour, so near and far match,
+    # with real variation laid over it: dry and green patches in the meadows, greener in the wet hollows and by the
+    # water, darker under thick trees, lichen-dark and pale rock, and a large slow variation so no two hillsides match.
+    scan = json.load(open(mw.ROOT / "Assets" / "World" / "scanned_colours.json"))
+    c = lambda k: np.array(scan[k], np.float32)
+    ny_, nx_ = heights.shape
+    xs_ = (lo[0] + (np.arange(nx_) + 0.5) * cell).astype(np.float64)
+
+    def noise(seed, scale):
+        """value noise over the whole map, a band of rows at a time (all at once runs out of memory)"""
+        out = np.zeros(heights.shape, np.float32)
+        for j0 in range(0, ny_, 256):
+            ys_ = lo[1] + (np.arange(j0, min(j0 + 256, ny_)) + 0.5) * cell
+            X, Y = np.meshgrid(xs_, ys_)
+            out[j0:j0 + len(ys_)] = mw.value_noise(X.ravel(), Y.ravel(), seed, scale).reshape(X.shape)
+        return out
+    dry = np.clip(noise(201, 260) * 1.5 + 0.2 - mf.smooth((inside + 300.0) / 300.0) * 0.6, 0, 1)[..., None]
+    # grass seen from afar is greener than a close-up photo of its soil and stalks (the blades stand up and hide it)
+    meadow_c = (c("sparse_grass") * (1 - dry) + c("grass_ground") * dry) * np.array([0.85, 1.2, 0.7], np.float32)
+    # a forest from afar is mostly canopy (dark green) with the floor showing through the gaps
+    canopy = np.array([0.035, 0.06, 0.03], np.float32)
+    thick = np.clip(density, 0, 1)[..., None]
+    forest_c = canopy * thick + c("forest_leaves_04") * 0.5 * (1 - thick)
+    rock_c = c("mossy_rock") * (0.85 + 0.3 * noise(202, 90))[..., None]
+    tones = {"rock": rock_c, "snow": c("snow_02"), "shore": c("river_small_rocks"), "forest": forest_c, "meadow": meadow_c}
+    colour = sum(np.broadcast_to(tones[k], heights.shape + (3,)) * masks[k][..., None] for k in masks)
+    colour = colour * (0.85 + 0.3 * (noise(203, 1400) * 0.5 + 0.5))[..., None]   # whole hillsides a little lighter or darker
     colour *= (0.94 + 0.06 * (heights / max(zmax, 1.0)))[..., None]
     Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).save(OUT / "macro_basecolor.png")
     # A hole in the ground round each tunnel mouth, where make_world.py's fine mouth ground lies instead (the rock cut

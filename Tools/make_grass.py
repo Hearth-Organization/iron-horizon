@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 import make_world as mw  # noqa: E402
 
 TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
-N = 2048
+N = 4096
 SEASON_COLOURS = {"Spring": (0.16, 0.38, 0.06), "Summer": (0.14, 0.30, 0.05), "Autumn": (0.42, 0.36, 0.15),
                   "Winter": (0.40, 0.35, 0.24)}
 
@@ -44,7 +44,7 @@ def density_map():
     for di in range(-2, 3):
         for dj in range(-2, 3):
             i, j = np.clip(i0 + di, 0, N - 1), np.clip(j0 + dj, 0, N - 1)
-            close = np.hypot(xs[j] - dense[:, 0], ys[i] - dense[:, 1]) < 7.0 + cell * 0.7
+            close = np.hypot(xs[j] - dense[:, 0], ys[i] - dense[:, 1]) < 4.5 + cell * 0.5   # the ballast and its shoulder
             near[i[close], j[close]] = True
     grass[near] = 0
     out = mw.ROOT / "Assets" / "World" / "grass.bin"

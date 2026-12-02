@@ -30,8 +30,67 @@ def _flat_normals(pos, tris):
     return [n or (0.0, 0.0, 1.0) for n in nrm]
 
 
+LOD_CELLS = (60.0, 18.0)   # lower levels: the part's size over this many cells across, vertices in a cell merged
+LOD_MIN_TRIANGLES = 1500   # smaller parts are cheap enough as they are
+
+
+def lower_detail(positions, triangles, uvs, normals, cells):
+    """A cheaper version of a mesh for far away (vertex clustering): vertices in the same small cube become one, and
+    triangles that collapse are dropped. Shape and size stay; fine detail goes."""
+    import numpy as np
+    P = np.asarray(positions, float)
+    lo, hi = P.min(0), P.max(0)
+    size = max(float(np.max(hi - lo)), 1e-6) / cells
+    key = np.floor((P - lo) / size).astype(np.int64)
+    key = (key[:, 0] * 1000003 + key[:, 1]) * 1000003 + key[:, 2]
+    _, first, cluster = np.unique(key, return_index=True, return_inverse=True)
+    count = np.bincount(cluster)
+    centre = np.stack([np.bincount(cluster, P[:, k]) / count for k in range(3)], 1)
+    T = cluster[np.asarray(triangles, np.int64)]
+    keep = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])
+    T = np.unique(T[keep], axis=0)
+    pos = [tuple(c) for c in centre]
+    uv = [tuple(uvs[i]) for i in first] if uvs else None
+    nrm = [tuple(normals[i]) for i in first] if normals is not None else None
+    return pos, [tuple(int(i) for i in t) for t in T], uv, nrm
+
+
 def write(path, positions, triangles, uvs=None, normals=None, name="part"):
-    """positions [(x,y,z)], triangles [(a,b,c)] counter-clockwise seen from outside, uvs [(u,v)] with v up."""
+    """positions [(x,y,z)], triangles [(a,b,c)] counter-clockwise seen from outside, uvs [(u,v)] with v up.
+    Parts with many triangles get lower levels of detail too (name_lod1, name_lod2), for far away."""
+    levels = [(positions, triangles, uvs, normals)]
+    if len(triangles) >= LOD_MIN_TRIANGLES:
+        for cells in LOD_CELLS:
+            low = lower_detail(positions, triangles, uvs, normals, cells)
+            if 0 < len(low[1]) < len(levels[-1][1]) * 0.8:
+                levels.append(low)
+    _write_levels(path, levels, name)
+
+
+def _write_levels(path, levels, name):
+    nodes, meshes, accessors, views, binary = [], [], [], [], b""
+    for level, (positions, triangles, uvs, normals) in enumerate(levels):
+        part = name if level == 0 else f"{name}_lod{level}"
+        acc, binary = _mesh(positions, triangles, uvs, normals, views, accessors, binary)
+        meshes.append({"name": part, "primitives": [{"attributes": {"POSITION": acc, "NORMAL": acc + 1, "TEXCOORD_0": acc + 2},
+                                                     "indices": acc + 3, "material": 0}]})
+        nodes.append({"mesh": level, "name": part})
+    doc = {
+        "asset": {"version": "2.0", "generator": "Iron Horizon content importer"},
+        "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes,
+        "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.8, 0.8, 1.0]}}],
+        "meshes": meshes, "buffers": [{"byteLength": len(binary)}], "bufferViews": views, "accessors": accessors,
+    }
+    js = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")
+    total = 12 + 8 + len(js) + 8 + len(binary)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, total))
+        f.write(struct.pack("<I4s", len(js), b"JSON") + js)
+        f.write(struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+
+
+def _mesh(positions, triangles, uvs, normals, views, accessors, binary):
+    """Adds one mesh's buffers and accessors; returns the index of its first accessor and the grown binary."""
     # turned half round about z first, as Tools/make_world.py turns its FBX files: the engine reads them that way
     pos = [(-float(x), float(z), float(y)) for x, y, z in positions]
     if normals is None:
@@ -49,33 +108,19 @@ def write(path, positions, triangles, uvs=None, normals=None, name="part"):
         b"".join(struct.pack("<2f", *t) for t in tex),
         struct.pack("<%d%s" % (len(idx), "I" if big else "H"), *idx),
     ]
-    views, offset, binary = [], 0, b""
+    first_view = len(views)
     for i, blob in enumerate(blobs):
         blob = _pad(blob)
-        views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(blob),
+        views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(blob),
                       "target": 34963 if i == 3 else 34962})
         binary += blob
-        offset += len(blob)
     lo = [min(p[k] for p in pos) for k in range(3)] if pos else [0, 0, 0]
     hi = [max(p[k] for p in pos) for k in range(3)] if pos else [0, 0, 0]
-    doc = {
-        "asset": {"version": "2.0", "generator": "Iron Horizon content importer"},
-        "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": name}],
-        "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.8, 0.8, 1.0]}}],
-        "meshes": [{"name": name, "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
-                                                  "indices": 3, "material": 0}]}],
-        "buffers": [{"byteLength": len(binary)}],
-        "bufferViews": views,
-        "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3", "min": lo, "max": hi},
-            {"bufferView": 1, "componentType": 5126, "count": len(pos), "type": "VEC3"},
-            {"bufferView": 2, "componentType": 5126, "count": len(pos), "type": "VEC2"},
-            {"bufferView": 3, "componentType": 5125 if big else 5123, "count": len(idx), "type": "SCALAR"},
-        ],
-    }
-    js = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")
-    total = 12 + 8 + len(js) + 8 + len(binary)
-    with open(path, "wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, total))
-        f.write(struct.pack("<I4s", len(js), b"JSON") + js)
-        f.write(struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+    first = len(accessors)
+    accessors += [
+        {"bufferView": first_view, "componentType": 5126, "count": len(pos), "type": "VEC3", "min": lo, "max": hi},
+        {"bufferView": first_view + 1, "componentType": 5126, "count": len(pos), "type": "VEC3"},
+        {"bufferView": first_view + 2, "componentType": 5126, "count": len(pos), "type": "VEC2"},
+        {"bufferView": first_view + 3, "componentType": 5125 if big else 5123, "count": len(idx), "type": "SCALAR"},
+    ]
+    return first, binary

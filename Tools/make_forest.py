@@ -68,10 +68,11 @@ def fields(h, lo, cell, pts):
         for t in np.linspace(0, 1, 5, endpoint=False):
             dense.append(a + (b - a) * t)
     dist = cKDTree(np.array(dense)[:, :2]).query(P)[0].reshape(h.shape)
-    inside = mw.lake_shore(P).reshape(h.shape)
+    inside = mw.lake_shore(P).reshape(h.shape).astype(np.float32)
     clear = mw.value_noise(P[:, 0], P[:, 1], 91, 380).reshape(h.shape)
     grove = mw.value_noise(P[:, 0], P[:, 1], 92, 230).reshape(h.shape)
     edge = mw.value_noise(P[:, 0], P[:, 1], 93, 60).reshape(h.shape)
+    del P, X, Y
 
     density = smooth((TREE_LINE[1] - h) / (TREE_LINE[1] - TREE_LINE[0]))
     density *= smooth((0.95 - slope) / 0.25)
@@ -99,7 +100,8 @@ def fields(h, lo, cell, pts):
         "DouglasFir": mid * (1.0 - dry * 0.5) + low * 0.25,
         "Spruce": high * 1.6 + mid * 0.2 * (1 - dry),
     }
-    return density, w, dist, inside, slope
+    f32 = lambda a: np.asarray(a, np.float32)
+    return f32(density), {k: f32(v) for k, v in w.items()}, f32(dist), f32(inside), f32(slope)
 
 
 LOW_MEADOW = 4.0   # below this height the valley floor is wet meadow

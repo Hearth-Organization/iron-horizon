@@ -177,7 +177,7 @@ def main():
     c = np.where((smooth < -0.45)[..., None], lin(0.17, 0.14, 0.11), c)   # standing water darkens it
     save("mud", c, h, 1.5)
     material("GroundMud", "mud", 0.35, 0.5)
-    meadow_and_forest_floor(lin)
+    # (the meadow and forest-floor terrain materials are photo-scanned now: Tools/make_scanned_materials.py)
     # wet and packed versions: the same surfaces, darker and shinier (wet) or greyer and icier (packed snow)
     def variant(name, base, colour, roughness):
         m = json.loads((ROOT / "Assets" / "Materials" / base).read_text())

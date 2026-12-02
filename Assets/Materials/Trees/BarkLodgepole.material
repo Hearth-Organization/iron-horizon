@@ -2,9 +2,12 @@
     "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
     "materialTypeVersion": 5,
     "propertyValues": {
-        "baseColor.textureMap": "../../Textures/Trees/bark_lodgepole.png",
-        "normal.textureMap": "../../Textures/Trees/bark_lodgepole_normal.png",
-        "roughness.factor": 0.9,
-        "metallic.factor": 0.0
+        "baseColor.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_diff.jpg",
+        "normal.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_nor.jpg",
+        "roughness.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_rough.jpg",
+        "occlusion.diffuseTextureMap": "../../Textures/Scanned/pine_bark/pine_bark_ao.jpg",
+        "metallic.factor": 0.0,
+        "uv.tileU": 0.25,
+        "uv.tileV": 1.0
     }
 }

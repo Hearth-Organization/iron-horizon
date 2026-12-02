@@ -8,11 +8,14 @@
             1.0,
             1.0
         ],
-        "roughness.factor": 0.95,
+        "baseColor.textureMap": "../Textures/Scanned/forest_leaves_04/forest_leaves_04_diff.jpg",
+        "normal.textureMap": "../Textures/Scanned/forest_leaves_04/forest_leaves_04_nor.jpg",
+        "roughness.textureMap": "../Textures/Scanned/forest_leaves_04/forest_leaves_04_rough.jpg",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/forest_leaves_04/forest_leaves_04_ao.jpg",
+        "parallax.textureMap": "../Textures/Scanned/forest_leaves_04/forest_leaves_04_disp.jpg",
+        "parallax.factor": 0.03,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/forestfloor_summer_basecolor.png",
-        "normal.textureMap": "../Textures/forestfloor_normal.png",
-        "uv.tileU": 0.35,
-        "uv.tileV": 0.35
+        "uv.tileU": 0.6667,
+        "uv.tileV": 0.6667
     }
 }

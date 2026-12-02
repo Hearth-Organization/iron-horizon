@@ -99,7 +99,7 @@ def main():
 
     terrain_id, height_id = new_id(), new_id()
     surfaces = {"snow": "TerrainSnow", "rock": "TerrainRock", "meadow": "TerrainMeadowSummer",
-                "forest": "TerrainForestSummer", "shore": "GroundGravel"}
+                "forest": "TerrainForestSummer", "shore": "TerrainShore"}
     ids = {name: new_id() for name in surfaces}
     mats = {name: material(f"Assets/Materials/{m}.material") for name, m in surfaces.items()}
 
@@ -136,7 +136,13 @@ def main():
 
     world = component("EditorTerrainWorldComponent", Configuration={
         "MinHeight": -50.0, "MaxHeight": 1200.0, "HeightQueryResolution": 2.0, "SurfaceDataQueryResolution": 2.0})
-    renderer = component("EditorTerrainWorldRendererComponent")
+    # The mountains are seen from 9 km and more (the default draws the ground to 4 km); the scanned detail textures
+    # out to 1500 m, fading into the colour map over the last 400 m; height-based blending, so stones and roots poke
+    # through the next material rather than a soft fade (as Frostbite and Trainz's PBR ground textures do).
+    renderer = component("EditorTerrainWorldRendererComponent", Configuration={
+        "MeshConfiguration": {"RenderDistance": 16000.0, "FirstLodDistance": 128.0, "ClodEnabled": True, "ClodDistance": 16.0},
+        "DetailMaterialConfiguration": {"UseHeightBasedBlending": True, "RenderDistance": 1500.0, "FadeDistance": 400.0,
+                                        "Scale": 1.0}})
     for c in (world, renderer):
         level_comps["Component_[%d]" % c["Id"]] = c
 

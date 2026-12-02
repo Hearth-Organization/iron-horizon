@@ -8,11 +8,14 @@
             1.0,
             1.0
         ],
-        "roughness.factor": 0.9,
+        "baseColor.textureMap": "../Textures/Scanned/grass_ground/grass_ground_diff.jpg",
+        "normal.textureMap": "../Textures/Scanned/grass_ground/grass_ground_nor.jpg",
+        "roughness.textureMap": "../Textures/Scanned/grass_ground/grass_ground_rough.jpg",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/grass_ground/grass_ground_ao.jpg",
+        "parallax.textureMap": "../Textures/Scanned/grass_ground/grass_ground_disp.jpg",
+        "parallax.factor": 0.02,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/meadow_autumn_basecolor.png",
-        "normal.textureMap": "../Textures/meadow_normal.png",
-        "uv.tileU": 0.35,
-        "uv.tileV": 0.35
+        "uv.tileU": 0.3984,
+        "uv.tileV": 0.3984
     }
 }

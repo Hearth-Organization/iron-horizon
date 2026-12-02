@@ -3,16 +3,19 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.93,
-            0.95,
+            1.0,
+            1.0,
             1.0,
             1.0
         ],
-        "roughness.factor": 0.55,
+        "baseColor.textureMap": "../Textures/Scanned/snow_02/snow_02_diff.jpg",
+        "normal.textureMap": "../Textures/Scanned/snow_02/snow_02_nor.jpg",
+        "roughness.textureMap": "../Textures/Scanned/snow_02/snow_02_rough.jpg",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/snow_02/snow_02_ao.jpg",
+        "parallax.textureMap": "../Textures/Scanned/snow_02/snow_02_disp.jpg",
+        "parallax.factor": 0.015,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/snow_basecolor.png",
-        "normal.textureMap": "../Textures/snow_normal.png",
-        "uv.tileU": 0.6,
-        "uv.tileV": 0.6
+        "uv.tileU": 0.5,
+        "uv.tileV": 0.5
     }
 }

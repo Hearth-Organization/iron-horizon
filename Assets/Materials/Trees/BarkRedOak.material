@@ -2,9 +2,12 @@
     "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
     "materialTypeVersion": 5,
     "propertyValues": {
-        "baseColor.textureMap": "../../Textures/Trees/bark_redoak.png",
-        "normal.textureMap": "../../Textures/Trees/bark_redoak_normal.png",
-        "roughness.factor": 0.9,
-        "metallic.factor": 0.0
+        "baseColor.textureMap": "../../Textures/Scanned/jolcham_oak_bark_01/jolcham_oak_bark_01_diff.jpg",
+        "normal.textureMap": "../../Textures/Scanned/jolcham_oak_bark_01/jolcham_oak_bark_01_nor.jpg",
+        "roughness.textureMap": "../../Textures/Scanned/jolcham_oak_bark_01/jolcham_oak_bark_01_rough.jpg",
+        "occlusion.diffuseTextureMap": "../../Textures/Scanned/jolcham_oak_bark_01/jolcham_oak_bark_01_ao.jpg",
+        "metallic.factor": 0.0,
+        "uv.tileU": 0.25,
+        "uv.tileV": 1.0
     }
 }

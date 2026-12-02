@@ -3,16 +3,19 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.42,
-            0.42,
-            0.44,
+            1.0,
+            1.0,
+            1.0,
             1.0
         ],
-        "roughness.factor": 0.9,
+        "baseColor.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_diff.jpg",
+        "normal.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_nor.jpg",
+        "roughness.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_rough.jpg",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/mossy_rock/mossy_rock_ao.jpg",
+        "parallax.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_disp.jpg",
+        "parallax.factor": 0.05,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/rock_basecolor.png",
-        "normal.textureMap": "../Textures/rock_normal.png",
-        "uv.tileU": 0.5,
-        "uv.tileV": 0.5
+        "uv.tileU": 0.3333,
+        "uv.tileV": 0.3333
     }
 }

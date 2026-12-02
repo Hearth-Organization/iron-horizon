@@ -70,7 +70,21 @@
             },
             "Component_[2189105762878063535]": {
                 "$type": "EditorTerrainWorldRendererComponent",
-                "Id": 2189105762878063535
+                "Id": 2189105762878063535,
+                "Configuration": {
+                    "MeshConfiguration": {
+                        "RenderDistance": 16000.0,
+                        "FirstLodDistance": 128.0,
+                        "ClodEnabled": true,
+                        "ClodDistance": 16.0
+                    },
+                    "DetailMaterialConfiguration": {
+                        "UseHeightBasedBlending": true,
+                        "RenderDistance": 1500.0,
+                        "FadeDistance": 400.0,
+                        "Scale": 1.0
+                    }
+                }
             }
         }
     },
@@ -971,9 +985,9 @@
                                 },
                                 "MaterialAsset": {
                                     "assetId": {
-                                        "guid": "{F9CCB786-FA87-56E9-9E3B-D46C5C308F16}"
+                                        "guid": "{E74A2825-5A34-5CD8-BED1-D3102E99B525}"
                                     },
-                                    "assetHint": "assets/materials/groundgravel.azmaterial"
+                                    "assetHint": "assets/materials/terrainshore.azmaterial"
                                 }
                             }
                         ]

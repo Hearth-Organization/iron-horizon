@@ -1062,8 +1062,7 @@ def materials():
     material("TrackRails", "metal_basecolor.png", (0.42, 0.36, 0.31), rough=0.55, metal=0.85, normal="metal_normal.png")
     material("TrackTies", "wood_basecolor.png", (0.36, 0.30, 0.25), rough=0.9, normal="wood_normal.png")
     material("TrackBallast", "rock_basecolor.png", (0.62, 0.60, 0.57), rough=0.95, normal="rock_normal.png", tile=1.5)
-    material("TerrainSnow", "snow_basecolor.png", (0.93, 0.95, 1.0), rough=0.55, normal="snow_normal.png", tile=0.6)
-    material("TerrainRock", "rock_basecolor.png", (0.42, 0.42, 0.44), rough=0.9, normal="rock_normal.png", tile=0.5)
+    # TerrainSnow and TerrainRock come from photo-scanned sets now: Tools/make_scanned_materials.py
     material("TunnelLining", "concrete_basecolor.png", (0.55, 0.54, 0.52), rough=0.9, normal="concrete_normal.png")
     material("TunnelPortal", "concrete_basecolor.png", (0.68, 0.66, 0.62), rough=0.85, normal="concrete_normal.png")
     # Iron Horizon Rail's own scheme: deep green with a cream nose; black frames; dark glass.
