@@ -245,6 +245,8 @@ FORMATION_DROP = 0.185 + 0.016 + 0.03 + 0.178 + 0.30  # top of rail down to the 
 TUNNEL_COVER = 14.0      # rock this far above the rails, over at least MIN_TUNNEL, makes a tunnel
 MIN_TUNNEL = 60.0
 CROWN = 7.2              # tunnel crown above the top of rail
+PORTAL_HEIGHT = 13.0     # a headwall's top above the top of rail
+PORTAL_THICK = 2.4       # a headwall's thickness, its middle at the mouth
 HALF_WIDTH = 2.9
 
 
@@ -383,8 +385,10 @@ class Mountain:
         h = np.where(dist <= SHELF, shelf, shelf + np.clip(nat - shelf, -fill, cut))
         in_tunnel = np.zeros(len(P), bool)
         for s0, s1 in spans:
-            in_tunnel |= (st > s0 + 4) & (st < s1 - 4) & (dist < 80.0)   # over the bore only, not out to the edge
-        h = np.where(in_tunnel, np.maximum(nat, z + CROWN + 3.0), h)
+            in_tunnel |= (st > s0) & (st < s1) & (dist < 80.0)   # over the bore only, not out to the edge
+        # The mountain starts right behind each headwall (whose middle is at the mouth) and is never thinner over the
+        # bore than the headwall is tall, so the wall's top meets rock and nothing shows through.
+        h = np.where(in_tunnel, np.maximum(nat, z + PORTAL_HEIGHT + 0.5), h)
         return h, dist, z, st
 
 
@@ -470,19 +474,22 @@ def terrain(pts):
                 return key in fine
             build(f"Far_{int(x0)}_{int(y0)}".replace("-", "m"), x0, y0, block, 60.0, skip)
     json.dump({"tiles": tiles, "tunnels": spans}, open(MODELS / "Terrain" / "tiles.json", "w"), indent=1)
-    write_world_header(tiles, spans)
     tunnel_models(pts, m, spans)
+    write_world_header(tiles, spans, mouth_grounds(pts, m, spans))
     return spans
 
 
-def write_world_header(tiles, spans):
+def write_world_header(tiles, spans, mouths=()):
     """What the game spawns: Gem/Source/Game/WorldAssets.h."""
     rows = ",\n".join('        {"%s", %s, %s}' % (t["name"].lower(), str(t["snow"]).lower(), str(t["rock"]).lower()) for t in tiles)
+    mrows = ",\n".join('        {"%s", %s, %s}' % (t["name"], str(t["snow"]).lower(), str(t["rock"]).lower()) for t in mouths)
     (ROOT / "Gem" / "Source" / "Game" / "WorldAssets.h").write_text(
         "#pragma once\n// Made by Tools/make_world.py: the mountain's terrain tiles and tunnels. Don't edit by hand.\n\n"
         "namespace IronHorizon::World\n{\n    struct Tile { const char* name; bool snow; bool rock; };\n"
         f"    inline constexpr Tile Tiles[] = {{\n{rows}\n    }};\n"
-        f"    inline constexpr int TunnelCount = {len(spans)};\n}}\n")
+        f"    inline constexpr int TunnelCount = {len(spans)};\n"
+        "    // the fine ground round each tunnel mouth (Tunnels/<name>_snow and _rock)\n"
+        f"    inline constexpr Tile Mouths[] = {{\n{mrows}\n    }};\n}}\n")
 
 
 def station_point(pts, s):
@@ -513,7 +520,13 @@ def tunnel_models(pts, m, spans):
                 (ba, sa), (bb, sb) = quad
                 v = [ba + sa * p0[0] + np.array([0, 0, p0[1]]), bb + sb * p0[0] + np.array([0, 0, p0[1]]),
                      bb + sb * p1[0] + np.array([0, 0, p1[1]]), ba + sa * p1[0] + np.array([0, 0, p1[1]])]
-                mesh.quad(*[tuple(x) for x in v][::-1])  # faces inward, seen from inside
+                mesh.quad(*[tuple(x) for x in v])  # faces inward, seen from inside
+            # the floor under the ballast, so the bore is closed all round
+            fl = [a + np.array([-fa[1], fa[0], 0.0]) / (np.hypot(fa[0], fa[1]) + 1e-9) * w + np.array([0, 0, -FORMATION_DROP])
+                  for w in (HALF_WIDTH, -HALF_WIDTH)]
+            fr = [b + np.array([-fb[1], fb[0], 0.0]) / (np.hypot(fb[0], fb[1]) + 1e-9) * w + np.array([0, 0, -FORMATION_DROP])
+                  for w in (HALF_WIDTH, -HALF_WIDTH)]
+            mesh.quad(tuple(fl[0]), tuple(fl[1]), tuple(fr[1]), tuple(fr[0]))
             s = s_next
         mesh.save("Tunnels", f"Tunnel{n + 1}_Lining")
         for end, s in (("A", s0), ("B", s1)):
@@ -523,7 +536,7 @@ def tunnel_models(pts, m, spans):
             fwd /= np.linalg.norm(fwd)
             side = np.array([-fwd[1], fwd[0], 0.0])
             local = []
-            W, H, T = 9.0, 13.0, 1.6
+            W, H, T = 9.0, PORTAL_HEIGHT, PORTAL_THICK
             def put(y0, y1, z0, z1):
                 local.append((y0, y1, z0, z1))
             put(-W, -HALF_WIDTH, -3.0, H)
@@ -541,8 +554,82 @@ def tunnel_models(pts, m, spans):
                     corners.append(tuple(centre + side * dy + fwd * dx + np.array([0, 0, dz])))
                 c = corners
                 for face in ((0, 1, 2, 3), (5, 4, 7, 6), (4, 0, 3, 7), (1, 5, 6, 2), (3, 2, 6, 7), (4, 5, 1, 0)):
-                    wall.quad(*[c[i] for i in face])
+                    wall.quad(*[c[i] for i in reversed(face)])  # outward
             wall.save("Tunnels", f"Tunnel{n + 1}_Portal{end}")
+
+
+MOUTH_CELL = 0.5          # the fine ground round each tunnel mouth
+MOUTH_ALONG = (-18.0, 14.0)   # from this far out in front of the headwall to this far in behind it
+MOUTH_SIDE = 46.0         # and this far either side of the line
+
+
+def mouth_grounds(pts, m, spans):
+    """A fine piece of ground round each tunnel mouth: the rock cut ends in a sheer face over the headwall, which the
+    terrain's 4 m grid can't draw. The terrain leaves a hole where each piece lies (its box, along the world's axes),
+    written to Assets/Models/Tunnels/mouths.json for Tools/make_heightmap.py. Returns the pieces made."""
+    made = []
+    for n, (s0, s1) in enumerate(spans):
+        for end, s, inward in (("A", s0, 1), ("B", s1, -1)):
+            corners = []
+            for along in MOUTH_ALONG:
+                p, d = station_point(pts, s + inward * along)
+                fwd = np.array([d[0], d[1]]) / np.hypot(d[0], d[1])
+                side = np.array([-fwd[1], fwd[0]])
+                for w in (-1, 1):
+                    corners.append(p[:2] + side * w * MOUTH_SIDE)
+            c = np.array(corners)
+            x0, y0 = np.floor(c.min(0) / MOUTH_CELL) * MOUTH_CELL
+            x1, y1 = np.ceil(c.max(0) / MOUTH_CELL) * MOUTH_CELL
+            xs = np.arange(x0, x1 + 1e-6, MOUTH_CELL)
+            ys = np.arange(y0, y1 + 1e-6, MOUTH_CELL)
+            nx, ny = len(xs), len(ys)
+            X, Y = np.meshgrid(xs, ys, indexing="ij")
+            P = np.stack([X.ravel(), Y.ravel()], 1)
+            h, dist, z, st = m.ground(P, spans)
+            Z = h.reshape(nx, ny)
+            D, S, ZR = dist.reshape(nx, ny), st.reshape(nx, ny), z.reshape(nx, ny)
+            gx, gy = np.gradient(Z, MOUTH_CELL, MOUTH_CELL)
+            nrm = np.stack([-gx, -gy, np.ones_like(Z)], -1)
+            nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+            verts = [(xs[a], ys[b], Z[a, b]) for a in range(nx) for b in range(ny)]
+            uvs = [(xs[a] / 4.0, ys[b] / 4.0) for a in range(nx) for b in range(ny)]
+            normals = [tuple(nrm[a, b]) for a in range(nx) for b in range(ny)]
+            snow, rock = [], []
+            for a in range(nx - 1):
+                for b in range(ny - 1):
+                    v0 = a * ny + b
+                    for tri in ((v0, v0 + ny, v0 + ny + 1), (v0, v0 + ny + 1, v0 + 1)):
+                        ij = [(i // ny, i % ny) for i in tri]
+                        zs = [Z[i] for i in ij]
+                        # the step up from the shelf to the mountain, where it crosses the bore, sits inside the
+                        # headwall (which covers it from the front and above): left out so the bore stays open
+                        if max(zs) - min(zs) > 2.0 and all(D[i] < HALF_WIDTH + 0.6 and abs(S[i] - s) < PORTAL_THICK / 2 + 0.6
+                                                           for i in ij):
+                            continue
+                        steep = (max(zs) - min(zs)) / MOUTH_CELL
+                        (rock if steep > 0.95 else snow).append(tri)
+            # a skirt round the edge hides any seam with the terrain round it
+            skirt = []
+            edges = [(a * ny, (a + 1) * ny) for a in range(nx - 1)] + \
+                    [(a * ny + ny - 1, (a + 1) * ny + ny - 1) for a in range(nx - 1)] + \
+                    [(b, b + 1) for b in range(ny - 1)] + [((nx - 1) * ny + b, (nx - 1) * ny + b + 1) for b in range(ny - 1)]
+            for p_, q in edges:
+                k = len(verts)
+                verts += [(verts[p_][0], verts[p_][1], verts[p_][2] - 4), (verts[q][0], verts[q][1], verts[q][2] - 4)]
+                uvs += [uvs[p_], uvs[q]]
+                normals += [normals[p_], normals[q]]
+                skirt += [(p_, q, k + 1, k), (p_, k, k + 1, q)]
+            name = f"Tunnel{n + 1}_Mouth{end}"
+            if snow:
+                export("Tunnels", name + "_Snow", verts, snow + skirt, uvs, smooth=True, normals=normals)
+            if rock:
+                export("Tunnels", name + "_Rock", verts, rock, uvs, smooth=True, normals=normals)
+            zr = float(ZR[nx // 2, ny // 2])
+            made.append({"name": name.lower(), "snow": bool(snow), "rock": bool(rock),
+                         "min": [float(x0) + 1.0, float(y0) + 1.0, round(float(Z.min()) - 20.0, 2)],
+                         "max": [float(x1) - 1.0, float(y1) - 1.0, round(float(Z.max()) + 20.0, 2)]})
+    json.dump(made, open(MODELS / "Tunnels" / "mouths.json", "w"), indent=1)
+    return made
 
 
 # ---------------------------------------------------------------- placeholder rolling stock (until Hearth Forge)
@@ -851,3 +938,10 @@ if __name__ == "__main__":
         freight()
     if "terrain" in what:
         terrain(line_points())
+    elif "tunnels" in what:   # just the tunnels and their mouths (the terrain gem draws the rest)
+        pts = line_points()
+        m = Mountain(pts)
+        spans = m.tunnels()
+        tiles = json.load(open(MODELS / "Terrain" / "tiles.json"))["tiles"]
+        tunnel_models(pts, m, spans)
+        write_world_header(tiles, spans, mouth_grounds(pts, m, spans))

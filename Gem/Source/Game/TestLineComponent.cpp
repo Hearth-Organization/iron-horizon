@@ -25,6 +25,7 @@
 #include <AzCore/Serialization/EditContext.h>
 #include <AzCore/Serialization/SerializeContext.h>
 #include <AzCore/Settings/SettingsRegistry.h>
+#include <AzCore/Module/ModuleManagerBus.h>
 #include <AzCore/std/string/string.h>
 #include <AzFramework/Components/CameraBus.h>
 #include <AzFramework/Components/TransformComponent.h>
@@ -64,6 +65,19 @@ namespace IronHorizon
         void Hud(const AZ::ConsoleCommandContainer& a) { Run("ih_hud", a); }
         void Portrait(const AZ::ConsoleCommandContainer& a) { Run("ih_portrait", a); }
         void Time(const AZ::ConsoleCommandContainer& a) { Run("ih_time", a); }
+        // ih_modules: every engine module the game loaded (to see which gems are really in)
+        void Modules(const AZ::ConsoleCommandContainer&)
+        {
+            AZStd::string names;
+            AZ::ModuleManagerRequestBus::Broadcast(&AZ::ModuleManagerRequests::EnumerateModules,
+                [&names](const AZ::ModuleData& data)
+                {
+                    names += data.GetDebugName();
+                    names += " ";
+                    return true;
+                });
+            AZ_Printf("IronHorizon", "modules: %s", names.c_str());
+        }
         void SkyTune(const AZ::ConsoleCommandContainer& a) { Run("ih_skytune", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
@@ -79,6 +93,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
         AZ_CONSOLEFREEFUNC("ih_haze", Haze, AZ::ConsoleFunctorFlags::Null,
             "ih_haze <density, -1 the level's> [top of the haze layer in m, 0 none]: the haze by eye");
+        AZ_CONSOLEFREEFUNC("ih_modules", Modules, AZ::ConsoleFunctorFlags::Null, "ih_modules: list the engine modules the game loaded");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
             "ih_skytune <sunlight stops> [sky stops] [ambient stops]: brighter or darker than the time of day gives, by eye");
         AZ_CONSOLEFREEFUNC("ih_time", Time, AZ::ConsoleFunctorFlags::Null,
@@ -419,6 +434,22 @@ namespace IronHorizon
                 m_world.push_back(Spawn("Portal",
                     AZStd::string::format("assets/models/tunnels/tunnel%d_portal%c/tunnel%d_portal%c.fbx.azmodel", n, end, n, end).c_str(),
                     "assets/materials/tunnelportal.azmaterial"));
+            }
+        }
+        // The fine ground round each tunnel mouth: the rock cut ending in a sheer face over the headwall (the terrain
+        // leaves a hole there for it).
+        for (const World::Tile& mouth : World::Mouths)
+        {
+            const AZStd::string base = AZStd::string::format("assets/models/tunnels/%s", mouth.name);
+            if (mouth.snow)
+            {
+                m_world.push_back(Spawn(mouth.name, AZStd::string::format("%s_snow/%s_snow.fbx.azmodel", base.c_str(), mouth.name).c_str(),
+                    "assets/materials/terrainsnow.azmaterial"));
+            }
+            if (mouth.rock)
+            {
+                m_world.push_back(Spawn(mouth.name, AZStd::string::format("%s_rock/%s_rock.fbx.azmodel", base.c_str(), mouth.name).c_str(),
+                    "assets/materials/terrainrock.azmaterial"));
             }
         }
         // The track: the main line, then each siding beside it.

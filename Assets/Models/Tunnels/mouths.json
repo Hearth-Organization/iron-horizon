@@ -1,0 +1,152 @@
+[
+ {
+  "name": "tunnel1_moutha",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -3452.5,
+   6303.5,
+   40.34
+  ],
+  "max": [
+   -3419.5,
+   6394.5,
+   104.35
+  ]
+ },
+ {
+  "name": "tunnel1_mouthb",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -3249.0,
+   6288.0,
+   44.82
+  ],
+  "max": [
+   -3208.5,
+   6381.0,
+   114.72
+  ]
+ },
+ {
+  "name": "tunnel2_moutha",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -3289.0,
+   4693.0,
+   139.75
+  ],
+  "max": [
+   -3222.5,
+   4788.5,
+   212.38
+  ]
+ },
+ {
+  "name": "tunnel2_mouthb",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -3489.0,
+   4608.0,
+   145.03
+  ],
+  "max": [
+   -3428.5,
+   4704.0,
+   225.7
+  ]
+ },
+ {
+  "name": "tunnel3_moutha",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -2580.5,
+   3641.5,
+   217.62
+  ],
+  "max": [
+   -2547.5,
+   3733.0,
+   321.73
+  ]
+ },
+ {
+  "name": "tunnel3_mouthb",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -2377.5,
+   3643.5,
+   220.31
+  ],
+  "max": [
+   -2342.5,
+   3735.5,
+   331.28
+  ]
+ },
+ {
+  "name": "tunnel4_moutha",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -889.5,
+   1593.5,
+   265.76
+  ],
+  "max": [
+   -836.0,
+   1689.5,
+   352.81
+  ]
+ },
+ {
+  "name": "tunnel4_mouthb",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -1085.5,
+   1547.5,
+   264.08
+  ],
+  "max": [
+   -1037.5,
+   1642.5,
+   352.54
+  ]
+ },
+ {
+  "name": "tunnel5_moutha",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -1676.5,
+   332.5,
+   166.16
+  ],
+  "max": [
+   -1610.5,
+   428.0,
+   244.86
+  ]
+ },
+ {
+  "name": "tunnel5_mouthb",
+  "snow": true,
+  "rock": true,
+  "min": [
+   -1481.0,
+   254.0,
+   161.28
+  ],
+  "max": [
+   -1421.0,
+   350.0,
+   232.04
+  ]
+ }
+]

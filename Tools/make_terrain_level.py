@@ -121,7 +121,7 @@ def main():
             "Mappings": [{"Surface": tag("snow"), "MaterialAsset": snow_mat}, {"Surface": tag("rock"), "MaterialAsset": rock_mat}]}),
         component("EditorTerrainMacroMaterialComponent", Configuration={"MacroColor": image(folder + "macro_basecolor.png")}),
     ])
-    gradient(height_id, MARK + " Height", "height_gsi.png", 2)   # bicubic: smooth slopes from the 4 m samples
+    gradient(height_id, MARK + " Height", "height_gsi16.tif", 2)   # bicubic: smooth slopes from the 4 m samples
     gradient(snow_id, MARK + " Snow", "snow_gsi.png", 1)
     gradient(rock_id, MARK + " Rock", "rock_gsi.png", 1)
 

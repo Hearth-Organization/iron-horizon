@@ -303,4 +303,17 @@ namespace IronHorizon::World
         {"far_3840_7680", true, false}
     };
     inline constexpr int TunnelCount = 5;
+    // the fine ground round each tunnel mouth (Tunnels/<name>_snow and _rock)
+    inline constexpr Tile Mouths[] = {
+        {"tunnel1_moutha", true, true},
+        {"tunnel1_mouthb", true, true},
+        {"tunnel2_moutha", true, true},
+        {"tunnel2_mouthb", true, true},
+        {"tunnel3_moutha", true, true},
+        {"tunnel3_mouthb", true, true},
+        {"tunnel4_moutha", true, true},
+        {"tunnel4_mouthb", true, true},
+        {"tunnel5_moutha", true, true},
+        {"tunnel5_mouthb", true, true}
+    };
 }

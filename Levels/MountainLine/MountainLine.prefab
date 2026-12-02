@@ -837,7 +837,7 @@
                         "Translate": [
                             -2880.0,
                             960.0,
-                            531.796
+                            530.781
                         ]
                     }
                 },
@@ -849,7 +849,7 @@
                             "Dimensions": [
                                 17280.0,
                                 17280.0,
-                                1075.4621496200562
+                                1073.4137234687805
                             ]
                         }
                     }
@@ -1000,10 +1000,10 @@
                     "Configuration": {
                         "StreamingImageAsset": {
                             "assetId": {
-                                "guid": "{206E1D27-B8FD-5078-8367-2BD3CEFECFA4}",
+                                "guid": "{2E01F2C3-E889-5168-B295-2B9D14A9AECE}",
                                 "subId": 1000
                             },
-                            "assetHint": "assets/terrain/mountainline/height_gsi.png.streamingimage"
+                            "assetHint": "assets/terrain/mountainline/height_gsi16.tif.streamingimage"
                         },
                         "SamplingType": 2
                     }
@@ -1016,12 +1016,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1075.4621496200562
+                            1073.4137234687805
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            531.7962689399719
+                            530.7814195156097
                         ]
                     }
                 },
@@ -1107,12 +1107,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1075.4621496200562
+                            1073.4137234687805
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            531.7962689399719
+                            530.7814195156097
                         ]
                     }
                 },
@@ -1198,12 +1198,12 @@
                         "Bounds": [
                             17280.0,
                             17280.0,
-                            1075.4621496200562
+                            1073.4137234687805
                         ],
                         "Translate": [
                             -2880.0,
                             960.0,
-                            531.7962689399719
+                            530.7814195156097
                         ]
                     }
                 },
@@ -1258,9 +1258,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -3429.11,
-                            6348.76,
-                            78.7
+                            -3436.0,
+                            6349.0,
+                            72.345
                         ]
                     }
                 },
@@ -1270,9 +1270,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                9.22,
-                                7.28,
-                                46.0
+                                33.0,
+                                91.0,
+                                64.01
                             ]
                         }
                     }
@@ -1329,9 +1329,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -3236.22,
-                            6335.315,
-                            82.78
+                            -3228.75,
+                            6334.5,
+                            79.77
                         ]
                     }
                 },
@@ -1341,9 +1341,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                9.72,
-                                7.93,
-                                46.0
+                                40.5,
+                                93.0,
+                                69.9
                             ]
                         }
                     }
@@ -1400,9 +1400,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -3262.81,
-                            4737.865,
-                            178.67
+                            -3255.75,
+                            4740.75,
+                            176.065
                         ]
                     }
                 },
@@ -1412,9 +1412,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                11.12,
-                                10.13,
-                                46.0
+                                66.5,
+                                95.5,
+                                72.63
                             ]
                         }
                     }
@@ -1471,9 +1471,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -3452.225,
-                            4658.525,
-                            182.99
+                            -3458.75,
+                            4656.0,
+                            185.365
                         ]
                     }
                 },
@@ -1483,9 +1483,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                10.89,
-                                9.71,
-                                46.0
+                                60.5,
+                                96.0,
+                                80.67
                             ]
                         }
                     }
@@ -1542,9 +1542,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -2556.625,
-                            3687.09,
-                            270.8
+                            -2564.0,
+                            3687.25,
+                            269.675
                         ]
                     }
                 },
@@ -1554,9 +1554,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                9.17,
-                                7.22,
-                                46.0
+                                33.0,
+                                91.5,
+                                104.11
                             ]
                         }
                     }
@@ -1613,9 +1613,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -2367.275,
-                            3689.01,
-                            274.8
+                            -2360.0,
+                            3689.5,
+                            275.795
                         ]
                     }
                 },
@@ -1625,9 +1625,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                9.31,
-                                7.4,
-                                46.0
+                                35.0,
+                                92.0,
+                                110.97
                             ]
                         }
                     }
@@ -1684,9 +1684,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -870.035,
-                            1639.635,
-                            312.08
+                            -862.75,
+                            1641.5,
+                            309.285
                         ]
                     }
                 },
@@ -1696,9 +1696,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                10.51,
-                                9.09,
-                                46.0
+                                53.5,
+                                96.0,
+                                87.05
                             ]
                         }
                     }
@@ -1755,9 +1755,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -1054.41,
-                            1596.435,
-                            308.08
+                            -1061.5,
+                            1595.0,
+                            308.31
                         ]
                     }
                 },
@@ -1767,9 +1767,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                10.2,
-                                8.63,
-                                46.0
+                                48.0,
+                                95.0,
+                                88.46
                             ]
                         }
                     }
@@ -1826,9 +1826,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -1636.66,
-                            377.475,
-                            204.11
+                            -1643.5,
+                            380.25,
+                            205.51
                         ]
                     }
                 },
@@ -1838,9 +1838,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                11.1,
-                                10.09,
-                                46.0
+                                66.0,
+                                95.5,
+                                78.7
                             ]
                         }
                     }
@@ -1897,9 +1897,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -1457.64,
-                            304.385,
-                            200.03
+                            -1451.0,
+                            302.0,
+                            196.66
                         ]
                     }
                 },
@@ -1909,9 +1909,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                10.86,
-                                9.67,
-                                46.0
+                                60.0,
+                                96.0,
+                                70.76
                             ]
                         }
                     }

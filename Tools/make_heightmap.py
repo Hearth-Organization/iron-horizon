@@ -1,10 +1,11 @@
 """The mountain line's ground as a heightmap for Hearth Engine's terrain (the Terrain gem), from the same Mountain that
 make_world.py builds its ground meshes from: the railway's formation, cuttings and embankments, the tunnels' mountains.
 
-usage: python3 Tools/make_heightmap.py [cell metres, default 4]
+usage: python3 Tools/make_heightmap.py [pixels across, default 4096]
 
 Writes Assets/Terrain/mountainline/:
-  height_gsi.png 16-bit greyscale, one pixel per cell, north (+y) up (_gsi: the engine keeps it as gradient data)
+  height_gsi16.tif  16-bit greyscale heights, north (+y) up, deflate with a predictor (about 21 MB) (_gsi16: the engine keeps all 16 bits; a PNG or plain _gsi
+                    came out 8-bit, terraced in 4 m steps). The engine wants a power of two across: 4096 by default.
   rock_gsi.png, snow_gsi.png  where bare rock shows (steep ground) and where snow lies (the rest), 0..1
   macro_basecolor.png  the ground's colour from afar (snow, rock, a little shading by height)
   terrain.json   where it lies (min corner, size), the heights 0 and 65535 stand for, the cell, and a hole box at
@@ -24,7 +25,7 @@ import make_world as mw  # noqa: E402
 OUT = mw.ROOT / "Assets" / "Terrain" / "mountainline"
 
 
-def main(cell=4.0):
+def main(pixels=4096):
     from PIL import Image
     pts = mw.line_points()
     m = mw.Mountain(pts)
@@ -32,13 +33,15 @@ def main(cell=4.0):
     block = 480.0 * 4
     lo = np.floor((pts[:, :2].min(0) - 2400) / block) * block
     hi = np.ceil((pts[:, :2].max(0) + 2400) / block) * block
-    nx, ny = int(round((hi[0] - lo[0]) / cell)) + 1, int(round((hi[1] - lo[1]) / cell)) + 1
+    nx = ny = int(pixels)
+    size = hi - lo
+    cell = float(size[0]) / nx                # each pixel covers a cell; its height is taken at the cell's middle
     print("area %.0f x %.0f m, %d x %d cells of %.1f m, tunnels %d" % (hi[0] - lo[0], hi[1] - lo[1], nx, ny, cell, len(spans)),
           flush=True)
-    xs = lo[0] + np.arange(nx) * cell
+    xs = lo[0] + (np.arange(nx) + 0.5) * cell
     heights = np.zeros((ny, nx), np.float32)
     for j in range(ny):                      # a row at a time keeps memory down
-        y = lo[1] + j * cell
+        y = lo[1] + (j + 0.5) * cell
         P = np.stack([xs, np.full(nx, y)], 1)
         heights[j] = m.ground(P, spans)[0]
         if j % 200 == 0:
@@ -46,7 +49,9 @@ def main(cell=4.0):
     zmin, zmax = float(heights.min()) - 1.0, float(heights.max()) + 1.0
     q = np.round((heights - zmin) / (zmax - zmin) * 65535).astype(np.uint16)
     OUT.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(q[::-1]).save(OUT / "height_gsi.png")   # image rows run top (north) down
+    for old in ("height.png", "height_gsi.png"):
+        (OUT / old).unlink(missing_ok=True)
+    Image.fromarray(q[::-1]).save(OUT / "height_gsi16.tif", compression="tiff_adobe_deflate", tiffinfo={317: 2})   # image rows run top (north) down
     # Steep ground is bare rock, the rest snow (as the old ground meshes did, slope over 0.95), blended over a band so
     # the edge isn't a line; the railway's shelf stays snow.
     gy, gx = np.gradient(heights, cell, cell)
@@ -58,31 +63,16 @@ def main(cell=4.0):
     snow_colour, rock_colour = np.array([0.90, 0.92, 0.96]), np.array([0.33, 0.31, 0.29])
     colour = snow_colour * (1 - rock[..., None]) + rock_colour * rock[..., None]
     colour *= (0.94 + 0.06 * (heights / max(zmax, 1.0)))[..., None]
-    side = 4096
-    Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).resize(
-        (side, side), Image.LANCZOS).save(OUT / "macro_basecolor.png")
-    # A hole in the ground just behind each tunnel mouth's headwall (which stands 1.6 m thick at the mouth), where the
-    # ground climbs over the bore: from the back of the wall 9 m in, as wide as the bore and a little more. The engine's
-    # holes are boxes along the world's axes, so each is the box round that turned rectangle.
-    holes = []
-    for s0, s1 in spans:
-        for s, inward in ((s0, 1), (s1, -1)):
-            corners = []
-            for along in (0.8, 9.8):
-                p, d = mw.station_point(pts, s + inward * along)
-                fwd = np.array([d[0], d[1]]) / np.hypot(d[0], d[1])
-                side = np.array([-fwd[1], fwd[0]])
-                for w in (-1, 1):
-                    corners.append(p[:2] + side * w * (mw.HALF_WIDTH + 0.6))
-            c = np.array(corners)
-            p, _ = mw.station_point(pts, s)
-            holes.append({"min": [round(float(c[:, 0].min()), 2), round(float(c[:, 1].min()), 2), round(float(p[2]) - 6.0, 2)],
-                          "max": [round(float(c[:, 0].max()), 2), round(float(c[:, 1].max()), 2), round(float(p[2]) + 40.0, 2)]})
-    meta = {"min": [float(lo[0]), float(lo[1])], "size": [float(hi[0] - lo[0]), float(hi[1] - lo[1])],
+    Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).save(OUT / "macro_basecolor.png")
+    # A hole in the ground round each tunnel mouth, where make_world.py's fine mouth ground lies instead (the rock cut
+    # ends in a sheer face over the headwall, finer than this grid can draw). The engine's holes are boxes along the
+    # world's axes, as the mouth pieces are.
+    holes = [{"min": t["min"], "max": t["max"]} for t in json.load(open(mw.MODELS / "Tunnels" / "mouths.json"))]
+    meta = {"min": [float(lo[0]), float(lo[1])], "size": [float(size[0]), float(size[1])],
             "cell": cell, "pixels": [nx, ny], "height_min": zmin, "height_max": zmax, "tunnels": spans, "holes": holes}
     json.dump(meta, open(OUT / "terrain.json", "w"), indent=1)
     print("heights %.1f .. %.1f m, written to %s" % (zmin, zmax, OUT))
 
 
 if __name__ == "__main__":
-    main(float(sys.argv[1]) if len(sys.argv) > 1 else 4.0)
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 4096)
