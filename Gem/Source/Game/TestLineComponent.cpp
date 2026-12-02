@@ -31,6 +31,7 @@
 #include <AzFramework/Components/TransformComponent.h>
 #include <AzFramework/Entity/GameEntityContextBus.h>
 #include <AzFramework/Font/FontInterface.h>
+#include <AzFramework/Terrain/TerrainDataRequestBus.h>
 #include <AzFramework/Input/Devices/Gamepad/InputDeviceGamepad.h>
 #include <AzFramework/Input/Devices/Keyboard/InputDeviceKeyboard.h>
 #include <AzFramework/Input/Devices/Mouse/InputDeviceMouse.h>
@@ -259,7 +260,17 @@ namespace IronHorizon
                 // beside the line a little ahead of the train, its snow about level with the rails
                 const AZ::Transform spot = OnTrack(AZ::GetMin(m_train->HeadPosition() + 40.0, m_track->Length() - 1.0), 0);
                 const AZ::Vector3 at = spot.GetTranslation() + spot.GetBasisY() * 20.0f;
-                m_patch = AZStd::make_unique<GroundPatch>(at - AZ::Vector3(6.0f, 6.0f, 2.8f), 48, 48, 40, 0.25);
+                // it stands on the ground there, so its sides show its layers like a cutaway
+                float ground = at.GetZ() - 2.8f;
+                for (const AZ::Vector3& d : {AZ::Vector3(0, 0, 0), AZ::Vector3(-6, -6, 0), AZ::Vector3(6, -6, 0), AZ::Vector3(-6, 6, 0), AZ::Vector3(6, 6, 0)})
+                {
+                    bool exists = false;
+                    float h = 0.0f;
+                    AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                        at.GetX() + d.GetX(), at.GetY() + d.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                    if (exists) ground = AZ::GetMax(ground, h);
+                }
+                m_patch = AZStd::make_unique<GroundPatch>(AZ::Vector3(at.GetX() - 6.0f, at.GetY() - 6.0f, ground), 48, 48, 40, 0.25);
                 m_view = View::Ground;
                 AZ_Printf("IronHorizon", "ih_ground: a 12 x 12 m patch of real ground at (%.0f, %.0f)", at.GetX(), at.GetY());
             }
@@ -1311,7 +1322,7 @@ namespace IronHorizon
         {
             // looking down at the patch from a corner, as you'd stand watching a digger
             const AZ::Vector3 centre = m_patch->Centre();
-            view = AZ::Transform::CreateLookAt(centre + AZ::Vector3(-10.0f, -14.0f, 8.0f), centre - AZ::Vector3(0, 0, 1.0f));
+            view = AZ::Transform::CreateLookAt(centre + AZ::Vector3(-8.0f, -11.0f, 6.0f), centre - AZ::Vector3(0, 0, 1.2f));
         }
         else
         {
