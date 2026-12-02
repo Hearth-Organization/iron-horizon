@@ -1,0 +1,16 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.textureMap": "../Textures/litter_flowers.png",
+        "opacity.mode": "Cutout",
+        "opacity.alphaSource": "Packed",
+        "opacity.factor": 0.5,
+        "general.doubleSided": true,
+        "roughness.factor": 0.85,
+        "specularF0.factor": 0.15,
+        "metallic.factor": 0.0,
+        "wind.bend": 0.3,
+        "wind.flutter": 0.012
+    }
+}

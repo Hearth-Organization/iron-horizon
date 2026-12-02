@@ -1,0 +1,19 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.textureMap": "../Textures/Scanned/pine_bark/pine_bark_diff.png",
+        "normal.textureMap": "../Textures/Scanned/pine_bark/pine_bark_nor.png",
+        "baseColor.color": [
+            0.55,
+            0.5,
+            0.44,
+            1.0
+        ],
+        "baseColor.textureBlendMode": "Multiply",
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "uv.tileU": 4.0,
+        "uv.tileV": 4.0
+    }
+}

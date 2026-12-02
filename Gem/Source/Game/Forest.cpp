@@ -56,6 +56,26 @@ namespace IronHorizon
         }
     }
 
+    namespace
+    {
+        // smooth value noise 0..1 (for where flowers grow in patches)
+        float LitterHash(int x, int y)
+        {
+            uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return float(h & 0xffffff) / float(0xffffff);
+        }
+        float LitterNoise(float x, float y)
+        {
+            const int ix = int(std::floor(x)), iy = int(std::floor(y));
+            float fx = x - ix, fy = y - iy;
+            fx = fx * fx * (3 - 2 * fx);
+            fy = fy * fy * (3 - 2 * fy);
+            const float a = LitterHash(ix, iy), b = LitterHash(ix + 1, iy), c = LitterHash(ix, iy + 1), d = LitterHash(ix + 1, iy + 1);
+            return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+        }
+    }
+
     Forest::Forest(AZ::Render::MeshFeatureProcessorInterface* meshes)
         : m_meshes(meshes)
     {
@@ -74,6 +94,20 @@ namespace IronHorizon
         for (int s = 0; s < Seasons; ++s)
         {
             m_farAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/trees/fartrees%s.azmaterial", ForestSeasons[s]));
+        }
+        {
+            static const char* const litter[LitterModels] = {"flower0", "flower1", "flower2", "pebbles0", "pebbles1", "pebbles2", "debris0", "debris1"};
+            for (int n = 0; n < LitterModels; ++n)
+            {
+                const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/litter/%s/%s.fbx.azmodel", litter[n], litter[n]));
+                if (id.IsValid())
+                {
+                    m_litterModels[n] = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+                }
+            }
+            m_litterAsset[0] = QueueMaterial("assets/materials/litterflowers.azmaterial");
+            m_litterAsset[1] = QueueMaterial("assets/materials/litterrock.azmaterial");
+            m_litterAsset[2] = QueueMaterial("assets/materials/litterwood.azmaterial");
         }
         for (int k = 0; k < Kinds; ++k)
         {
@@ -175,6 +209,14 @@ namespace IronHorizon
                     if (m->GetId().IsValid() && !m->IsReady() && !m->IsError()) return false;
                 }
             }
+        }
+        for (const auto& a : m_litterAsset)
+        {
+            if (!settled(a)) return false;
+        }
+        for (int n = 0; n < 3; ++n)
+        {
+            if (m_litterAsset[n].IsReady()) m_litterMaterial[n] = AZ::RPI::Material::FindOrCreate(m_litterAsset[n]);
         }
         for (int s = 0; s < Seasons; ++s)
         {
@@ -686,7 +728,40 @@ namespace IronHorizon
                 const float grass = float(m_cover.Grass(x, y));
                 const int clump = int(random() * GrassClumps) % GrassClumps;
                 const float yaw = random() * 6.2831853f, size = (0.7f + random() * 0.6f) * (0.45f + 0.55f * grass);
-                if (random() >= AZStd::min(grass * 1.15f, 1.0f) * keepFar || !m_grassModels[clump].GetId().IsValid())
+                // now and then something else stands here instead, out to about 50 m: wildflowers in patches in the
+                // meadows (spring and summer), pebbles, pine cones and twigs where the grass is thin
+                const float pick = random();
+                if (band <= 1)
+                {
+                    int litter = -1;
+                    const double potential = m_cover.Potential(x, y);
+                    if (m_season <= 1 && grass > 0.5f && LitterNoise(x / 22.0f, y / 22.0f) > 0.6f && pick < 0.1f)
+                    {
+                        litter = int(LitterNoise(x / 60.0f + 17.0f, y / 60.0f) * 3.0f) % 3;
+                    }
+                    else if (potential < 0.4 && pick < 0.03f * (1.0f - float(potential)))
+                    {
+                        litter = 3 + int(random() * 5.0f) % 5;
+                    }
+                    const int which = litter < 0 ? 0 : (litter < 3 ? 0 : (litter < 6 ? 1 : 2));
+                    if (litter >= 0 && m_litterModels[litter].GetId().IsValid() && m_litterMaterial[which])
+                    {
+                        float lz = 0.0f;
+                        bool there = false;
+                        AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(lz, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                            x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &there);
+                        if (there)
+                        {
+                            AZ::Render::MeshHandleDescriptor ldesc(m_litterModels[litter], m_litterMaterial[which]);
+                            ldesc.m_isRayTracingEnabled = false;
+                            auto lh = m_meshes->AcquireMesh(ldesc);
+                            m_meshes->SetTransform(lh, AZ::Transform(AZ::Vector3(x, y, lz), AZ::Quaternion::CreateRotationZ(yaw), 0.8f + random() * 0.5f));
+                            patch.handles.push_back(AZStd::move(lh));
+                        }
+                        continue;
+                    }
+                }
+                if (pick >= AZStd::min(grass * 1.15f, 1.0f) * keepFar || !m_grassModels[clump].GetId().IsValid())
                 {
                     continue;
                 }

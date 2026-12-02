@@ -101,6 +101,11 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
         struct GrassPatch { int band = 0; double day = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
         Sim::Cover m_cover;
+        // Small things on the ground round the camera (Tools/make_litter.py): wildflowers, pebbles, cones and twigs
+        static constexpr int LitterModels = 8;   // Flower0-2, Pebbles0-2, Debris0-1
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_litterModels[LitterModels];
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_litterAsset[3];   // flowers, rock, wood
+        AZ::Data::Instance<AZ::RPI::Material> m_litterMaterial[3];
         struct BareSpot { AZ::Render::DecalFeatureProcessorInterface::DecalHandle handle; float x, y; };
         AZStd::vector<BareSpot> m_bare;
         AZ::Render::DecalFeatureProcessorInterface* m_decals = nullptr;
