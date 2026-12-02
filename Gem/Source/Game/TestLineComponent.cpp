@@ -93,6 +93,8 @@ namespace IronHorizon
         void Dig(const AZ::ConsoleCommandContainer& a) { Run("ih_dig", a); }
         void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
+        void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
+        void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
@@ -108,6 +110,9 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin]: every tree out to near, one in thin out to far (crowns only)");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_grow", Grow, AZ::ConsoleFunctorFlags::Null, "ih_grow <days>: move the calendar on (the grass grows back where it was dug)");
+        AZ_CONSOLEFREEFUNC("ih_clear", Clear, AZ::ConsoleFunctorFlags::Null,
+            "ih_clear <radius m> [m ahead of the train] [m to the side]: bare the ground there (as if dug), to watch it green over");
         AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
             "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
         AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
@@ -299,10 +304,39 @@ namespace IronHorizon
                 if (args[0] == names[i]) season = i;
             }
             if (m_forest) m_forest->SetSeason(season);
+            // the calendar goes to the middle of that season (the living ground grows by it)
+            static const double middle[] = {120, 196, 288, 15};
+            m_day = std::floor(m_day / 365.0) * 365.0 + middle[AZ::GetClamp(season, 0, 3)];
             AZ_Printf("IronHorizon", "ih_season: %s", names[AZ::GetClamp(season, 0, 3)]);
+        }
+        else if (name == "ih_grow")
+        {
+            m_day += AZ::GetClamp(value, 0.0, 3650.0);
+            AZ_Printf("IronHorizon", "ih_grow: day %.1f of the year %d", std::fmod(m_day, 365.0), int(m_day / 365.0));
+        }
+        else if (name == "ih_clear")
+        {
+            const double ahead = args.size() > 1 ? std::atof(args[1].c_str()) : 0.0;
+            const double side = args.size() > 2 ? std::atof(args[2].c_str()) : 0.0;
+            const Sim::TrackPoint at = m_track->At(AZ::GetClamp(m_train->HeadPosition() + ahead, 0.0, m_track->Length()));
+            const double rx = at.forward.y, ry = -at.forward.x;   // to the right of the line
+            const double x = at.position.x + rx * side, y = at.position.y + ry * side;
+            if (m_forest) m_forest->Cover().Clear(x, y, AZ::GetClamp(value, 0.5, 50.0));
+            AZ_Printf("IronHorizon", "ih_clear: bare ground %.1f m across at %.0f, %.0f", value * 2, x, y);
         }
         else if (name == "ih_pour" || name == "ih_dig" || name == "ih_wet" || name == "ih_press")
         {
+            // digging or pouring onto the test patch leaves bare ground there (the grass grows back over the days)
+            if (m_patch && m_forest && (name == "ih_dig" || name == "ih_pour"))
+            {
+                const double mid = m_patch->Size() * 0.5;
+                const size_t xi = name == "ih_dig" ? 0 : 2;
+                const double px = args.size() > xi ? std::atof(args[xi].c_str()) : mid;
+                const double py = args.size() > xi + 1 ? std::atof(args[xi + 1].c_str()) : mid;
+                const double r = name == "ih_dig" ? (args.size() > 2 ? std::atof(args[2].c_str()) : 1.0) * 1.3
+                                                  : std::sqrt(AZ::GetMax(args.size() > 1 ? std::atof(args[1].c_str()) : 2.0, 0.1)) * 1.2;
+                m_forest->Cover().Clear(m_patch->Corner().GetX() + px, m_patch->Corner().GetY() + py, r);
+            }
             if (!m_patch)
             {
                 AZ_Printf("IronHorizon", "%s: put the test patch out first (ih_ground)", name.c_str());
@@ -1296,6 +1330,7 @@ namespace IronHorizon
         // the time of day: the clock runs at m_hourRate; the sky is worked out again a few times a second at most
         if (m_hourRate != 0)
         {
+            m_day += m_hourRate * dt / 24.0;
             m_hours = std::fmod(m_hours + m_hourRate * dt + 24.0, 24.0);
             m_skyDirty = true;
         }
@@ -1330,6 +1365,7 @@ namespace IronHorizon
         {
             AZ::Transform cam = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(cam, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+            m_forest->SetDay(m_day);
             m_forest->Update(cam.GetTranslation());
         }
         if (m_patch)

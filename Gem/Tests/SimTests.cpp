@@ -6,6 +6,7 @@
 #include "Sim/Railway.h"
 #include "Sim/Session.h"
 #include "Sim/Ground.h"
+#include "Sim/Cover.h"
 
 #include <cmath>
 #include <cstdio>
@@ -571,6 +572,39 @@ int main()
             Check(std::fabs(h.Mass() + dug - mass) < 1.0, "what's dug out plus what's left is what was there (kg off)",
                   h.Mass() + dug - mass);
         }
+    }
+
+    // Living ground cover: dug ground is bare, greens over in the growing season, waits out the winter
+    {
+        Cover cover;
+        cover.SetBase(std::vector<std::uint8_t>(64 * 64, 255), 64, 0.0, 0.0, 4.0);   // a full meadow, 256 m across
+        cover.SetDay(150);                                                          // the end of May
+        Check(std::fabs(cover.Grass(100, 100) - 1.0) < 1e-9, "untouched meadow stands full");
+        cover.Clear(100, 100, 3.0);
+        Check(cover.Grass(100, 100) < 1e-6, "dug ground is bare");
+        Check(cover.Grass(110, 100) > 0.999, "a few metres off the hole the grass is untouched");
+        Check(cover.TakeChanges().size() == 1 && cover.TakeChanges().empty(), "the change is reported once");
+        cover.SetDay(150 + 14);
+        const double twoWeeks = cover.Grass(100, 100);
+        Check(twoWeeks > 0.35 && twoWeeks < 0.6, "about half back two weeks into summer", twoWeeks);
+        cover.SetDay(150 + 60);
+        Check(cover.Grass(100, 100) > 0.9, "nearly all back after two summer months", cover.Grass(100, 100));
+        Cover winter;
+        winter.SetBase(std::vector<std::uint8_t>(64 * 64, 255), 64, 0.0, 0.0, 4.0);
+        winter.SetDay(340);                                                         // early December
+        winter.Clear(50, 50, 2.0);
+        winter.SetDay(340 + 60);                                                    // early February
+        Check(winter.Grass(50, 50) < 0.01, "nothing grows back over the winter", winter.Grass(50, 50));
+        winter.SetDay(340 + 200);                                                   // the next June
+        Check(winter.Grass(50, 50) > 0.3, "it comes back the next spring", winter.Grass(50, 50));
+        Check(Cover::GrowingDays(0, 365) > 120 && Cover::GrowingDays(0, 365) < 200, "a growing season of four to six months",
+              Cover::GrowingDays(0, 365));
+        Cover trodden;
+        trodden.SetBase(std::vector<std::uint8_t>(64 * 64, 128), 64, 0.0, 0.0, 4.0);  // a thin meadow
+        trodden.Trample(30, 30, 1.0, 0.6);
+        const double t = trodden.Grass(30.25, 30.25);
+        Check(t > 0.15 && t < 0.3, "trampling flattens most of what stands, in proportion", t);
+        Check(trodden.AnyPatchIn(20, 20, 40, 40) && !trodden.AnyPatchIn(100, 100, 120, 120), "patches only where something happened");
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);

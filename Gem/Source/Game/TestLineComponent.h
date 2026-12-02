@@ -118,6 +118,7 @@ namespace IronHorizon
         AZ::EntityId m_globalSky;                // the level's image-based light
         double m_hours = 6.4;                    // time of day, solar hours (ih_time)
         double m_hourRate = 0;                   // game hours per real second (0: the clock stands still)
+        double m_day = 180;                      // game days since 1 January of year 0 (the living ground grows by it)
         bool m_skyDirty = true;
         float m_skyWait = 0;
         bool m_lightsOn = true;

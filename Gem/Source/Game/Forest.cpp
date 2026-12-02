@@ -1,4 +1,5 @@
 #include "Forest.h"
+#include "../Sim/Cover.cpp"   // (in the game build here, so its build list stays as it is)
 
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
@@ -640,6 +641,7 @@ namespace IronHorizon
             return false;
         }
         m_grassMap.assign(reinterpret_cast<const uint8_t*>(&data[at]), reinterpret_cast<const uint8_t*>(&data[at]) + cells);
+        m_cover.SetBase(std::vector<std::uint8_t>(m_grassMap.begin(), m_grassMap.end()), m_grassN, m_grassOriginX, m_grassOriginY, m_grassMapCell);
         return true;
     }
 
@@ -655,9 +657,12 @@ namespace IronHorizon
     {
         GrassPatch& patch = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
         patch.band = band;
-        // full near the camera, thinning to nothing at GrassReach, so there's no edge to see (the ground's own grass
-        // picture carries on past it)
+        patch.day = m_cover.Day();
+        // full near the camera, then fewer clumps, each wider so the meadow stays as thick, fading out by GrassReach so
+        // there's no edge to see (the ground's own grass picture carries on past it)
         const float thin = AZStd::clamp(1.0f - band * 10.0f / (GrassReach - GrassFull), 0.0f, 1.0f);
+        const float keepFar = thin * thin;
+        const float widen = AZStd::min(1.0f / AZStd::max(thin, 0.01f), 3.0f);
         const auto& material = m_grassMaterial[m_season];
         if (!material || thin <= 0.0f)
         {
@@ -673,11 +678,11 @@ namespace IronHorizon
             {
                 const float x = (gx + (i + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
                 const float y = (gy + (j + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
-                const int mx = int((x - m_grassOriginX) / m_grassMapCell), my = int((y - m_grassOriginY) / m_grassMapCell);
-                const float keep = (mx >= 0 && my >= 0 && mx < m_grassN && my < m_grassN) ? m_grassMap[size_t(my) * m_grassN + mx] / 255.0f : 0.0f;
+                // how much grass stands here now (the living cover: bare where dug, coming back as it regrows)
+                const float grass = float(m_cover.Grass(x, y));
                 const int clump = int(random() * GrassClumps) % GrassClumps;
-                const float yaw = random() * 6.2831853f, size = 0.7f + random() * 0.6f;
-                if (random() >= keep * thin || !m_grassModels[clump].GetId().IsValid())
+                const float yaw = random() * 6.2831853f, size = (0.7f + random() * 0.6f) * (0.45f + 0.55f * grass);
+                if (random() >= AZStd::min(grass * 1.15f, 1.0f) * keepFar || !m_grassModels[clump].GetId().IsValid())
                 {
                     continue;
                 }
@@ -692,7 +697,8 @@ namespace IronHorizon
                 AZ::Render::MeshHandleDescriptor desc(m_grassModels[clump], material);
                 desc.m_isRayTracingEnabled = false;
                 auto h = m_meshes->AcquireMesh(desc);
-                m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size));
+                m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size),
+                    AZ::Vector3(widen, widen, 1.0f));
                 patch.handles.push_back(AZStd::move(h));
             }
         }
@@ -712,10 +718,36 @@ namespace IronHorizon
             patch.handles.clear();
         };
         int built = 0;
+        // where the cover changed (dug, poured, trampled) the grass is drawn again at once
+        for (const Sim::Cover::Change& c : m_cover.TakeChanges())
+        {
+            const int gx0 = int(std::floor((c.x - c.radius) / GrassCell)), gx1 = int(std::floor((c.x + c.radius) / GrassCell));
+            const int gy0 = int(std::floor((c.y - c.radius) / GrassCell)), gy1 = int(std::floor((c.y + c.radius) / GrassCell));
+            for (int gy = gy0; gy <= gy1; ++gy)
+            {
+                for (int gx = gx0; gx <= gx1; ++gx)
+                {
+                    auto it = m_grassCells.find((int64_t(gy) << 32) | uint32_t(gx));
+                    if (it != m_grassCells.end())
+                    {
+                        release(it->second);
+                        ShowGrass(gx, gy, it->second.band);
+                    }
+                }
+            }
+        }
         for (auto it = m_grassCells.begin(); it != m_grassCells.end();)
         {
             const int gx = int(int32_t(uint32_t(it->first))), gy = int(int32_t(it->first >> 32));
             const int band = GrassBand(gx, gy, camera);
+            // grass coming back where it was dug or trampled: drawn again each game day or so as it grows
+            if (built < 12 && std::fabs(m_cover.Day() - it->second.day) > 0.5 &&
+                m_cover.AnyPatchIn(gx * GrassCell, gy * GrassCell, (gx + 1) * GrassCell, (gy + 1) * GrassCell))
+            {
+                release(it->second);
+                ShowGrass(gx, gy, band);
+                ++built;
+            }
             if (band * 10.0f >= GrassReach - GrassFull)
             {
                 release(it->second);

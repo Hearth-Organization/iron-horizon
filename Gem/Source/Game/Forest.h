@@ -8,6 +8,7 @@
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <AzCore/Math/Vector3.h>
+#include "../Sim/Cover.h"
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/string/string.h>
@@ -37,6 +38,9 @@ namespace IronHorizon
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
         void SetSeason(int season);
+        // The living ground cover (Sim/Cover.h): how much grass stands where; the grass round the camera follows it.
+        Sim::Cover& Cover() { return m_cover; }
+        void SetDay(double day) { m_cover.SetDay(day); }
         int Season() const { return m_season; }
         // Console ih_forest [near m] [far m] [thin]: how far trees are drawn. Returns what it's set to.
         AZStd::string Command(const AZStd::vector<AZStd::string>& args);
@@ -83,14 +87,16 @@ namespace IronHorizon
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_farAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_farMaterial[Seasons];
         static constexpr int GrassClumps = 3;
-        static constexpr float GrassCell = 8.0f, GrassReach = 80.0f, GrassFull = 30.0f, GrassSpacing = 0.6f;
+        // full grass to GrassFull, then fewer but wider clumps (each standing for several) out to GrassReach
+        static constexpr float GrassCell = 8.0f, GrassReach = 150.0f, GrassFull = 40.0f, GrassSpacing = 0.6f;
         int m_grassN = 0;
         float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
         AZStd::vector<uint8_t> m_grassMap;
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
-        struct GrassPatch { int band = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
+        struct GrassPatch { int band = 0; double day = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
+        Sim::Cover m_cover;
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };
