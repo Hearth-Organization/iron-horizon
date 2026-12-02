@@ -103,18 +103,6 @@
                         }
                     }
                 },
-                "AZ::Render::EditorFilmGrainComponent": {
-                    "$type": "AZ::Render::EditorFilmGrainComponent",
-                    "Id": 2670238523669740657,
-                    "Controller": {
-                        "Configuration": {
-                            "Enabled": true,
-                            "Intensity": 0.2199999988079071,
-                            "LuminanceDampening": 0.3499999940395355,
-                            "GrainPath": "assets/textures/level0/level0_film_grain.png.streamingimage"
-                        }
-                    }
-                },
                 "AZ::Render::EditorHDRColorGradingComponent": {
                     "$type": "AZ::Render::EditorHDRColorGradingComponent",
                     "Id": 16986494482885569353,
