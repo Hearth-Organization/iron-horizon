@@ -1419,7 +1419,15 @@ namespace IronHorizon
                 m_linesideAt = AZ::GetMin(head + 350.0, m_track->Length() - 1.0);
             }
             const AZ::Transform spot = OnTrack(m_linesideAt, 0);
-            const AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * m_linesideSide + AZ::Vector3(0, 0, m_linesideHeight);
+            AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * m_linesideSide + AZ::Vector3(0, 0, m_linesideHeight);
+            {
+                // never under the ground: off the line the ground can rise above the rail
+                bool exists = false;
+                float h = 0.0f;
+                AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                    eye.GetX(), eye.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                if (exists) eye.SetZ(AZ::GetMax(eye.GetZ(), h + m_linesideHeight));
+            }
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
         }
         if (m_portrait)
