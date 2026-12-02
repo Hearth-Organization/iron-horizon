@@ -539,10 +539,13 @@ namespace IronHorizon
                 {
                     toBuild.push_back({d, cell});
                 }
-                else if (it != m_farCells.end() && it->second.built && it->second.shown != want)
+                else if (it != m_farCells.end() && it->second.built && !want)
                 {
-                    it->second.shown = want;
-                    m_meshes->SetVisible(it->second.mesh, want);
+                    // Released, not just hidden: hiding an instanced mesh didn't take, and the flat far pictures
+                    // stood among the real trees round the camera (the "rust-brown" crowns). Rebuilt when far again.
+                    m_meshes->ReleaseMesh(it->second.mesh);
+                    it->second.built = false;
+                    it->second.shown = false;
                 }
             }
         }
