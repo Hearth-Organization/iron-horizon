@@ -296,7 +296,8 @@ namespace IronHorizon::Sim
                     if (c.material == Material::Air || c.fill <= 1e-6f || Info(c.material).solid) continue;
                     Cell& below = At(i, j, k - 1);
                     const bool empty = below.material == Material::Air || below.fill <= 1e-6f;
-                    const bool room = empty || (!Info(below.material).solid && below.fill < 1.0f - 1e-4f);
+                    // a layer settles onto another without mixing into it (sliding material mixes; see SlidePass)
+                    const bool room = empty || (below.material == c.material && below.fill < 1.0f - 1e-4f);
                     if (!room) continue;
                     // into its own column's room (packing down, a partly full cell) it settles; into a gap it falls
                     if (Move(c, below, c.fill, empty) > 0) moved = true;

@@ -503,6 +503,20 @@ int main()
                   Ground::CriticalHeight(g.At(3, 3, 5)));
         }
 
+        // pressing snow on dirt packs both, and the snow stays a layer on top (it doesn't vanish into the dirt)
+        {
+            Ground g(4, 4, 20, 0.25);
+            g.FillTo(0.5, Material::Bedrock);
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i)
+                {
+                    for (int k = 2; k < 10; ++k) g.At(i, j, k) = Cell{Material::Dirt, 1, 0.1f, 1400, 1};
+                    g.At(i, j, 10) = Cell{Material::Snow, 1, 0, 250, 0.6f};
+                }
+            g.Press(0, 3, 0, 3, 150e3);
+            Check(g.TopMaterial(1, 1) == Material::Snow, "pressed snow stays on top of the dirt");
+        }
+
         // soaked dirt turns to mud and slumps out
         {
             Ground g(41, 41, 30, 0.1);
