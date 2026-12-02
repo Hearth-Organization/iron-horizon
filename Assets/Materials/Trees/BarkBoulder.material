@@ -9,7 +9,7 @@
         "metallic.factor": 0.0,
         "uv.tileU": 0.3704,
         "uv.tileV": 0.3704,
-        "groundBlend.height": 0.35,
+        "groundBlend.height": 0.15,
         "groundBlend.offset": 0.3,
         "groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png",
         "groundBlend.mapMin": [

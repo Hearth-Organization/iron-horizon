@@ -378,7 +378,7 @@ GROUND_MAP = {"groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png
               "groundBlend.mapMin": [-11520.0, -7680.0], "groundBlend.mapSize": [17280.0, 17280.0]}   # its terrain.json
 # the same sway, so the leaves stay on their branches; the trunk's foot takes the ground's colour (Frostbite's blend)
 WIND_WOOD = dict({"wind.bend": 0.0004, "wind.flutter": 0.0, "groundBlend.height": 0.6, "groundBlend.offset": 0.3}, **GROUND_MAP)
-ROCK = dict({"groundBlend.height": 0.35, "groundBlend.offset": 0.3}, **GROUND_MAP)       # boulders: no wind
+ROCK = dict({"groundBlend.height": 0.15, "groundBlend.offset": 0.3}, **GROUND_MAP)       # boulders: no wind
 
 
 def write_material(name, values, enhanced=False, wind=None):
