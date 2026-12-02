@@ -97,7 +97,7 @@ void AddDetailSurface(inout DetailSurface surface, in DetailSurface surfaceToAdd
 // Iron Horizon: texture variation (Inigo Quilez's technique 3), so the ground's tiles never line up: each texture is
 // read twice at offsets picked by a smooth noise over the ground, and the two are blended. Every texture of a material
 // (colour, normal, height, ...) gets the same offsets and weight, so they stay in register; offsets only shift (no
-// turning), so normal maps stay right. The noise cells are about five tiles across.
+// turning), so normal maps stay right. The noise cells are smaller than a tile, so no two tiles look alike.
 float IH_Hash(float2 p)
 {
     return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
@@ -114,7 +114,7 @@ float IH_Noise(float2 p)
 
 float4 SampleTexture(uint index, in MaterialContext materialContext)
 {
-    float k = IH_Noise(materialContext.m_uv * 0.21 + float2(materialContext.m_materialId * 7.3, 0.0)) * 8.0;
+    float k = IH_Noise(materialContext.m_uv * 1.35 + float2(materialContext.m_materialId * 7.3, 0.0)) * 8.0;
     float ia = floor(k);
     float f = frac(k);
     float2 offsetA = sin(float2(3.0, 7.0) * ia);
