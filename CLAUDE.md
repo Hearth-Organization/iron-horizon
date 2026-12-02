@@ -16,7 +16,9 @@ its checklist ticked as things land.
    designs. Exception (the owner, Dec 1 2026: "this game is just for me and my dad"): the private build may use Trainz
    22 / Trainz 2010 assets the owner exports himself (Content Manager › Export as CDP). They stay out of anything
    published, and Trainz's own sealed built-in archives are never cracked.
-5. **No new engine-level C++** in Hearth Engine; game code lives in this repo's Gem.
+5. **No new engine-level C++** in Hearth Engine; game code lives in this repo's Gem. Exception (the owner, Dec 2 2026:
+   "You have my OK"): the three Frostbite-style engine features for photoreal ground: blending the terrain's colour and
+   normals onto the bases of rocks and trunks, displacement/tessellation up close, and virtual texturing.
 6. **Ask every time** before using the paid build machines hearth-32 or hearth-96.
 7. **Plenty of screenshots** of each step. Models come from Hearth Forge, except trees: those come from our own
    generator, `Tools/make_trees.py` (the owner, Dec 2 2026: Forge's models can't do needles, leaves or seasons).
