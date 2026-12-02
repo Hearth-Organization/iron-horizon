@@ -7,11 +7,11 @@ namespace IronHorizon::Sim
 {
     namespace
     {
-        constexpr double G = 9.81;
-        constexpr double Pi = 3.14159265358979323846;
+        constexpr double kGroundG = 9.81;
+        constexpr double kGroundPi = 3.14159265358979323846;
 
         // Real figures (bulk, as laid): angles of repose and cohesion from soil mechanics and snow science tables.
-        const MaterialInfo Table[] = {
+        const MaterialInfo kGroundTable[] = {
             //  name       density repose wet  soaked cohesion solid  maxDensity
             {"air",          0.0,    0.0,  0.0,  0.0,     0.0, false,    0.0},
             {"bedrock",   2700.0,   90.0, 90.0, 90.0,   1.0e7, true,  2700.0},
@@ -23,11 +23,11 @@ namespace IronHorizon::Sim
             {"snow",       100.0,   38.0, 30.0, 10.0,   300.0, false,  600.0},
         };
 
-        double Lerp(double a, double b, double t) { return a + (b - a) * t; }
+        double GroundLerp(double a, double b, double t) { return a + (b - a) * t; }
         constexpr float kLooseBond = 0.03f;   // dumped or fallen material keeps almost none of its cohesion
     }
 
-    const MaterialInfo& Info(Material m) { return Table[static_cast<int>(m)]; }
+    const MaterialInfo& Info(Material m) { return kGroundTable[static_cast<int>(m)]; }
 
     Ground::Ground(int nx, int ny, int nz, double cell)
         : m_nx(nx), m_ny(ny), m_nz(nz), m_cell(cell), m_cells(static_cast<size_t>(nx) * ny * nz)
@@ -37,8 +37,8 @@ namespace IronHorizon::Sim
     double Ground::ReposeAngle(const Cell& c)
     {
         const MaterialInfo& info = Info(c.material);
-        if (c.water < 0.5f) return Lerp(info.repose, info.reposeWet, c.water / 0.5);
-        return Lerp(info.reposeWet, info.reposeSoaked, (c.water - 0.5) / 0.5);
+        if (c.water < 0.5f) return GroundLerp(info.repose, info.reposeWet, c.water / 0.5);
+        return GroundLerp(info.reposeWet, info.reposeSoaked, (c.water - 0.5) / 0.5);
     }
 
     double Ground::CriticalHeight(const Cell& c)
@@ -50,9 +50,9 @@ namespace IronHorizon::Sim
         {
         case Material::Sand:   // dry sand has none; damp sand holds a little (a sandcastle), soaked none: water
         {                      // holds it, not bonding, so even just-dumped damp sand has it
-            const double capillary = 1500.0 * std::sin(Pi * std::min(1.0, c.water / 0.6)) * (c.water < 0.6f ? 1.0 : 0.0);
+            const double capillary = 1500.0 * std::sin(kGroundPi * std::min(1.0, c.water / 0.6)) * (c.water < 0.6f ? 1.0 : 0.0);
             const double rho = c.density > 0 ? c.density : info.density;
-            return 4.0 * capillary / (rho * G);
+            return 4.0 * capillary / (rho * kGroundG);
         }
         case Material::Dirt:   // softens as it wets
             cohesion *= (1.0 - c.water) * (1.0 - c.water);
@@ -64,7 +64,7 @@ namespace IronHorizon::Sim
             break;
         }
         const double rho = c.density > 0 ? c.density : info.density;
-        return 4.0 * cohesion * c.bond / (rho * G);
+        return 4.0 * cohesion * c.bond / (rho * kGroundG);
     }
 
     void Ground::FillTo(double z, Material material)
@@ -234,7 +234,7 @@ namespace IronHorizon::Sim
                     }
                     // packing it binds it again: as far as the load is to the packing pressure
                     c.bond = static_cast<float>(std::max<double>(c.bond, 1.0 - std::exp(-p / p0)));
-                    above += c.fill * m_cell * c.density * G;
+                    above += c.fill * m_cell * c.density * kGroundG;
                 }
                 RepackColumn(i, j);
             }
@@ -324,7 +324,7 @@ namespace IronHorizon::Sim
                     const Cell& top = At(i, j, k);
                     if (Info(top.material).solid) break;
                     const double h = (k + top.fill) * m_cell;
-                    const double tanRepose = std::tan(ReposeAngle(top) * Pi / 180.0);
+                    const double tanRepose = std::tan(ReposeAngle(top) * kGroundPi / 180.0);
                     const double hc = CriticalHeight(top);
                     const int ni = i + d[0], nj = j + d[1];
                     if (ni < 0 || nj < 0 || ni >= m_nx || nj >= m_ny) continue;
