@@ -14,6 +14,7 @@ namespace IronHorizon::Content
     struct Part
     {
         AZStd::string part, kind, model, material, truck;
+        AZStd::string format = "fbx";   // the model file's kind: fbx (Blender-made) or glb (the drop-in importer)
         AZ::Vector3 pivot = AZ::Vector3::CreateZero();   // where it sits on the vehicle: x forward, y left, z up from the rail
         float wheelRadius = 0;
         // a rod: where its crank pin sits from the axle when the model stands (x along, z up). It circles with the
@@ -44,5 +45,8 @@ namespace IronHorizon::Content
     Sim::LocomotiveSpec LocomotiveSpecFor(const Vehicle& vehicle);
 
     // Cars made from content carry "content:<id>" as their spec name, so the view knows what to draw.
+    // Imports anything new in ~/Iron Horizon/Drop trains here, in the background (Tools/ihcontent/dropin.py).
+    void StartDropIn();
+
     inline constexpr const char* Prefix = "content:";
 }

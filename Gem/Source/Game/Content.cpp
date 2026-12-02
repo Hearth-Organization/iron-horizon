@@ -3,6 +3,10 @@
 #include <AzCore/IO/FileIO.h>
 #include <AzCore/IO/SystemFile.h>
 #include <AzCore/JSON/document.h>
+#include <AzCore/Settings/SettingsRegistry.h>
+#include <AzCore/Settings/SettingsRegistryMergeUtils.h>
+
+#include <cstdlib>
 
 namespace IronHorizon::Content
 {
@@ -44,7 +48,7 @@ namespace IronHorizon::Content
 
     AZStd::string Part::ModelAsset(const AZStd::string& id) const
     {
-        return AZStd::string::format("assets/content/%s/%s/%s.fbx.azmodel", id.c_str(), model.c_str(), model.c_str());
+        return AZStd::string::format("assets/content/%s/%s/%s.%s.azmodel", id.c_str(), model.c_str(), model.c_str(), format.c_str());
     }
 
     AZStd::string Part::MaterialAsset(const AZStd::string& id) const
@@ -99,6 +103,7 @@ namespace IronHorizon::Content
                 part.model = Text(p, "model");
                 part.material = Text(p, "material");
                 part.truck = Text(p, "truck");
+                part.format = Text(doc, "model_format").empty() ? AZStd::string("fbx") : Text(doc, "model_format");
                 part.wheelRadius = float(Number(p, "wheel_radius"));
                 if (p.HasMember("pivot") && p["pivot"].IsArray() && p["pivot"].Size() == 3)
                 {
@@ -146,5 +151,33 @@ namespace IronHorizon::Content
         if (v.maxPower > 1000.0) spec.power = v.maxPower;
         if (v.maxForce > 1000.0) spec.maxTractiveEffort = v.maxForce;
         return spec;
+    }
+
+    void StartDropIn()
+    {
+        // ~/Iron Horizon/Drop trains here: Tools/ihcontent/dropin.py imports anything new, with the engine's own Python
+        // (it has numpy and Pillow), in the background so the game starts as usual. The asset processor then builds
+        // what it wrote; ih_content lists it a minute later.
+#if defined(AZ_PLATFORM_LINUX)
+        AZ::IO::FixedMaxPath engine, project;
+        if (auto* registry = AZ::SettingsRegistry::Get())
+        {
+            registry->Get(engine.Native(), AZ::SettingsRegistryMergeUtils::FilePathKey_EngineRootFolder);
+            registry->Get(project.Native(), AZ::SettingsRegistryMergeUtils::FilePathKey_ProjectPath);
+        }
+        const AZStd::string python = AZStd::string(engine.c_str()) + "/python/python.sh";
+        const AZStd::string script = AZStd::string(project.c_str()) + "/Tools/ihcontent/dropin.py";
+        if (engine.empty() || project.empty() || !AZ::IO::SystemFile::Exists(python.c_str()) || !AZ::IO::SystemFile::Exists(script.c_str()))
+        {
+            AZ_Printf("IronHorizon", "drop-in folder: no engine Python or importer here, skipped");
+            return;
+        }
+        const AZStd::string logFile = AZStd::string(project.c_str()) + "/user/ContentImport/run.log";
+        AZ::IO::SystemFile::CreateDir((AZStd::string(project.c_str()) + "/user/ContentImport").c_str());
+        const AZStd::string command = AZStd::string::format("nohup '%s' '%s' '%s' > '%s' 2>&1 &", python.c_str(), script.c_str(),
+            project.c_str(), logFile.c_str());
+        const int started = std::system(command.c_str());
+        AZ_Printf("IronHorizon", "drop-in folder: importer started (%d), log %s", started, logFile.c_str());
+#endif
     }
 }

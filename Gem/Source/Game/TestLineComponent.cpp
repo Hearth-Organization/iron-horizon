@@ -64,6 +64,7 @@ namespace IronHorizon
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
+        void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
@@ -73,6 +74,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
         AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam|imported id>: change engines (the train stops first)");
         AZ_CONSOLEFREEFUNC("ih_content", ContentList, AZ::ConsoleFunctorFlags::Null, "ih_content: list the imported vehicles");
+        AZ_CONSOLEFREEFUNC("ih_import", Import, AZ::ConsoleFunctorFlags::Null, "ih_import: import anything new in ~/Iron Horizon/Drop trains here");
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
@@ -262,6 +264,7 @@ namespace IronHorizon
     {
         LineCommands::s_running = this;
         m_bridge.Start();
+        Content::StartDropIn();
         m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
         BuildWorld();
         BuildSignals();

@@ -1,10 +1,10 @@
 """Iron Horizon content compatibility: turns one Train Simulator / Open Rails vehicle into Iron Horizon content.
 
-usage: python3 Tools/ihcontent/import_msts.py VEHICLE.eng|VEHICLE.wag OUT_ROOT       (needs bpy and Pillow)
+usage: python3 Tools/ihcontent/import_msts.py VEHICLE.eng|VEHICLE.wag OUT_ROOT       (needs Pillow; the engine's Python has it)
 
 Reads the .eng/.wag (its shape, size, mass, power, wheel size), the .s shape (msts.py) and its textures, and writes
 OUT_ROOT/<id>/ with:
-  - one model per part and texture: <id>_<part>_<n>.fbx (the body, each truck, each wheelset ...), each built around
+  - one model per part and texture: <id>_<part>_<n>.glb (the body, each truck, each wheelset ...), each built around
     the part's own pivot, x forward, z up, metres;
   - a material per texture (<id>_<texture>.material, see-through ones blended) and the textures as PNG;
   - vehicle.json: what it is, its real numbers, and every part with its kind (body, truck, wheels, rod), its pivot on
@@ -20,6 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ace  # noqa: E402
+import glb  # noqa: E402
 import msts  # noqa: E402
 
 UNITS = {
@@ -43,12 +44,45 @@ def number(text, default=None):
     return value
 
 
+def expand_includes(path, depth=0):
+    """The .eng/.wag text with its include ( "file" ) lines replaced by those files (Open Rails .eng files include the
+    original and then override parts of it). Paths are relative to the including file; case and slashes vary."""
+    text = msts.read_text(path)
+    if depth > 6:
+        return text
+    folder = os.path.dirname(path)
+
+    def find(rel):
+        here = folder
+        for piece in rel.replace("\\", "/").split("/"):
+            if piece in ("", "."):
+                continue
+            if piece == "..":
+                here = os.path.dirname(here)
+                continue
+            try:
+                hits = [f for f in os.listdir(here) if f.lower() == piece.lower()]
+            except OSError:
+                return None
+            if not hits:
+                return None
+            here = os.path.join(here, hits[0])
+        return here if os.path.isfile(here) else None
+
+    def swap(m):
+        target = find(m.group(1))
+        return expand_includes(target, depth + 1) if target else ""
+
+    return re.sub(r'(?i)include\s*\(\s*"([^"]+)"\s*\)', swap, text)
+
+
 def read_vehicle(path):
-    """The few things we need from an .eng/.wag."""
-    tree = msts.parse(msts.read_text(path))
+    """The few things we need from an .eng/.wag (an Open Rails file's own values win over what it includes)."""
+    tree = msts.parse(expand_includes(path))
     info = {"file": os.path.basename(path)}
 
-    def first(name, node=tree):
+    def first(name, node):
+        """The first such block inside node (depth first)."""
         for item in node.items:
             if isinstance(item, msts.Node):
                 if item.name == name:
@@ -58,30 +92,42 @@ def read_vehicle(path):
                     return found
         return None
 
-    wagon = first("wagon")
-    engine = first("engine")
-    shape = first("wagonshape", wagon) if wagon else None
+    # the top-level Wagon ( ) and Engine ( ) blocks, in order: with includes, the original's come first and the
+    # including file's overrides after, so the last block that has a value wins
+    wagons = tree.nodes("wagon")
+    engines = tree.nodes("engine")
+
+    def last(name, blocks):
+        found = None
+        for block in blocks:
+            hit = first(name, block)
+            if hit is not None:
+                found = hit
+        return found
+
+    shape = last("wagonshape", wagons)
     info["shape"] = shape.values()[0] if shape else None
-    size = first("size", wagon) if wagon else None
+    size = last("size", wagons)
     if size:
         w, h, l = [number(v) for v in size.values()[:3]]
         info.update(width=w, height=h, length=l)
     for key, name in (("mass", "mass"), ("wheel_radius", "wheelradius")):
-        n = first(name, wagon) if wagon else None
+        n = last(name, wagons)
         if n:
             info[key] = number(" ".join(n.values()))
-    if engine:
+    engine = engines[-1] if engines else None
+    if engines:
         for key, name in (("max_power", "maxpower"), ("max_force", "maxforce"), ("max_continuous_force", "maxcontinuousforce"),
                           ("driver_wheel_radius", "wheelradius")):
-            n = first(name, engine)
+            n = last(name, engines)
             if n:
                 info[key] = number(" ".join(n.values()))
-        t = first("type", engine)
+        t = last("type", engines)
         info["engine_type"] = (t.values()[0] if t and t.values() else "diesel").lower()
-        nm = first("name", engine)
+        nm = last("name", engines)
         info["name"] = nm.values()[0] if nm and nm.values() else os.path.splitext(info["file"])[0]
     else:
-        nm = first("name", wagon) if wagon else None
+        nm = last("name", wagons)
         info["name"] = nm.values()[0] if nm and nm.values() else os.path.splitext(info["file"])[0]
     info["kind"] = "engine" if engine else "wagon"
     return info
@@ -103,17 +149,21 @@ def slug(text):
 
 
 def main(vehicle_file, out_root):
-    import bpy
-    from PIL import Image
 
     folder = os.path.dirname(os.path.abspath(vehicle_file))
     info = read_vehicle(vehicle_file)
     shape_path = os.path.join(folder, info["shape"]) if info.get("shape") else None
     if not shape_path or not os.path.isfile(shape_path):
         # some names differ in case
-        wanted = (info.get("shape") or "").lower()
-        hits = [f for f in os.listdir(folder) if f.lower() == wanted]
-        shape_path = os.path.join(folder, hits[0]) if hits else None
+        # names differ in case, and Open Rails' own .eng files (in an OpenRails folder) use the shape beside them
+        wanted = os.path.basename((info.get("shape") or "").replace("\\", "/")).lower()
+        shape_path = None
+        for place in (folder, os.path.dirname(folder)):
+            hits = [f for f in os.listdir(place) if f.lower() == wanted]
+            if hits:
+                shape_path = os.path.join(place, hits[0])
+                folder = place                    # its textures are there too
+                break
     if not shape_path:
         raise SystemExit("no shape for %s" % vehicle_file)
     vid = slug(os.path.splitext(info["file"])[0])
@@ -150,7 +200,6 @@ def main(vehicle_file, out_root):
 
     # one model per part and texture, around the part's own pivot
     parts = []
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     for index, groups in sorted(meshes.items()):
         name = shape.matrix_names[index]
         kind = kind_of(name)
@@ -167,28 +216,10 @@ def main(vehicle_file, out_root):
             if not tris:
                 continue
             model = "%s_%s_%d" % (vid, slug(name), n)
-            mesh = bpy.data.meshes.new(model)
-            mesh.from_pydata([tuple(v) for v in pos], [], [tuple(t) for t in tris])
-            uv_layer = mesh.uv_layers.new(name="UVMap")
-            for poly in mesh.polygons:
-                for li in poly.loop_indices:
-                    vi = mesh.loops[li].vertex_index
-                    u, v = uvs[vi]
-                    uv_layer.data[li].uv = (u, 1.0 - v)        # DirectX v down, ours up
-            mesh.normals_split_custom_set_from_vertices([tuple(v) for v in nrm])
-            mesh.update()
-            obj = bpy.data.objects.new(model, mesh)
-            bpy.context.scene.collection.objects.link(obj)
-            bpy.ops.object.select_all(action="DESELECT")
-            obj.select_set(True)
-            bpy.context.view_layer.objects.active = obj
-            obj.rotation_euler[2] = math.pi   # as Tools/make_world.py does: the engine reads these FBX files turned half round
             part_dir = os.path.join(out, model)
             os.makedirs(part_dir, exist_ok=True)
-            bpy.ops.export_scene.fbx(filepath=os.path.join(part_dir, model + ".fbx"), use_selection=True,
-                                     object_types={"MESH"}, path_mode="STRIP", axis_forward="-Y", axis_up="Z",
-                                     apply_scale_options="FBX_SCALE_ALL")
-            bpy.data.objects.remove(obj)
+            glb.write(os.path.join(part_dir, model + ".glb"), pos, tris,
+                      [(u, 1.0 - v) for u, v in uvs], nrm, model)     # DirectX v down, ours up
             radius = None
             if kind == "wheels":
                 zs = [v[2] for v in pos]
@@ -198,7 +229,7 @@ def main(vehicle_file, out_root):
     trucks = [p for p in parts if p["kind"] == "truck"]
     xs = sorted({p["pivot"][0] for p in trucks})
     vehicle = {
-        "format": "msts", "id": vid, "name": info.get("name"), "kind": info.get("kind"),
+        "format": "msts", "model_format": "glb", "id": vid, "name": info.get("name"), "kind": info.get("kind"),
         "source": os.path.relpath(vehicle_file, os.path.dirname(folder)),
         "length": info.get("length"), "width": info.get("width"), "height": info.get("height"),
         "mass": info.get("mass"), "wheel_radius": info.get("wheel_radius"),

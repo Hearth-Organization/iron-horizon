@@ -1,6 +1,6 @@
 """Iron Horizon content compatibility: a locomotive or car from an FBX model (Sketchfab, SketchUp, BlendSwap exports ...).
 
-usage: python3 Tools/ihcontent/import_fbx.py MODEL.fbx OUT_ROOT [ID]        (needs bpy, numpy and Pillow)
+usage: python3 Tools/ihcontent/import_fbx.py MODEL.fbx OUT_ROOT [ID]        (numpy; binary FBX also needs Blender's bpy)
 
 Text FBX files are read by fbx_ascii.py (Blender can't); binary ones go through Blender's importer. The parts are
 found by the model's own names: anything under a "bogie"/"truck" group is a truck, anything under a "wheel" group
@@ -23,6 +23,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fbx_ascii  # noqa: E402
+import glb  # noqa: E402
 
 TRUCK = re.compile(r"bogie|truck", re.I)
 WHEEL = re.compile(r"wheel", re.I)
@@ -90,9 +91,60 @@ def role(path):
     return "body", None, None
 
 
-def main(model_file, out_root, vid=None):
-    import bpy
+def triangulate(pos, poly):
+    """A polygon (vertex indices) as triangles, by ear clipping in its own plane: SketchUp-style models have concave
+    faces with many sides, and a fan from the first corner would cut across them."""
+    if len(poly) == 3:
+        return [tuple(poly)]
+    pts = np.array([pos[i] for i in poly], dtype=float)
+    normal = np.zeros(3)
+    for k in range(len(pts)):                         # Newell's method
+        a, b = pts[k], pts[(k + 1) % len(pts)]
+        normal += np.array([(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])])
+    if np.linalg.norm(normal) < 1e-12:
+        return [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
+    normal /= np.linalg.norm(normal)
+    u = np.cross(normal, [1.0, 0, 0] if abs(normal[0]) < 0.9 else [0, 1.0, 0])
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    flat = [(float(p @ u), float(p @ v)) for p in pts]
+    idx = list(range(len(poly)))
+    out = []
 
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        clipped = False
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = flat[i0], flat[i1], flat[i2]
+            if cross(a, b, c) <= 1e-12:
+                continue                              # reflex corner
+            inside = False
+            for j in idx:
+                if j in (i0, i1, i2):
+                    continue
+                p = flat[j]
+                if cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0:
+                    inside = True
+                    break
+            if inside:
+                continue
+            out.append((poly[i0], poly[i1], poly[i2]))
+            idx.pop(k)
+            clipped = True
+            break
+        if not clipped:
+            break
+    if len(idx) >= 3:
+        out += [(poly[idx[0]], poly[idx[k]], poly[idx[k + 1]]) for k in range(1, len(idx) - 1)]
+    return out
+
+
+def main(model_file, out_root, vid=None):
     scene = load(model_file)
     meshes = [m for m in scene["meshes"] if len(m["polygons"])]
     vid = vid or slug(os.path.splitext(os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(model_file)))))[0]
@@ -196,12 +248,11 @@ def main(model_file, out_root, vid=None):
                 g[0].append(tuple(p[vi]))
                 uv = m["uvs"][corner + k] if m["uvs"] is not None and corner + k < len(m["uvs"]) else (0.0, 0.0)
                 g[1].append((float(uv[0]), float(uv[1])))
-            g[2].append(tuple(range(base, base + n)))   # whole polygons: Blender triangulates concave ones properly
+            g[2].append(tuple(range(base, base + n)))   # whole polygons: triangulate() handles concave ones
             corner += n
 
     # pivots
     out_parts = []
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     for name, entry in parts.items():
         pts = np.array([v for g in entry["groups"].values() for v in g[0]]) if entry["groups"] else np.zeros((1, 3))
         lo, hi = pts.min(0), pts.max(0)
@@ -216,33 +267,11 @@ def main(model_file, out_root, vid=None):
             if not tris:
                 continue
             model = "%s_%s_%d" % (vid, slug(name), n)
-            mesh = bpy.data.meshes.new(model)
-            mesh.from_pydata([tuple(np.array(v) - pivot) for v in pos], [], tris)
-            layer = mesh.uv_layers.new(name="UVMap")
-            for poly in mesh.polygons:
-                for li in poly.loop_indices:
-                    layer.data[li].uv = uvs[mesh.loops[li].vertex_index]
-            mesh.update()
-            obj = bpy.data.objects.new(model, mesh)
-            bpy.context.scene.collection.objects.link(obj)
-            bpy.ops.object.select_all(action="DESELECT")
-            obj.select_set(True)
-            bpy.context.view_layer.objects.active = obj
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_all(action="SELECT")
-            bpy.ops.mesh.remove_doubles(threshold=0.0005)
-            bpy.ops.mesh.quads_convert_to_tris(quad_method="BEAUTY", ngon_method="BEAUTY")
-            bpy.ops.mesh.normals_make_consistent(inside=False)
-            bpy.ops.object.mode_set(mode="OBJECT")
-            if hasattr(bpy.ops.object, "shade_smooth_by_angle"):
-                bpy.ops.object.shade_smooth_by_angle()
-            obj.rotation_euler[2] = math.pi              # as make_world.py: the engine reads these turned half round
+            tri_list = [t for poly in tris for t in triangulate(pos, poly)]
             part_dir = os.path.join(out, model)
             os.makedirs(part_dir, exist_ok=True)
-            bpy.ops.export_scene.fbx(filepath=os.path.join(part_dir, model + ".fbx"), use_selection=True,
-                                     object_types={"MESH"}, path_mode="STRIP", axis_forward="-Y", axis_up="Z",
-                                     apply_scale_options="FBX_SCALE_ALL")
-            bpy.data.objects.remove(obj)
+            glb.write(os.path.join(part_dir, model + ".glb"), [tuple(np.array(v) - pivot) for v in pos], tri_list,
+                      uvs, None, model)
             out_parts.append({"part": slug(name), "kind": entry["kind"], "model": model, "material": mat,
                               "pivot": [round(float(c), 4) for c in pivot],
                               "truck": slug(entry["truck"]) if entry["truck"] else None, "wheel_radius": radius})
@@ -256,7 +285,7 @@ def main(model_file, out_root, vid=None):
                else {"mass": 120000.0})
     radii = [p["wheel_radius"] for p in out_parts if p["wheel_radius"]]
     vehicle = {
-        "format": "fbx", "id": vid, "name": os.path.splitext(os.path.basename(model_file))[0] if not vid else vid.replace("_", " ").upper(),
+        "format": "fbx", "model_format": "glb", "id": vid, "name": os.path.splitext(os.path.basename(model_file))[0] if not vid else vid.replace("_", " ").upper(),
         "kind": "engine" if engine else "wagon", "source": os.path.basename(model_file),
         "length": round(length, 3), "width": round(float(allp[:, 1].max() - allp[:, 1].min()), 3),
         "height": round(float(allp[:, 2].max()), 3), "wheel_radius": round(float(np.median(radii)), 4) if radii else None,
