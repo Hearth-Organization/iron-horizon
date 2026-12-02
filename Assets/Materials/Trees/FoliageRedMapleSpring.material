@@ -6,8 +6,9 @@
         "opacity.alphaSource": "Packed",
         "opacity.factor": 0.5,
         "general.doubleSided": true,
-        "roughness.factor": 0.75,
+        "roughness.factor": 0.92,
         "metallic.factor": 0.0,
+        "specularF0.factor": 0.12,
         "subsurfaceScattering.transmissionMode": "ThinObject",
         "subsurfaceScattering.thickness": 0.15,
         "subsurfaceScattering.transmissionTint": [
@@ -16,11 +17,11 @@
             0.12
         ],
         "subsurfaceScattering.transmissionScale": 0.6,
-        "baseColor.textureMap": "../../Textures/Trees/leaves_redmaple_spring.png",
         "subsurfaceScattering.scatterColor": [
             1.0,
             1.0,
             1.0
-        ]
+        ],
+        "baseColor.textureMap": "../../Textures/Trees/leaves_redmaple_spring.png"
     }
 }

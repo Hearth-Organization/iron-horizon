@@ -373,7 +373,10 @@ def write_material(name, values, enhanced=False):
 
 
 FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.factor": 0.5,
-           "general.doubleSided": True, "roughness.factor": 0.75, "metallic.factor": 0.0,
+           "general.doubleSided": True, "roughness.factor": 0.92, "metallic.factor": 0.0,
+           # needles and leaves are dark: at the engine's usual shine their reflection of the brown ground and the sun
+           # outshone their own colour and whole sprays came out tan-orange
+           "specularF0.factor": 0.12,
            # sunlight comes through leaves and needles (why a real crown glows rather than going black inside), kept
            # gentle and yellow-green like real backlit needles
            "subsurfaceScattering.transmissionMode": "ThinObject", "subsurfaceScattering.thickness": 0.15,
@@ -383,7 +386,7 @@ FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.f
            "subsurfaceScattering.scatterColor": [1.0, 1.0, 1.0]}
 
 
-SHADES = (1.0, 0.72, 0.5, 0.34)   # foliage cards from the sunlit outside of a crown to its shaded heart
+SHADES = (1.0, 0.82, 0.66, 0.52)   # foliage cards from the sunlit outside of a crown to its shaded heart
 
 
 def shade_atlas(img):
@@ -446,9 +449,11 @@ def textures():
     rng = np.random.default_rng(1871)
     TEX.mkdir(parents=True, exist_ok=True)
     for old in TEX.glob("*.png"):
-        old.unlink()
+        if not old.name.startswith("far_"):    # the far stand-ins are make_impostors.py's
+            old.unlink()
     for old in MAT.glob("*.material"):
-        old.unlink()
+        if not old.name.startswith("FarTrees"):
+            old.unlink()
     done = set()
     for kind, s in SPECIES.items():
         col, nrm = bark(s["bark"], rng)
