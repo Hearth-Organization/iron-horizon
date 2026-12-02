@@ -63,6 +63,7 @@ namespace IronHorizon
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
+        void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
@@ -70,8 +71,10 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_lights", Lights, AZ::ConsoleFunctorFlags::Null, "ih_lights <0|1>: headlight and ditch lights");
         AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
         AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
-        AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam|imported id>: change engines, stopped");
+        AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam|imported id>: change engines (the train stops first)");
         AZ_CONSOLEFREEFUNC("ih_content", ContentList, AZ::ConsoleFunctorFlags::Null, "ih_content: list the imported vehicles");
+        AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
+            "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
     }
 
@@ -189,6 +192,16 @@ namespace IronHorizon
         {
             m_view = View(AZ::GetClamp(int(value), 0, int(View::Count) - 1));
             m_linesideAt = -1;
+            m_linesideSide = 11.0f;
+            m_linesideHeight = 2.2f;
+        }
+        else if (name == "ih_lineside")
+        {
+            // a filming spot: value metres ahead of the train's head (negative = behind it), then side and height
+            m_view = View(2);
+            m_linesideAt = AZ::GetClamp(m_train->HeadPosition() + value, 1.0, m_track->Length() - 1.0);
+            m_linesideSide = args.size() > 1 ? float(std::atof(args[1].c_str())) : 11.0f;
+            m_linesideHeight = args.size() > 2 ? float(std::atof(args[2].c_str())) : 2.2f;
         }
         else if (name == "ih_speed")
         {
@@ -229,8 +242,12 @@ namespace IronHorizon
             // ih_engine diesel | steam | <imported vehicle id> (ih_content lists them)
             const AZStd::string what = args.empty() ? AZStd::string("diesel") : args[0];
             const Power want = what == "steam" ? Power::Steam : (what == "diesel" ? Power::Diesel : Power::Content);
-            if ((want != m_power || (want == Power::Content && what != m_contentId)) && std::fabs(m_train->Speed()) < 0.1)
+            if (want != m_power || (want == Power::Content && what != m_contentId))
             {
+                // engines change standing still: stop where it is (a heavy train on a grade never quite stands by itself)
+                m_easySpeed = 0;
+                m_train->SetSpeed(0);
+                m_easy = Sim::EasyDriver();
                 m_power = want;
                 if (want == Power::Content) m_contentId = what;
                 BuildTrain(m_train->HeadPosition());
@@ -1061,7 +1078,7 @@ namespace IronHorizon
                 m_linesideAt = AZ::GetMin(head + 350.0, m_track->Length() - 1.0);
             }
             const AZ::Transform spot = OnTrack(m_linesideAt, 0);
-            const AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * 11.0f + AZ::Vector3(0, 0, 2.2f);
+            const AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * m_linesideSide + AZ::Vector3(0, 0, m_linesideHeight);
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
         }
         AZ::TransformBus::Event(m_camera, &AZ::TransformBus::Events::SetWorldTM, view);

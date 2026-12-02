@@ -158,6 +158,8 @@ namespace IronHorizon
         // held steam keys
         bool m_regUp = false, m_regDown = false, m_cutFwd = false, m_cutBack = false, m_fireUp = false, m_fireDown = false;
         double m_linesideAt = -1;   // where the lineside camera stands, m along the line
+        float m_linesideSide = 11.0f;   // and how far to the side and how high (ih_lineside)
+        float m_linesideHeight = 2.2f;
         double m_time = 0;
         double m_odometer = 0;
         AZStd::string m_message;   // a short note on screen (a switch thrown, or why it can't be)
