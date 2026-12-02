@@ -18,7 +18,8 @@ its checklist ticked as things land.
    published, and Trainz's own sealed built-in archives are never cracked.
 5. **No new engine-level C++** in Hearth Engine; game code lives in this repo's Gem.
 6. **Ask every time** before using the paid build machines hearth-32 or hearth-96.
-7. **Plenty of screenshots** of each step. Models come from Hearth Forge.
+7. **Plenty of screenshots** of each step. Models come from Hearth Forge, except trees: those come from our own
+   generator, `Tools/make_trees.py` (the owner, Dec 2 2026: Forge's models can't do needles, leaves or seasons).
 8. Everything made outside this repo (research, model sources, renders, notes) goes to hearth-workspace
    (`iron-horizon/<kind>/<item>/`) as it's made, with the day's log (`log/YYYY-MM-DD.md`).
 9. The PC helper (hearth-engine agent) works on one project at a time: switch it between Noclip Protocol and Iron
