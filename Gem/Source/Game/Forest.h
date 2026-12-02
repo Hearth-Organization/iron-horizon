@@ -19,7 +19,7 @@ namespace IronHorizon
     class Forest
     {
     public:
-        static constexpr int Kinds = 14;      // make_forest.py KINDS, in that order (the last three: shrubs, boulders)
+        static constexpr int Kinds = 17;      // make_forest.py KINDS, in that order (after the trees: shrubs, boulders, logs, stumps, ferns)
         static constexpr int Variants = 3;
         static constexpr int Seasons = 4;     // spring, summer, autumn, winter
 

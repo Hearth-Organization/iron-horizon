@@ -79,6 +79,11 @@ SPECIES = {
     "Serviceberry": dict(conifer=False, shrub=True, H=(2.0, 3.8), spread=0.8, stems=(5, 9), leaves="aspen",
                          bark="birch", cluster=(0.6, 0.85), fill=1.0),
     "Boulder": dict(conifer=False, boulder=True, H=(0.6, 2.2), bark="boulder"),
+    # On the forest floor: fallen trunks (3-9 m, bark peeling, half sunk in duff), stumps, and bracken fern (fronds to
+    # about 1 m, green spring and summer, gold-brown in autumn, dead brown and flattened in winter).
+    "Log": dict(conifer=False, log=True, H=(3.0, 9.0), bark="ponderosa"),
+    "Stump": dict(conifer=False, stump=True, H=(0.3, 0.9), bark="ponderosa"),
+    "Fern": dict(conifer=False, fern=True, H=(0.6, 1.1)),
 }
 KINDS = tuple(SPECIES)
 SCANNED_ROCK = "rock_face_03"     # the boulders' photo-scanned rock
@@ -323,6 +328,39 @@ def leaf_outline(shape, w, h):
     return pts
 
 
+def fern_card(colours, rng, n=512):
+    """A bracken frond seen from above: a stalk up the middle (v 0 at its base), about 22 pairs of leaflets, longest a
+    third of the way up and shrinking to the tip; each leaflet a tapered blade with scalloped edges (its lobes),
+    angled toward the tip and overlapping its neighbours as real bracken does."""
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    stalk = (96, 88, 54, 255)
+    for t in np.linspace(0.06, 0.97, 22):
+        y = n * (1 - t)
+        L = n * 0.47 * math.sin(math.pi * min(1.0, 0.22 + t * 0.92)) * (1.2 - t * 0.7)
+        for side in (-1, 1):
+            col = colours[int(rng.integers(0, len(colours)))]
+            g = rng.uniform(0.85, 1.12)
+            c = (int(col[0] * g), int(col[1] * g), int(col[2] * g), 255)
+            ang = math.radians(rng.uniform(18, 30))       # leaflets sweep toward the tip
+            dx, dy = side * math.cos(ang), -math.sin(ang)
+            px_, py_ = -dy * side, dx * side                # across the leaflet
+            w0 = max(4.0, L * 0.16)
+            left, right = [], []
+            steps = 14
+            for k in range(steps + 1):
+                u = k / steps
+                cx, cy = n / 2 + dx * L * u, y + dy * L * u
+                lobe = 0.75 + 0.25 * abs(math.sin(u * math.pi * 7))   # the scallops
+                w = w0 * (1 - u) ** 0.8 * lobe
+                left.append((cx + px_ * w, cy + py_ * w))
+                right.append((cx - px_ * w, cy - py_ * w))
+            d.polygon(left + right[::-1], fill=c)
+            d.line([(n / 2, y), (n / 2 + dx * L * 0.9, y + dy * L * 0.9)], fill=(int(c[0] * 0.8), int(c[1] * 0.8), int(c[2] * 0.7), 255), width=2)
+    d.line([(n / 2, n * 0.99), (n / 2, n * 0.02)], fill=stalk, width=5)
+    return img
+
+
 def leaf_card(shape, season, rng, n=512):
     """A cluster of leaves on twigs, or (winter) the bare twigs."""
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
@@ -464,6 +502,8 @@ def shade_cards(leaf, H):
 def foliage_texture(kind, season):
     """The texture a kind's foliage wears in a season (file stem)."""
     s = SPECIES[kind]
+    if s.get("fern"):
+        return {"Spring": "fern_green", "Summer": "fern_green", "Autumn": "fern_autumn", "Winter": "fern_dead"}[season]
     if s["conifer"]:
         return f"needles_{s['needles']}" + ("_snow" if season == "Winter" else "")
     return f"leaves_{s['leaves']}_{season.lower()}" if season != "Winter" else f"twigs_{s['leaves']}"
@@ -488,6 +528,29 @@ def textures():
                 "roughness.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_rough.png",
                 "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_ao.png",
                 "metallic.factor": 0.0, "uv.tileU": round(1.0 / size, 4), "uv.tileV": round(1.0 / size, 4)}, wind=ROCK)
+            continue
+        if s.get("log") or s.get("stump"):
+            size = float((SCANNED / "pine_bark" / "size.txt").read_text())
+            write_material(f"Bark{kind}", {
+                "baseColor.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_diff.png",
+                "normal.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_nor.png",
+                "roughness.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_rough.png",
+                "occlusion.diffuseTextureMap": "../../Textures/Scanned/pine_bark/pine_bark_ao.png",
+                # a fallen trunk is grey and weathered, not the living tree's orange
+                "baseColor.color": [0.62, 0.6, 0.56, 1.0], "baseColor.textureBlendMode": "Multiply",
+                "metallic.factor": 0.0, "uv.tileU": round(0.5 / size, 4), "uv.tileV": round(2.0 / size, 4)},
+                wind=dict({"groundBlend.height": 0.25, "groundBlend.offset": 0.0}, **GROUND_MAP))
+            continue
+        if s.get("fern"):
+            for stem, colours in (("fern_green", [(58, 104, 38), (70, 118, 44)]), ("fern_autumn", [(176, 128, 56), (150, 98, 44)]),
+                                  ("fern_dead", [(110, 84, 58), (96, 74, 52)])):
+                if stem not in done:
+                    shade_atlas(fern_card(colours, rng)).save(TEX / f"{stem}.png")
+                    done.add(stem)
+            for season in SEASONS:
+                write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{
+                    "baseColor.textureMap": f"../../Textures/Trees/{foliage_texture(kind, season)}.png"}), enhanced=True,
+                    wind={"wind.bend": 0.06, "wind.flutter": 0.02})
             continue
         if s.get("shrub"):
             # shrubs share a tree's bark and foliage pictures (juniper the spruce's blue-green needles,
@@ -635,6 +698,71 @@ def grow_shrub(s, rng):
     return wood, leaf, H
 
 
+def grow_deadwood(s, rng):
+    """A fallen trunk lying along x, half sunk in the duff, with broken branch stubs; or a stump with a sawn or broken
+    top. Ends are closed (the cut wood shows the bark texture, darker)."""
+    wood = Part()
+    if s.get("log"):
+        L = rng.uniform(*s["H"])
+        r0 = rng.uniform(0.14, 0.34)
+        xs = np.linspace(-L / 2, L / 2, 8)
+        path = [(x, 0.03 * math.sin(x * 0.9), r0 * 0.55 + 0.02 * rng.normal()) for x in xs]
+        radii = [r0 * (1.0 - 0.35 * (x + L / 2) / L) for x in xs]
+        tube(wood, path, radii, 9)
+        for x in rng.uniform(-L / 3, L / 2.2, int(rng.integers(2, 6))):   # stubs of branches, snapped off
+            a = rng.uniform(0, 2 * math.pi)
+            base = np.array([x, 0.0, r0 * 0.55])
+            tip = base + np.array([0.15, math.cos(a), max(0.2, math.sin(a))]) * rng.uniform(0.25, 0.6)
+            tube(wood, [base, tip], [r0 * 0.22, 0.02], 5, 1.0)
+        H = r0 * 1.1
+        ends = ((path[0], radii[0], -1), (path[-1], radii[-1], 1))
+    else:
+        H = rng.uniform(*s["H"])
+        r0 = rng.uniform(0.2, 0.42)
+        tube(wood, [(0, 0, -0.1), (0, 0, H * 0.5), (0, 0, H)], [r0 * 1.25, r0 * 1.05, r0], 10)
+        ends = (((0, 0, H), r0, 2),)
+    for c, r, way in ends:   # close the ends with a fan (a cut face)
+        c = np.array(c, float)
+        n = 10
+        ring = [c + r * (np.array([0, math.cos(t), math.sin(t)]) if abs(way) == 1 else np.array([math.cos(t), math.sin(t), 0]))
+                for t in np.linspace(0, 2 * math.pi, n, endpoint=False)]
+        normal = (np.array([way, 0, 0]) if abs(way) == 1 else np.array([0, 0, 1.0]))
+        verts = [c] + ring
+        faces = [(0, 1 + i, 1 + (i + 1) % n) if way > 0 else (0, 1 + (i + 1) % n, 1 + i) for i in range(n)]
+        wood.add([tuple(v) for v in verts], faces, [(0.5, 0.5)] + [(0.5 + 0.2 * math.cos(t), 0.5 + 0.2 * math.sin(t))
+                 for t in np.linspace(0, 2 * math.pi, n, endpoint=False)], [tuple(normal)] * (n + 1))
+    return wood, Part(), H
+
+
+def grow_fern(s, rng):
+    """A bracken clump: fronds arching out and over from one root, each a few cards along its curve."""
+    leaf = Part()
+    H = rng.uniform(*s["H"])
+    for k in range(int(rng.integers(7, 13))):
+        a = k * 2.39996 + rng.normal(0, 0.3)
+        out = np.array([math.cos(a), math.sin(a), 0.0])
+        side = np.array([-math.sin(a), math.cos(a), 0.0])
+        L = H * rng.uniform(0.75, 1.25)
+        rise, segs = rng.uniform(0.9, 1.4), 3
+        pts = [np.array([0, 0, 0.0]) + out * (L * t) * 0.85 + np.array([0, 0, L * (rise * t - 0.95 * rise * t * t)])
+               for t in np.linspace(0, 1, segs + 1)]
+        for i in range(segs):
+            along = pts[i + 1] - pts[i]
+            normal = np.cross(along, side)
+            normal = normal / (np.linalg.norm(normal) + 1e-9)
+            if normal[2] < 0:
+                normal = -normal
+            # each card shows its part of the frond: v from i/segs to (i+1)/segs
+            base = len(leaf.v)
+            w = L * 0.55 * (1.1 - i / segs * 0.5)
+            p0, p1 = pts[i], pts[i + 1]
+            quad = [p0 - side * w / 2, p0 + side * w / 2, p1 + side * w / 2, p1 - side * w / 2]
+            v0, v1 = i / segs, (i + 1) / segs
+            leaf.add([tuple(q) for q in quad], [(0, 1, 2, 3)], [(0, v0), (1, v0), (1, v1), (0, v1)], [tuple(normal)] * 4)
+    shade_cards(leaf, H)
+    return Part(), leaf, H
+
+
 def icosphere(subdivisions):
     t = (1 + 5 ** 0.5) / 2
     V = [np.array(v, float) for v in ((-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t),
@@ -694,6 +822,10 @@ def grow(kind, seed):
     if s.get("boulder"):
         parts, D = boulder_levels(s, rng)
         return parts[0], Part(), D
+    if s.get("log") or s.get("stump"):
+        return grow_deadwood(s, rng)
+    if s.get("fern"):
+        return grow_fern(s, rng)
     wood, leaf = Part(), Part()
     H = rng.uniform(*s["H"])
     r0 = H / s["slender"]
@@ -868,5 +1000,5 @@ if __name__ == "__main__":
         textures()
     if "samples" in what:
         samples()
-    if "ground" in what:      # just the shrubs and boulders
-        samples([k for k, v in SPECIES.items() if v.get("shrub") or v.get("boulder")])
+    if "ground" in what:      # just the shrubs, boulders and forest-floor kinds
+        samples([k for k, v in SPECIES.items() if any(v.get(f) for f in ("shrub", "boulder", "log", "stump", "fern"))])

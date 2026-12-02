@@ -29,10 +29,10 @@ import make_world as mw  # noqa: E402
 TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
 OUT = mw.ROOT / "Assets" / "World" / "forest.bin"
 KINDS = ["Lodgepole", "Ponderosa", "Spruce", "DouglasFir", "Aspen", "Birch", "RedOak", "WhiteOak", "SugarMaple",
-         "RedMaple", "Cottonwood", "Juniper", "Serviceberry", "Boulder"]
+         "RedMaple", "Cottonwood", "Juniper", "Serviceberry", "Boulder", "Log", "Stump", "Fern"]
 # the order make_trees.py's KINDS has; the game's Forest.cpp has it too. The last three (GROUND) are the low growth and
 # rocks of the open ground: placed by their own rules, and too small to have far stand-ins.
-GROUND = ["Juniper", "Serviceberry", "Boulder"]
+GROUND = ["Juniper", "Serviceberry", "Boulder", "Log", "Stump", "Fern"]
 GROUND_SPACING = 7.0                         # grid for shrubs and boulders (each cell keeps one by its density)
 VARIANTS = 3                                 # make_trees.py samples: <Kind>0..2
 SPACING = 6.5                                # m between stems in full forest (about 240 trees a hectare)
@@ -111,7 +111,7 @@ def fields(h, lo, cell, pts):
 LOW_MEADOW = 4.0   # below this height the valley floor is wet meadow
 
 
-def scatter(h, lo, cell, density, weights, dist, slope, spacing, reach, seed):
+def scatter(h, lo, cell, density, weights, dist, slope, spacing, reach, seed, kinds=None):
     """Stems on a jittered grid `spacing` apart, kept where the forest is that thick (and within `reach` of the line):
     rows of x, y, z (foot), kind, variant, yaw (0..15), size (0..15)."""
     rng = np.random.default_rng(seed)
@@ -130,7 +130,9 @@ def scatter(h, lo, cell, density, weights, dist, slope, spacing, reach, seed):
         P, i, j = P[keep], i[keep], j[keep]
         wk = weights[i, j] + 1e-6
         cum = np.cumsum(wk / wk.sum(1, keepdims=True), 1)
-        kind = (rng.random(len(P))[:, None] > cum).sum(1).clip(0, len(KINDS) - 1)
+        kind = (rng.random(len(P))[:, None] > cum).sum(1).clip(0, weights.shape[-1] - 1)
+        if kinds is not None:   # weights for just these kinds (their indices in KINDS)
+            kind = np.asarray(kinds)[kind]
         f = (P - lo) / cell - 0.5
         f0 = np.floor(f).astype(int)
         t = f - f0
@@ -173,7 +175,9 @@ def main():
     density, w, dist, inside, slope = fields(h, lo, cell, pts)
     ny, nx = h.shape
     size = np.array([nx, ny]) * cell
-    weights = np.stack([w.get(k, np.zeros_like(density)) for k in KINDS], -1)
+    trees = [k for k in KINDS if k not in GROUND]
+    weights = np.stack([w[k] for k in trees], -1)
+    del w
     T = scatter(h, lo, cell, density, weights, dist, slope, SPACING, REACH, 1869)
     # The open ground: junipers on dry and rocky slopes, serviceberry along the forest edges and in moist hollows,
     # boulders on steep and rocky ground and scattered everywhere; none on the track, the beach or in the lake.
@@ -187,9 +191,31 @@ def main():
           "Serviceberry": near_trees * 2.0 + 0.15,
           "Boulder": 0.25 + rocky * 2.5}
     gdensity = open_ * np.clip(0.10 + 0.35 * rocky + 0.25 * near_trees + 0.10 * dry, 0, 0.6)
-    gweights = np.stack([gw[k] if k in gw else np.zeros_like(density) for k in KINDS], -1).astype(np.float32)
-    G = scatter(h, lo, cell, gdensity.astype(np.float32), gweights, dist, slope, GROUND_SPACING, REACH, 1871)
-    T = np.concatenate([T, G])
+    gkinds = list(gw)
+    gweights = np.stack([np.broadcast_to(gw[k], density.shape) for k in gkinds], -1).astype(np.float32)
+    del gw
+    G = scatter(h, lo, cell, gdensity.astype(np.float32), gweights, dist, slope, GROUND_SPACING, REACH, 1871,
+                kinds=[KINDS.index(k) for k in gkinds])
+    del gweights
+    # The forest floor: fallen trunks and stumps where the forest is thick, bracken in its shade on the lower, moister
+    # slopes, thickest in patches (bracken spreads by its roots)
+    floor = smooth((density - 0.35) / 0.3) * smooth((dist - 8.0) / 4.0)
+    xs, ys = lo[0] + (np.arange(nx) + 0.5) * cell, lo[1] + (np.arange(ny) + 0.5) * cell
+    patch = np.zeros_like(density)
+    for j0 in range(0, ny, 256):   # a band of rows at a time (all at once runs out of memory)
+        X, Y = np.meshgrid(xs, ys[j0:j0 + 256])
+        patch[j0:j0 + 256] = mw.value_noise(X.ravel(), Y.ravel(), 95, 70).reshape(X.shape)
+    moist = 1.0 - dry
+    fw = {"Log": np.float32(0.22), "Stump": np.float32(0.16),
+          "Fern": (1.4 * smooth((patch - 0.1) / 0.3) * moist * smooth((420.0 - h) / 200.0)).astype(np.float32)}
+    fdensity = floor * np.clip(0.06 + 0.4 * fw["Fern"], 0, 0.6)
+    fkinds = list(fw)
+    fweights = np.stack([np.broadcast_to(fw[k], density.shape) for k in fkinds], -1).astype(np.float32)
+    del fw
+    F2 = scatter(h, lo, cell, fdensity.astype(np.float32), fweights, dist, slope, GROUND_SPACING, REACH, 1873,
+                 kinds=[KINDS.index(k) for k in fkinds])
+    del fweights
+    T = np.concatenate([T, G, F2])
     write_cells(OUT, b"IHFR", T, lo, size, CELL)
     # far away: stand-ins over the whole map (every mountainside, not just near the line), sparser; each kind's
     # picture size (make_impostors.py) goes in the header so the stand-ins are the trees' real size

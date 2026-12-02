@@ -1,0 +1,31 @@
+{
+    "materialType": "../IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_diff.png",
+        "normal.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_nor.png",
+        "roughness.textureMap": "../../Textures/Scanned/pine_bark/pine_bark_rough.png",
+        "occlusion.diffuseTextureMap": "../../Textures/Scanned/pine_bark/pine_bark_ao.png",
+        "baseColor.color": [
+            0.62,
+            0.6,
+            0.56,
+            1.0
+        ],
+        "baseColor.textureBlendMode": "Multiply",
+        "metallic.factor": 0.0,
+        "uv.tileU": 0.25,
+        "uv.tileV": 1.0,
+        "groundBlend.height": 0.25,
+        "groundBlend.offset": 0.0,
+        "groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png",
+        "groundBlend.mapMin": [
+            -11520.0,
+            -7680.0
+        ],
+        "groundBlend.mapSize": [
+            17280.0,
+            17280.0
+        ]
+    }
+}

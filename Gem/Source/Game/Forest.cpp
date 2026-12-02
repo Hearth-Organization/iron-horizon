@@ -22,7 +22,7 @@ namespace IronHorizon
     {
         const char* const ForestKinds[Forest::Kinds] = {"lodgepole", "ponderosa", "spruce", "douglasfir", "aspen", "birch",
                                                         "redoak", "whiteoak", "sugarmaple", "redmaple", "cottonwood",
-                                                        "juniper", "serviceberry", "boulder"};
+                                                        "juniper", "serviceberry", "boulder", "log", "stump", "fern"};
         const char* const ForestSeasons[Forest::Seasons] = {"spring", "summer", "autumn", "winter"};
         constexpr int ForestCellsPerFrame = 6;   // cells shown or hidden a frame, so streaming never hitches
 
