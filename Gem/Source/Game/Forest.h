@@ -102,6 +102,8 @@ namespace IronHorizon
         int m_grassN = 0;
         float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
         AZStd::vector<uint8_t> m_grassMap;
+        AZStd::vector<uint8_t> m_soilMap;   // make_grass.py: 0 topsoil, 1 forest humus, 2 gravel (empty: all topsoil)
+        int SoilAt(float x, float y) const;
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
@@ -115,7 +117,7 @@ namespace IronHorizon
         struct BareSpot { AZ::Render::DecalFeatureProcessorInterface::DecalHandle handle; float x, y; };
         AZStd::vector<BareSpot> m_bare;
         AZ::Render::DecalFeatureProcessorInterface* m_decals = nullptr;
-        AZ::Data::AssetId m_bareMaterial;
+        AZ::Data::AssetId m_bareMaterial[3];   // a bare-ground decal per soil
         void AddBare(float x, float y, float radius);
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;

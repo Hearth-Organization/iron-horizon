@@ -681,14 +681,27 @@ namespace IronHorizon
         memcpy(&m_grassOriginY, &data[16], 4);
         memcpy(&m_grassMapCell, &data[20], 4);
         const size_t at = 24, cells = size_t(m_grassN) * m_grassN;
-        if (version != 1 || data.size() < at + cells)
+        if ((version != 1 && version != 2) || data.size() < at + cells)
         {
             m_grassN = 0;
             return false;
         }
         m_grassMap.assign(reinterpret_cast<const uint8_t*>(&data[at]), reinterpret_cast<const uint8_t*>(&data[at]) + cells);
+        m_soilMap.clear();
+        if (version >= 2 && data.size() >= at + cells * 2)
+        {
+            m_soilMap.assign(reinterpret_cast<const uint8_t*>(&data[at + cells]), reinterpret_cast<const uint8_t*>(&data[at + cells]) + cells);
+        }
         m_cover.SetBase(std::vector<std::uint8_t>(m_grassMap.begin(), m_grassMap.end()), m_grassN, m_grassOriginX, m_grassOriginY, m_grassMapCell);
         return true;
+    }
+
+    int Forest::SoilAt(float x, float y) const
+    {
+        if (m_soilMap.empty() || m_grassN <= 0) return 0;
+        const int i = int(std::floor((x - m_grassOriginX) / m_grassMapCell)), j = int(std::floor((y - m_grassOriginY) / m_grassMapCell));
+        if (i < 0 || j < 0 || i >= m_grassN || j >= m_grassN) return 0;
+        return AZStd::min(int(m_soilMap[size_t(j) * m_grassN + i]), 2);
     }
 
     int Forest::GrassBand(int gx, int gy, const AZ::Vector3& camera) const
@@ -824,10 +837,14 @@ namespace IronHorizon
         {
             return;
         }
-        if (!m_bareMaterial.IsValid())
+        // what the bare ground is depends on the soil there: topsoil, leaf litter under the trees, gravel
+        const int soil = SoilAt(x, y);
+        static const char* const BareMaterials[3] = {"assets/materials/baresoildecal.azmaterial",
+            "assets/materials/barehumusdecal.azmaterial", "assets/materials/baregraveldecal.azmaterial"};
+        if (!m_bareMaterial[soil].IsValid())
         {
-            m_bareMaterial = ForestFind("assets/materials/baresoildecal.azmaterial");
-            if (!m_bareMaterial.IsValid()) return;
+            m_bareMaterial[soil] = ForestFind(BareMaterials[soil]);
+            if (!m_bareMaterial[soil].IsValid()) return;
         }
         // one decal for a small spot; a grid of overlapping ones for a big one, so the soil keeps its real size
         constexpr float DecalHalf = 3.15f;   // the picture is 6.3 m of soil
@@ -854,7 +871,7 @@ namespace IronHorizon
                     px, py, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
                 const float half = n == 0 ? AZStd::max(radius * 1.25f, 0.6f) : DecalHalf;
                 BareSpot spot{m_decals->AcquireDecal(), px, py};
-                m_decals->SetDecalMaterial(spot.handle, m_bareMaterial);
+                m_decals->SetDecalMaterial(spot.handle, m_bareMaterial[soil]);
                 m_decals->SetDecalPosition(spot.handle, AZ::Vector3(px, py, z));
                 m_decals->SetDecalOrientation(spot.handle, AZ::Quaternion::CreateRotationZ(float(m_bare.size()) * 2.399f));
                 m_decals->SetDecalHalfSize(spot.handle, AZ::Vector3(half, half, 3.0f));

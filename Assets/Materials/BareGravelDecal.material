@@ -1,0 +1,10 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.textureMap": "../Textures/bare_gravel_decal.png",
+        "normal.textureMap": "../Textures/bare_gravel_normal.png",
+        "opacity.mode": "Blended",
+        "opacity.alphaSource": "Packed"
+    }
+}

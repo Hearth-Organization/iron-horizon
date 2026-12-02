@@ -3,9 +3,10 @@ grass clump models themselves.
 
 usage: python3 Tools/make_grass.py      (after Tools/make_heightmap.py; bpy, numpy, Pillow)
 
-Writes Assets/World/grass.bin: "IHGR", version 1, cells across (int32), origin x y and cell size (float32), then a
+Writes Assets/World/grass.bin: "IHGR", version 2, cells across (int32), origin x y and cell size (float32), then a
 byte a cell, south row first: how thick the grass is (0..255): full on meadows, thin under the trees, none on rock,
-snow, the shore or in the lake. And Assets/Models/Grass/GrassClump<n>: a clump of blades (real geometry, each blade
+snow, the shore or in the lake; then a second byte a cell, the soil under it (what bare ground there looks like):
+0 topsoil (meadows), 1 forest humus (leaf litter), 2 gravel (the track's shelf, the shore, broken rock and scree). And Assets/Models/Grass/GrassClump<n>: a clump of blades (real geometry, each blade
 bending over a little), with Assets/Materials/Grass<Season>.material.
 """
 import json
@@ -47,10 +48,15 @@ def density_map():
             close = np.hypot(xs[j] - dense[:, 0], ys[i] - dense[:, 1]) < 4.5 + cell * 0.5   # the ballast and its shoulder
             near[i[close], j[close]] = True
     grass[near] = 0
+    # the soil: gravel where it's rock, shore or the railway's shelf, humus under the trees, topsoil elsewhere
+    forest, rock, shore = load("forest"), load("rock"), load("shore")
+    soil = np.where(forest > 0.5, 1, 0).astype(np.uint8)
+    soil[(rock > 0.4) | (shore > 0.4) | near] = 2
     out = mw.ROOT / "Assets" / "World" / "grass.bin"
     with open(out, "wb") as fh:
-        fh.write(b"IHGR" + struct.pack("<iifff", 1, N, meta["min"][0], meta["min"][1], cell))
+        fh.write(b"IHGR" + struct.pack("<iifff", 2, N, meta["min"][0], meta["min"][1], cell))
         fh.write(np.round(grass * 255).astype(np.uint8).tobytes())
+        fh.write(soil.tobytes())
     print("grass map", N, "x", N, "cells of %.1f m" % cell)
 
 
