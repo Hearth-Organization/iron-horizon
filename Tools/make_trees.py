@@ -379,6 +379,50 @@ FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.f
            "subsurfaceScattering.transmissionTint": [0.75, 0.9, 0.45], "subsurfaceScattering.transmissionScale": 3.0}
 
 
+SHADES = (1.0, 0.72, 0.5, 0.34)   # foliage cards from the sunlit outside of a crown to its shaded heart
+
+
+def shade_atlas(img):
+    """The card picture four times side by side, each darker: a crown's inner cards use the darker copies (see
+    shade_cards), so a tree is dark inside and bright at its edges, as real crowns are (light can't get in), with
+    one material and no extra cost."""
+    from PIL import Image
+    img = img.convert("RGBA")
+    w, h = img.size
+    out = Image.new("RGBA", (w * len(SHADES), h))
+    a = np.asarray(img).astype(np.float32)
+    for k, f in enumerate(SHADES):
+        b = a.copy()
+        b[..., :3] *= f
+        out.paste(Image.fromarray(b.clip(0, 255).astype(np.uint8)), (k * w, 0))
+    return out
+
+
+def shade_cards(leaf, H):
+    """Moves each foliage card onto its shade in the atlas: deeper inside the crown and lower down is darker."""
+    if not leaf.f:
+        return
+    V = np.array(leaf.v)
+    cents = np.array([V[list(f)].mean(0) for f in leaf.f])
+    r = np.hypot(cents[:, 0], cents[:, 1])
+    z = cents[:, 2]
+    bins = np.clip((z / max(H, 1e-3) * 12).astype(int), 0, 12)
+    rmax = np.zeros(13)
+    for b in range(13):
+        sel = r[bins == b]
+        rmax[b] = np.percentile(sel, 90) if len(sel) else 1.0
+    depth = 1.0 - np.clip(r / np.maximum(rmax[bins], 0.3), 0, 1)       # 0 at the outside, 1 at the trunk
+    below = 1.0 - np.clip(z / max(H, 1e-3), 0, 1)                       # low cards get less sky
+    occl = np.clip(depth * 0.85 + below * 0.45 - 0.15, 0, 0.999)
+    level = (occl * len(SHADES)).astype(int)
+    uv = [list(t) for t in leaf.uv]
+    for k, f in enumerate(leaf.f):
+        for i in f:
+            u, v = leaf.uv[i]
+            uv[i] = ((level[k] + min(max(u, 0.0), 1.0)) / len(SHADES), v)
+    leaf.uv = [tuple(t) for t in uv]
+
+
 def foliage_texture(kind, season):
     """The texture a kind's foliage wears in a season (file stem)."""
     s = SPECIES[kind]
@@ -418,9 +462,10 @@ def textures():
             stem = foliage_texture(kind, season)
             if stem not in done:
                 if s["conifer"]:
-                    needle_card(s["needles"], rng, snow=season == "Winter").save(TEX / f"{stem}.png")
+                    card_img = needle_card(s["needles"], rng, snow=season == "Winter")
                 else:
-                    leaf_card(s["leaves"], season, rng).save(TEX / f"{stem}.png")
+                    card_img = leaf_card(s["leaves"], season, rng)
+                shade_atlas(card_img).save(TEX / f"{stem}.png")
                 done.add(stem)
             write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/{stem}.png"}),
                            enhanced=True)
@@ -608,6 +653,7 @@ def grow(kind, seed):
                 size = rng.uniform(lo, hi)
                 w = np.cross(nrm, [0, 0, 1]) + 1e-3
                 card(leaf, p - nrm * size * 0.3, nrm + rng.normal(0, 0.25, 3), w, size, size, nrm)
+    shade_cards(leaf, H)
     return wood, leaf, H
 
 

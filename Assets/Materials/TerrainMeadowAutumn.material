@@ -3,11 +3,13 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            1.0,
-            1.0,
-            1.0,
+            0.5,
+            0.5,
+            0.5,
             1.0
         ],
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 0.55,
         "baseColor.textureMap": "../Textures/Scanned/grass_ground/grass_ground_diff.png",
         "normal.textureMap": "../Textures/Scanned/grass_ground/grass_ground_nor.png",
         "roughness.textureMap": "../Textures/Scanned/grass_ground/grass_ground_rough.png",

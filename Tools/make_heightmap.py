@@ -96,6 +96,8 @@ def main(pixels=4096, masks_only=False):
     tones = {"rock": rock_c, "snow": c("snow_02"), "shore": c("river_small_rocks"), "forest": forest_c, "meadow": meadow_c}
     colour = sum(np.broadcast_to(tones[k], heights.shape + (3,)) * masks[k][..., None] for k in masks)
     colour = colour * (0.85 + 0.3 * (noise(203, 1400) * 0.5 + 0.5))[..., None]   # whole hillsides a little lighter or darker
+    # and patch to patch (tens of metres down to the map's own 4 m): what breaks up a meadow seen from the train
+    colour = colour * (1.0 + 0.14 * noise(204, 35) + 0.07 * noise(205, 10))[..., None]
     colour *= (0.94 + 0.06 * (heights / max(zmax, 1.0)))[..., None]
     Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).save(OUT / "macro_basecolor.png")
     # A hole in the ground round each tunnel mouth, where make_world.py's fine mouth ground lies instead (the rock cut
