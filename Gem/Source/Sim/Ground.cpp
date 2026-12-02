@@ -1,4 +1,4 @@
-#include "Sim/Ground.h"
+#include "Ground.h"
 
 #include <algorithm>
 #include <cmath>
