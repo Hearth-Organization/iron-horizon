@@ -1,0 +1,13 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.textureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_diff.png",
+        "normal.textureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_nor.png",
+        "roughness.textureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_rough.png",
+        "occlusion.diffuseTextureMap": "../../Textures/Scanned/rock_face_03/rock_face_03_ao.png",
+        "metallic.factor": 0.0,
+        "uv.tileU": 0.3704,
+        "uv.tileV": 0.3704
+    }
+}

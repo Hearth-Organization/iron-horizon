@@ -20,7 +20,8 @@ namespace IronHorizon
     namespace
     {
         const char* const ForestKinds[Forest::Kinds] = {"lodgepole", "ponderosa", "spruce", "douglasfir", "aspen", "birch",
-                                                        "redoak", "whiteoak", "sugarmaple", "redmaple", "cottonwood"};
+                                                        "redoak", "whiteoak", "sugarmaple", "redmaple", "cottonwood",
+                                                        "juniper", "serviceberry", "boulder"};
         const char* const ForestSeasons[Forest::Seasons] = {"spring", "summer", "autumn", "winter"};
         constexpr int ForestCellsPerFrame = 6;   // cells shown or hidden a frame, so streaming never hitches
 
@@ -263,9 +264,9 @@ namespace IronHorizon
             const AZ::Transform tm(at, AZ::Quaternion::CreateRotationZ(yaw), size);
             for (const bool foliage : {true, false})
             {
-                if (!foliage && ring == 1)
+                if (!foliage && ring == 1 && m_foliage[kind][variant].GetId().IsValid())
                 {
-                    continue;   // far away, the crowns are all you see
+                    continue;   // far away, the crowns are all you see (boulders, all wood, still show)
                 }
                 const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
                 const auto& material = foliage ? m_leaves[kind][m_season] : m_bark[kind];

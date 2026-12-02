@@ -7,6 +7,7 @@ noise and shapes (no photos, no one else's art).
 
 usage: python3 Tools/make_trees.py textures      bark, needle, leaf and twig textures and the tree materials
        python3 Tools/make_trees.py samples       three of each kind as models (Assets/Models/Trees/<Kind><n>_Wood/_Foliage)
+       python3 Tools/make_trees.py ground        just the shrubs and boulders (juniper, serviceberry, boulder)
 Seasons: broadleaf trees have Spring, Summer and Autumn leaves and bare twigs in Winter; conifers have their needles,
 or needles under snow in Winter. Each tree is two parts, wood and foliage, so the foliage material is what the season
 changes. Needs numpy, scipy and Pillow; the models need Blender's Python module (bpy).
@@ -70,8 +71,17 @@ SPECIES = {
     "Cottonwood": dict(conifer=False, H=(20, 28), slender=40, crown_base=(0.25, 0.35), excurrent=False,
                        crown=lambda f: 0.4 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.5,
                        limbs=(4, 6), rise=0.85, leaves="cottonwood", bark="cottonwood", cluster=(1.1, 1.3), fill=0.95),
+    # Low growth on the open slopes, so a hillside isn't a bare lawn from the train (Rocky Mountain meadows and rocky
+    # ground): common juniper, a sprawling evergreen 0.5-2 m tall and wider than it is high; serviceberry, a
+    # many-stemmed shrub 2-4 m with small round leaves (white in spring, orange-red in autumn); and boulders.
+    "Juniper": dict(conifer=True, shrub=True, H=(0.8, 1.8), spread=1.6, stems=(6, 10), needles="spruce",
+                    bark="spruce", cluster=(0.5, 0.75), fill=1.2),
+    "Serviceberry": dict(conifer=False, shrub=True, H=(2.0, 3.8), spread=0.8, stems=(5, 9), leaves="aspen",
+                         bark="birch", cluster=(0.6, 0.85), fill=1.0),
+    "Boulder": dict(conifer=False, boulder=True, H=(0.6, 2.2), bark="boulder"),
 }
 KINDS = tuple(SPECIES)
+SCANNED_ROCK = "rock_face_03"     # the boulders' photo-scanned rock
 
 # leaf colours by season (sRGB), from the research: aspen gold, birch light yellow, red oak dark red to brown,
 # white oak red-brown to burgundy, sugar maple yellow to orange to red (uneven), red maple bright red, cottonwood gold
@@ -456,6 +466,25 @@ def textures():
             old.unlink()
     done = set()
     for kind, s in SPECIES.items():
+        if s.get("boulder"):
+            size = float((SCANNED / SCANNED_ROCK / "size.txt").read_text())
+            write_material(f"Bark{kind}", {
+                "baseColor.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_diff.png",
+                "normal.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_nor.png",
+                "roughness.textureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_rough.png",
+                "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{SCANNED_ROCK}/{SCANNED_ROCK}_ao.png",
+                "metallic.factor": 0.0, "uv.tileU": round(1.0 / size, 4), "uv.tileV": round(1.0 / size, 4)})
+            continue
+        if s.get("shrub"):
+            # shrubs share a tree's bark and foliage pictures (juniper the spruce's blue-green needles,
+            # serviceberry the aspen's small round leaves), with their own materials so seasons swap the same way
+            write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
+                                           "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
+                                           "roughness.factor": 0.9, "metallic.factor": 0.0})
+            for season in SEASONS:
+                write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{
+                    "baseColor.textureMap": f"../../Textures/Trees/{foliage_texture(kind, season)}.png"}), enhanced=True)
+            continue
         col, nrm = bark(s["bark"], rng)
         col.save(TEX / f"bark_{s['bark']}.png")
         nrm.save(TEX / f"bark_{s['bark']}_normal.png")
@@ -552,10 +581,104 @@ def crown_normal(p, centre, up=0.35):
     return n / np.linalg.norm(n)
 
 
+def grow_shrub(s, rng):
+    """A shrub: several stems from one root fanning up and out, foliage clusters along their outer parts and a skin of
+    cards over a rounded crown wider than it is tall."""
+    wood, leaf = Part(), Part()
+    H = rng.uniform(*s["H"])
+    R = H * s["spread"] / 2
+    centre = np.array([0, 0, H * 0.5])
+    tips = []
+    for k in range(int(rng.integers(*s["stems"]))):
+        a = k / s["stems"][0] * 2 * math.pi + rng.normal(0, 0.4)
+        base = np.array([rng.normal(0, 0.06), rng.normal(0, 0.06), -0.05])
+        out = R * rng.uniform(0.5, 1.0)
+        tip = np.array([math.cos(a) * out, math.sin(a) * out, H * rng.uniform(0.55, 1.0)])
+        mid = base + (tip - base) * 0.45 + np.array([0, 0, H * 0.12])
+        tube(wood, [base, mid, tip], [0.03, 0.02, 0.01], 4, 1.0)
+        tips.append((base, mid, tip))
+    lo, hi = s["cluster"]
+    for k in range(int(len(tips) * 6 * s["fill"])):
+        b, m, t = tips[k % len(tips)]
+        p = m + (t - m) * rng.uniform(0.0, 1.1) + rng.normal(0, 0.12, 3)
+        nrm = crown_normal(p, centre)
+        size = rng.uniform(lo, hi)
+        d = nrm + rng.normal(0, 0.3, 3)
+        w = np.cross(d, [0, 0, 1]) + 1e-3
+        card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, w, size, size, nrm)
+        card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, np.cross(d, w), size, size, nrm)
+    for _ in range(int(60 * s["fill"] * max(1.0, R))):
+        a = rng.uniform(0, 2 * math.pi)
+        e = rng.uniform(-0.1, 1.0)                     # from just above the ground to the top
+        p = np.array([math.cos(a) * R * math.cos(e * 1.2) * rng.uniform(0.7, 1.0),
+                      math.sin(a) * R * math.cos(e * 1.2) * rng.uniform(0.7, 1.0), H * (0.15 + 0.8 * max(e, 0))])
+        nrm = crown_normal(p, centre)
+        size = rng.uniform(lo, hi)
+        w = np.cross(nrm, [0, 0, 1]) + 1e-3
+        card(leaf, p - nrm * size * 0.3, nrm + rng.normal(0, 0.25, 3), w, size, size, nrm)
+    shade_cards(leaf, H)
+    return wood, leaf, H
+
+
+def icosphere(subdivisions):
+    t = (1 + 5 ** 0.5) / 2
+    V = [np.array(v, float) for v in ((-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t),
+                                      (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1))]
+    V = [v / np.linalg.norm(v) for v in V]
+    F = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6),
+         (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7),
+         (9, 8, 1)]
+    for _ in range(subdivisions):
+        cache, F2 = {}, []
+
+        def midpoint(a, b):
+            key = (min(a, b), max(a, b))
+            if key not in cache:
+                m = V[a] + V[b]
+                V.append(m / np.linalg.norm(m))
+                cache[key] = len(V) - 1
+            return cache[key]
+        for a, b, c in F:
+            ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+            F2 += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        F = F2
+    return np.array(V), F
+
+
+def boulder_levels(s, rng):
+    """A boulder: a lumpy, flattened rock sunk into the ground, photo-scanned rock at its real size (UVs in metres
+    round and up); the same lumps at three levels of detail (1280, 320 and 80 triangles). Returns ([Part], size)."""
+    D = rng.uniform(*s["H"])
+    axes = D / 2 * np.array([rng.uniform(0.9, 1.3), rng.uniform(0.7, 1.0), rng.uniform(0.45, 0.75)])
+    lumps = []
+    for k, (n, amp) in enumerate(((5, 0.18), (14, 0.07))):
+        for _ in range(n):
+            d = rng.normal(0, 1, 3)
+            lumps.append((d / np.linalg.norm(d), amp * rng.choice([-1, 1]), 0.6 if k == 0 else 0.85, 0.4 if k == 0 else 0.15))
+    parts = []
+    for sub in (3, 2, 1):
+        U, F = icosphere(sub)
+        bump = sum(amp * np.clip(U @ d - edge, 0, None) / width for d, amp, edge, width in lumps)
+        P = U * (1 + bump)[:, None] * axes
+        P[:, 2] -= axes[2] * 0.15        # bedded in a little (the forest also sets every stem 0.3 m down)
+        N = U / axes
+        N /= np.linalg.norm(N, axis=1, keepdims=True)
+        uv = np.c_[np.arctan2(U[:, 1], U[:, 0]) / (2 * math.pi) * (2 * math.pi * axes[:2].mean()), P[:, 2]]
+        part = Part()
+        part.add([tuple(p) for p in P], F, [tuple(x) for x in uv], [tuple(n) for n in N])
+        parts.append(part)
+    return parts, D
+
+
 def grow(kind, seed):
     """One tree standing at the origin: (wood, foliage, height)."""
     s = SPECIES[kind]
     rng = np.random.default_rng(seed)
+    if s.get("shrub"):
+        return grow_shrub(s, rng)
+    if s.get("boulder"):
+        parts, D = boulder_levels(s, rng)
+        return parts[0], Part(), D
     wood, leaf = Part(), Part()
     H = rng.uniform(*s["H"])
     r0 = H / s["slender"]
@@ -702,16 +825,24 @@ def lods(wood, leaf, seed):
     return wl, fl
 
 
-def samples():
+def samples(only=None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import make_world as mw
     made = []
     for k, kind in enumerate(KINDS):
+        if only and kind not in only:
+            continue
         for n in range(3):
-            wood, leaf, H = grow(kind, 100 * k + n)
-            wl, fl = lods(wood, leaf, 100 * k + n)
+            if SPECIES[kind].get("boulder"):
+                parts, H = boulder_levels(SPECIES[kind], np.random.default_rng(100 * k + n))
+                wood, leaf = parts[0], Part()
+                wl, fl = [(p.v, p.f, p.uv, p.n) for p in parts[1:]], []
+            else:
+                wood, leaf, H = grow(kind, 100 * k + n)
+                wl, fl = lods(wood, leaf, 100 * k + n)
             for part, what, low in ((wood, "Wood", wl), (leaf, "Foliage", fl)):
-                mw.export("Trees", f"{kind}{n}_{what}", part.v, part.f, part.uv, smooth=True, normals=part.n, lods=low)
+                if part.f:   # boulders have no foliage
+                    mw.export("Trees", f"{kind}{n}_{what}", part.v, part.f, part.uv, smooth=True, normals=part.n, lods=low)
             made.append((kind, n, round(H, 1), len(wood.f) + len(leaf.f)))
     print("trees:", made)
 
@@ -722,3 +853,5 @@ if __name__ == "__main__":
         textures()
     if "samples" in what:
         samples()
+    if "ground" in what:      # just the shrubs and boulders
+        samples([k for k, v in SPECIES.items() if v.get("shrub") or v.get("boulder")])

@@ -29,7 +29,11 @@ import make_world as mw  # noqa: E402
 TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
 OUT = mw.ROOT / "Assets" / "World" / "forest.bin"
 KINDS = ["Lodgepole", "Ponderosa", "Spruce", "DouglasFir", "Aspen", "Birch", "RedOak", "WhiteOak", "SugarMaple",
-         "RedMaple", "Cottonwood"]          # the order make_trees.py's KINDS has; the game's Forest.cpp has it too
+         "RedMaple", "Cottonwood", "Juniper", "Serviceberry", "Boulder"]
+# the order make_trees.py's KINDS has; the game's Forest.cpp has it too. The last three (GROUND) are the low growth and
+# rocks of the open ground: placed by their own rules, and too small to have far stand-ins.
+GROUND = ["Juniper", "Serviceberry", "Boulder"]
+GROUND_SPACING = 7.0                         # grid for shrubs and boulders (each cell keeps one by its density)
 VARIANTS = 3                                 # make_trees.py samples: <Kind>0..2
 SPACING = 6.5                                # m between stems in full forest (about 240 trees a hectare)
 REACH = 1600.0                               # trees this far from the line
@@ -169,13 +173,29 @@ def main():
     density, w, dist, inside, slope = fields(h, lo, cell, pts)
     ny, nx = h.shape
     size = np.array([nx, ny]) * cell
-    weights = np.stack([w[k] for k in KINDS], -1)
+    weights = np.stack([w.get(k, np.zeros_like(density)) for k in KINDS], -1)
     T = scatter(h, lo, cell, density, weights, dist, slope, SPACING, REACH, 1869)
+    # The open ground: junipers on dry and rocky slopes, serviceberry along the forest edges and in moist hollows,
+    # boulders on steep and rocky ground and scattered everywhere; none on the track, the beach or in the lake.
+    from scipy.ndimage import gaussian_filter
+    gy, gx = np.gradient(h, cell, cell)
+    dry = np.clip(gy / (slope + 1e-3), 0, 1) * smooth(slope / 0.3)
+    near_trees = gaussian_filter(density, 6)                         # forest edges (~25 m)
+    rocky = smooth((slope - 0.45) / 0.35)
+    open_ = (1 - smooth(density / 0.5)) * smooth((dist - 9.0) / 4.0) * smooth((-inside - 8.0) / 6.0) * (inside < 0)
+    gw = {"Juniper": (0.35 + dry) * (1 - rocky * 0.4) * smooth((h - 60.0) / 80.0),
+          "Serviceberry": near_trees * 2.0 + 0.15,
+          "Boulder": 0.25 + rocky * 2.5}
+    gdensity = open_ * np.clip(0.10 + 0.35 * rocky + 0.25 * near_trees + 0.10 * dry, 0, 0.6)
+    gweights = np.stack([gw[k] if k in gw else np.zeros_like(density) for k in KINDS], -1).astype(np.float32)
+    G = scatter(h, lo, cell, gdensity.astype(np.float32), gweights, dist, slope, GROUND_SPACING, REACH, 1871)
+    T = np.concatenate([T, G])
     write_cells(OUT, b"IHFR", T, lo, size, CELL)
     # far away: stand-ins over the whole map (every mountainside, not just near the line), sparser; each kind's
     # picture size (make_impostors.py) goes in the header so the stand-ins are the trees' real size
     far_sizes = json.load(open(mw.ROOT / "Assets" / "World" / "far_trees.json"))["sizes"]
-    extra = b"".join(struct.pack("<ff", far_sizes[k]["width"], far_sizes[k]["height"]) for k in KINDS)
+    extra = b"".join(struct.pack("<ff", *((far_sizes[k]["width"], far_sizes[k]["height"]) if k in far_sizes else (0, 0)))
+                     for k in KINDS)
     F = scatter(h, lo, cell, density, weights, dist, slope, FAR_SPACING, 1e9, 1870)
     nfar = write_cells(FAR_OUT, b"IHFF", F, lo, size, FAR_CELL, extra)
     counts = np.bincount(T[:, 3].astype(int), minlength=len(KINDS))
