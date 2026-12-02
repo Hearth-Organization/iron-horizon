@@ -136,11 +136,13 @@ def main(vehicle_file, out_root):
                 png = slug(os.path.splitext(tex)[0]) + ".png"
                 with Image.open(src) as im:
                     im.save(os.path.join(out, png))
-                values["baseColor.textureMap"] = png
+                values["baseColor.textureMap"] = "../" + png    # materials sit in materials/, a folder below
+
         if see_through:
             values.update({"opacity.mode": "Cutout" if not tex or "window" not in tex.lower() else "Blended",
                            "opacity.alphaSource": "Packed", "opacity.factor": 0.5, "general.doubleSided": True})
-        with open(os.path.join(out, mat_name + ".material"), "w") as f:
+        os.makedirs(os.path.join(out, "materials"), exist_ok=True)
+        with open(os.path.join(out, "materials", mat_name + ".material"), "w") as f:
             json.dump({"materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
                        "materialTypeVersion": 5, "propertyValues": values}, f, indent=4)
         materials[key] = mat_name

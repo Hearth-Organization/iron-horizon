@@ -49,7 +49,7 @@ namespace IronHorizon::Content
 
     AZStd::string Part::MaterialAsset(const AZStd::string& id) const
     {
-        return AZStd::string::format("assets/content/%s/%s.azmaterial", id.c_str(), material.c_str());
+        return AZStd::string::format("assets/content/%s/materials/%s.azmaterial", id.c_str(), material.c_str());
     }
 
     int Vehicle::Wheelsets() const
