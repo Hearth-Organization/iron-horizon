@@ -74,6 +74,70 @@ def material(name, texture, roughness, tile):
     (ROOT / "Assets" / "Materials" / f"{name}.material").write_text(json.dumps(m, indent=4) + "\n")
 
 
+def blades(count, length_px, n=N, seed=5):
+    """Tileable grass: `count` thin blades drawn as short strokes leaning every way, each with its own shade; returns
+    (coverage 0..1, shade per pixel, height)."""
+    from PIL import ImageDraw
+    r = np.random.default_rng(seed)
+    big = Image.new("L", (n * 3, n * 3), 0)
+    shade_img = Image.new("L", (n * 3, n * 3), 0)
+    d, ds = ImageDraw.Draw(big), ImageDraw.Draw(shade_img)
+    for _ in range(count):
+        x, y = r.uniform(0, n, 2)
+        a = r.uniform(0, 2 * np.pi)
+        L = length_px * r.uniform(0.5, 1.4)
+        tone = int(r.uniform(60, 255))
+        for ox in (0, n, 2 * n):
+            for oy in (0, n, 2 * n):
+                p0 = (x + ox, y + oy)
+                p1 = (x + ox + np.cos(a) * L, y + oy + np.sin(a) * L)
+                d.line([p0, p1], fill=int(r.uniform(150, 255)), width=2)
+                ds.line([p0, p1], fill=tone, width=2)
+    cov = np.asarray(big, np.float32)[n:2 * n, n:2 * n] / 255
+    shade = np.asarray(shade_img, np.float32)[n:2 * n, n:2 * n] / 255
+    return cov, shade
+
+
+def meadow_and_forest_floor(lin):
+    """The valley's ground in each season (the terrain's meadow and forest surfaces; Hearth swaps these in as the
+    seasons turn): meadow grass, and the forest floor of needles, leaf litter and moss. Winter is the snow material."""
+    cov, shade = blades(52000, 20)
+    soil = periodic_noise(20)
+    h = cov * 0.8 + soil * 0.3
+    grass = {"Spring": (0.42, 0.56, 0.22), "Summer": (0.36, 0.48, 0.20), "Autumn": (0.62, 0.55, 0.32)}
+    dry = {"Spring": (0.48, 0.45, 0.30), "Summer": (0.55, 0.50, 0.30), "Autumn": (0.58, 0.47, 0.30)}
+    for season in grass:
+        patch = (periodic_noise(80) * 0.5 + 0.5)[..., None]
+        blade = lin(*grass[season]) * (1 - patch * 0.4) + lin(*dry[season]) * patch * 0.4
+        c = lin(0.25, 0.20, 0.14) * (0.8 + 0.2 * soil[..., None])
+        c = c * (1 - cov[..., None]) + blade * (0.55 + 0.6 * shade[..., None]) * cov[..., None]
+        save(f"meadow_{season.lower()}", c, h, 3.0)
+        material(f"TerrainMeadow{season}", f"meadow_{season.lower()}", 0.9, 0.35)
+        (ROOT / "Assets" / "Textures" / f"meadow_{season.lower()}_normal.png").unlink()
+    Image.fromarray(normal_map(h, 3.0)).save(ROOT / "Assets" / "Textures" / "meadow_normal.png")
+    for season in grass:
+        m = ROOT / "Assets" / "Materials" / f"TerrainMeadow{season}.material"
+        m.write_text(m.read_text().replace(f"meadow_{season.lower()}_normal", "meadow_normal"))
+    # forest floor: brown needles and old leaves over dark soil, moss patches; autumn has fresh fallen leaves
+    needles, nshade = blades(40000, 9, seed=8)
+    leaves_h, lshade, lgap = stones(9000, 3)
+    moss = np.clip((periodic_noise(50) - 0.25) * 4, 0, 1)[..., None] * np.clip(periodic_noise(4) * 0.5 + 0.8, 0, 1)[..., None]
+    h = needles * 0.5 + leaves_h * 0.4 + periodic_noise(12) * 0.3
+    for season, leaf in (("Spring", (0.40, 0.30, 0.20)), ("Summer", (0.38, 0.29, 0.19)), ("Autumn", (0.62, 0.36, 0.14))):
+        c = lin(0.20, 0.15, 0.10) * (0.8 + 0.3 * periodic_noise(6)[..., None])
+        litter = lin(*leaf) * (0.5 + 0.7 * lshade[..., None]) * (0.5 + 0.5 * lgap[..., None])
+        part = np.clip((leaves_h - 0.1) * 3, 0, 1)[..., None] * (periodic_noise(25) * 0.25 + 0.75)[..., None]
+        c = c * (1 - part) + litter * part
+        c = c * (1 - needles[..., None]) + lin(0.45, 0.33, 0.20) * (0.5 + 0.6 * nshade[..., None]) * needles[..., None]
+        c = c * (1 - moss * 0.6) + lin(0.24, 0.32, 0.12) * (0.7 + 0.4 * nshade[..., None]) * moss * 0.6
+        save(f"forestfloor_{season.lower()}", c, h, 3.0)
+        material(f"TerrainForest{season}", f"forestfloor_{season.lower()}", 0.95, 0.35)
+        (ROOT / "Assets" / "Textures" / f"forestfloor_{season.lower()}_normal.png").unlink()
+        m = ROOT / "Assets" / "Materials" / f"TerrainForest{season}.material"
+        m.write_text(m.read_text().replace(f"forestfloor_{season.lower()}_normal", "forestfloor_normal"))
+    Image.fromarray(normal_map(h, 3.0)).save(ROOT / "Assets" / "Textures" / "forestfloor_normal.png")
+
+
 def main():
     lin = lambda *c: np.array(c) ** 2.2   # colours given as sRGB, stored linear before the encode
     # Sand: fine grains and soft wind ripples, pale tan with a few darker grains.
@@ -113,6 +177,7 @@ def main():
     c = np.where((smooth < -0.45)[..., None], lin(0.17, 0.14, 0.11), c)   # standing water darkens it
     save("mud", c, h, 1.5)
     material("GroundMud", "mud", 0.35, 0.5)
+    meadow_and_forest_floor(lin)
     # wet and packed versions: the same surfaces, darker and shinier (wet) or greyer and icier (packed snow)
     def variant(name, base, colour, roughness):
         m = json.loads((ROOT / "Assets" / "Materials" / base).read_text())

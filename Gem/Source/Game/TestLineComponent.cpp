@@ -501,6 +501,8 @@ namespace IronHorizon
                     "assets/materials/terrainrock.azmaterial"));
             }
         }
+        // The lake beside the line's first three kilometres (Tools/make_world.py lake).
+        m_world.push_back(Spawn("Lake", "assets/models/water/lake/lake.fbx.azmodel", "assets/materials/lakewater.azmaterial"));
         // The track: the main line, then each siding beside it.
         LayTrack(m_track->Main(), 0, m_track->Main().Length());
         for (int i = 0; i < m_track->SidingCount(); ++i)

@@ -411,6 +411,7 @@ class Part:
 
     def __init__(self):
         self.v, self.f, self.uv, self.n = [], [], [], []
+        self.pieces = []   # (first face, end face, thickest radius) of each tube, for the lower levels of detail
 
     def add(self, verts, faces, uvs, normals):
         base = len(self.v)
@@ -443,7 +444,9 @@ def tube(part, path, radii, sides, v_per_m=0.5):
         for j in range(sides):
             a, b = i * (sides + 1) + j, (i + 1) * (sides + 1) + j
             faces.append((a, a + 1, b + 1, b))
+    first = len(part.f)
     part.add(verts, faces, uvs, normals)
+    part.pieces.append((first, len(part.f), float(max(radii))))
 
 
 def card(part, base, along, width_dir, length, width, normal):
@@ -585,6 +588,35 @@ def grow(kind, seed):
     return wood, leaf, H
 
 
+LOD_KEEP = (0.3, 0.08)          # share of foliage cards each lower level keeps (made bigger to cover the same crown)
+LOD_WOOD = (0.035, 0.11)        # the thinnest branch each lower level keeps, m radius
+
+
+def lods(wood, leaf, seed):
+    """The lower levels of detail of a tree, for far away: fewer, bigger foliage cards and only the thicker wood.
+    Returns ([wood levels], [foliage levels]) as (verts, faces, uvs, normals)."""
+    rng = np.random.default_rng(seed)
+    pick = rng.random(len(leaf.f))
+    wl, fl = [], []
+    for keep, rmin in zip(LOD_KEEP, LOD_WOOD):
+        v, f, uv, n = [], [], [], []
+        for k, face in enumerate(leaf.f):
+            if pick[k] >= keep:
+                continue
+            quad = np.array([leaf.v[i] for i in face])
+            c = quad.mean(0)
+            grow_by = 1.0 / math.sqrt(keep) * 0.8   # a little less than the full area: far crowns look see-through
+            base = len(v)
+            v += [tuple(c + (q - c) * grow_by) for q in quad]
+            uv += [leaf.uv[i] for i in face]
+            n += [leaf.n[i] for i in face]
+            f.append(tuple(range(base, base + len(face))))
+        fl.append((v, f, uv, n))
+        faces = [face for a, b, r in wood.pieces if r >= rmin for face in wood.f[a:b]]
+        wl.append((wood.v, faces, wood.uv, wood.n))
+    return wl, fl
+
+
 def samples():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import make_world as mw
@@ -592,8 +624,9 @@ def samples():
     for k, kind in enumerate(KINDS):
         for n in range(3):
             wood, leaf, H = grow(kind, 100 * k + n)
-            for part, what in ((wood, "Wood"), (leaf, "Foliage")):
-                mw.export("Trees", f"{kind}{n}_{what}", part.v, part.f, part.uv, smooth=True, normals=part.n)
+            wl, fl = lods(wood, leaf, 100 * k + n)
+            for part, what, low in ((wood, "Wood", wl), (leaf, "Foliage", fl)):
+                mw.export("Trees", f"{kind}{n}_{what}", part.v, part.f, part.uv, smooth=True, normals=part.n, lods=low)
             made.append((kind, n, round(H, 1), len(wood.f) + len(leaf.f)))
     print("trees:", made)
 

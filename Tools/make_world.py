@@ -58,7 +58,7 @@ def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, til
                "materialTypeVersion": 5, "propertyValues": values}, open(MATERIALS / f"{name}.material", "w"), indent=4)
 
 
-def export(folder, name, verts, faces, uvs, smooth=False, normals=None):
+def _mesh_object(name, verts, faces, uvs, smooth, normals, material_name):
     # Keep only the vertices these faces use.
     used = sorted({i for f in faces for i in f})
     if len(used) < len(verts):
@@ -68,7 +68,6 @@ def export(folder, name, verts, faces, uvs, smooth=False, normals=None):
         if normals is not None:
             normals = [normals[i] for i in used]
         faces = [tuple(remap[i] for i in f) for f in faces]
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(map(float, v)) for v in verts], [], faces)
     mesh.update()
@@ -83,15 +82,27 @@ def export(folder, name, verts, faces, uvs, smooth=False, normals=None):
         mesh.normals_split_custom_set_from_vertices([tuple(map(float, n)) for n in normals])
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    obj.data.materials.append(bpy.data.materials.new(name))
+    if material_name not in bpy.data.materials:
+        bpy.data.materials.new(material_name)
+    obj.data.materials.append(bpy.data.materials[material_name])
+    obj.select_set(True)
+    obj.rotation_euler[2] = math.pi
+    return obj, len(verts), len(faces)
+
+
+def export(folder, name, verts, faces, uvs, smooth=False, normals=None, lods=()):
+    """One model: the mesh, and any lower-detail versions (`lods`: (verts, faces, uvs, normals) each) as name_lod1,
+    name_lod2..., which the engine's model import takes as the model's levels of detail."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, nv, nf = _mesh_object(name, verts, faces, uvs, smooth, normals, name)
+    for k, (lv, lf, lu, ln) in enumerate(lods, 1):
+        _mesh_object(f"{name}_lod{k}", lv, lf, lu, smooth, ln, name)
     out = MODELS / folder / name
     out.mkdir(parents=True, exist_ok=True)
     bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
-    obj.rotation_euler[2] = math.pi
     bpy.ops.export_scene.fbx(filepath=str(out / f"{name}.fbx"), use_selection=True, object_types={"MESH"},
                              path_mode="STRIP", axis_forward="-Y", axis_up="Z", apply_scale_options="FBX_SCALE_ALL")
-    print(f"{folder}/{name}: {len(verts)} vertices, {len(faces)} faces")
+    print(f"{folder}/{name}: {nv} vertices, {nf} faces" + (f", {len(lods)} lower levels" if lods else ""))
 
 
 class Mesh:
@@ -392,7 +403,89 @@ class Mountain:
         # Out to the sides it falls away like a ridge, so low ground beside the hill isn't lifted.
         cover = z + PORTAL_HEIGHT + 0.5 - np.maximum(dist - (PORTAL_WIDTH + 3.0), 0) * 1.2
         h = np.where(in_tunnel, np.maximum(nat, cover), h)
+        h = lake_bed(P, h, dist)
         return h, dist, z, st
+
+
+# ---------------------------------------------------------------- the lake
+
+LAKE_CENTRE = (-6100.0, 6330.0)   # on the valley floor, its south shore 100-200 m from the line's first 3 km
+LAKE_AXES = (1400.0, 560.0)       # about 2.8 km long and 1.1 km across
+LAKE_TURN = 0.06                  # radians, its long axis a little off east-west, along the valley
+LAKE_LEVEL = -2.5                 # the water's surface, m (the line along it runs 2 m above, on the valley floor)
+LAKE_DEPTH = 24.0                 # the deepest water, m (a valley-floor mountain lake)
+
+
+def lake_shore(P):
+    """How far inside the lake each point is, in metres (negative outside): an ellipse along the valley with its shore
+    pushed in and out by noise, so it has bays and points like a real lake."""
+    d = P - np.array(LAKE_CENTRE)
+    c, s = np.cos(LAKE_TURN), np.sin(LAKE_TURN)
+    u, v = d[:, 0] * c + d[:, 1] * s, -d[:, 0] * s + d[:, 1] * c
+    r = np.sqrt((u / LAKE_AXES[0]) ** 2 + (v / LAKE_AXES[1]) ** 2)
+    wobble = value_noise(P[:, 0], P[:, 1], 71, 700) * 0.22 + value_noise(P[:, 0], P[:, 1], 72, 220) * 0.10 + \
+        value_noise(P[:, 0], P[:, 1], 73, 70) * 0.03
+    return (1.0 + wobble - r) * LAKE_AXES[1]
+
+
+def lake_bed(P, h, dist):
+    """The ground with the lake in it: a bed that shelves down from the shore to LAKE_DEPTH, and banks that come
+    gently down to the water (a narrow beach of gravel just above it). Never near the railway's own ground."""
+    inside = lake_shore(P)
+    bed = LAKE_LEVEL - np.minimum(LAKE_DEPTH, 0.6 + np.maximum(inside, 0) * 0.09)
+    bank = LAKE_LEVEL + 0.4 + np.maximum(-inside, 0) * 0.22
+    lowered = np.where(inside > 0, np.minimum(h, bed), np.minimum(h, bank))
+    keep = np.clip((dist - 40.0) / 40.0, 0, 1)   # the line's shelf and cuttings stay as they are
+    return h + (lowered - h) * keep
+
+
+def water_normal(size=1024, seed=9):
+    """A tiling ripple normal map: wind waves from a spectrum (longer waves stronger, mostly one way), so it repeats
+    seamlessly and has no pattern a viewer can pick out."""
+    from PIL import Image
+    rng = np.random.default_rng(seed)
+    k = np.fft.fftfreq(size) * size
+    KX, KY = np.meshgrid(k, k)
+    K = np.hypot(KX, KY) + 1e-6
+    wind = np.array([np.cos(0.5), np.sin(0.5)])
+    facing = np.abs((KX * wind[0] + KY * wind[1]) / K) ** 2
+    amp = K ** -1.9 * (0.25 + facing) * (K > 2) * np.exp(-(K / 150.0) ** 2)
+    spec = amp * np.exp(2j * np.pi * rng.random((size, size)))
+    height = np.real(np.fft.ifft2(spec))
+    height /= np.abs(height).max()
+    gy, gx = np.gradient(height)
+    n = np.dstack([-gx * 30, -gy * 30, np.ones_like(height)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8)).save(ROOT / "Assets" / "Textures" / "water_normal.png")
+
+
+def lake_water():
+    """The water's surface: a grid over the lake at LAKE_LEVEL, cells inside the shore (and a little past it, so the
+    shore line comes from the ground meeting the water, not from the mesh's edge)."""
+    pts = line_points()
+    m = Mountain(pts)
+    step = 20.0
+    span = max(LAKE_AXES) * 1.35
+    xs = np.arange(LAKE_CENTRE[0] - span, LAKE_CENTRE[0] + span + step, step)
+    ys = np.arange(LAKE_CENTRE[1] - span, LAKE_CENTRE[1] + span + step, step)
+    X, Y = np.meshgrid(xs, ys)
+    P = np.c_[X.ravel(), Y.ravel()]
+    wet = (m.ground(P, [])[0] < LAKE_LEVEL + 0.6).reshape(X.shape) & (lake_shore(P) > -80).reshape(X.shape)
+    verts, faces, uvs, index = [], [], [], {}
+
+    def vid(i, j):
+        if (i, j) not in index:
+            index[(i, j)] = len(verts)
+            verts.append((xs[j], ys[i], LAKE_LEVEL))
+            uvs.append((xs[j] / 8.0, ys[i] / 8.0))
+        return index[(i, j)]
+
+    for i in range(len(ys) - 1):
+        for j in range(len(xs) - 1):
+            if wet[i:i + 2, j:j + 2].any():
+                faces.append((vid(i, j), vid(i, j + 1), vid(i + 1, j + 1), vid(i + 1, j)))
+    export("Water", "Lake", verts, faces, uvs, normals=[(0, 0, 1)] * len(verts))
+    print("lake water:", len(faces), "cells of", step, "m;", int(wet.sum() * step * step / 1e4), "ha")
 
 
 def portal_cutouts(dist, z, st, h, spans):
@@ -993,6 +1086,10 @@ def materials():
         material(name, None, tuple(c * 0.3 for c in col), rough=0.2,
                  extra={"emissive.enable": True, "emissive.color": [*col, 1.0], "emissive.intensity": 7.0})
     material("SignalDark", None, (0.03, 0.03, 0.035), rough=0.15)
+    # the lake: dark clear water, mirror-smooth with small wind ripples, the bed showing through near the shore
+    material("LakeWater", None, (0.025, 0.05, 0.055), rough=0.03, normal="water_normal.png", tile=1.0,
+             extra={"opacity.mode": "Blended", "opacity.factor": 0.82, "opacity.alphaSource": "None",
+                    "opacity.alphaAffectsSpecular": 1.0, "normal.factor": 0.35})
     material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7)
     material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6)
 
@@ -1012,6 +1109,9 @@ if __name__ == "__main__":
         freight()
     if "terrain" in what:
         terrain(line_points())
+    if "lake" in what:
+        water_normal()
+        lake_water()
     elif "tunnels" in what:   # just the tunnels and their mouths (the terrain gem draws the rest)
         pts = line_points()
         m = Mountain(pts)

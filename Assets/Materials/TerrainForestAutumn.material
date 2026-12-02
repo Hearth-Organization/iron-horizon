@@ -1,0 +1,18 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+        ],
+        "roughness.factor": 0.95,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/forestfloor_autumn_basecolor.png",
+        "normal.textureMap": "../Textures/forestfloor_normal.png",
+        "uv.tileU": 0.35,
+        "uv.tileV": 0.35
+    }
+}

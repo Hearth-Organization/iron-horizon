@@ -1,0 +1,20 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.025,
+            0.05,
+            0.055,
+            1.0
+        ],
+        "roughness.factor": 0.03,
+        "metallic.factor": 0.0,
+        "normal.textureMap": "../Textures/water_normal.png",
+        "opacity.mode": "Blended",
+        "opacity.factor": 0.82,
+        "opacity.alphaSource": "None",
+        "opacity.alphaAffectsSpecular": 1.0,
+        "normal.factor": 0.35
+    }
+}
