@@ -8,8 +8,8 @@
             0.5,
             1.0
         ],
-        "baseColor.textureBlendMode": "Overlay",
-        "baseColor.factor": 0.55,
+        "baseColor.textureBlendMode": "Lerp",
+        "baseColor.factor": 0.3,
         "baseColor.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_diff.png",
         "normal.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_nor.png",
         "roughness.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_rough.png",

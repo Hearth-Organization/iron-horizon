@@ -39,12 +39,12 @@ def material(path, name, depth, extra=None):
     tile = round(1.0 / size_of(name), 4)          # one texture across its real width in metres
     rel = "../" * (len(path.relative_to(MAT).parts) - 1) + "../Textures/Scanned"
     values = {
-        # Overlaid on the terrain's colour map (Frostbite's colormap over tiled detail): the scan gives the close-up
+        # Mixed a little toward the terrain's colour map (Frostbite's colormap over tiled detail): the scan gives the close-up
         # structure, the map the place-to-place colour, so no two patches of ground repeat. On meshes using these
-        # materials (the tunnel mouths) the base colour is mid grey, which an overlay leaves as the scan itself.
-        "baseColor.color": [0.5, 0.5, 0.5, 1.0],
-        "baseColor.textureBlendMode": "Overlay",
-        "baseColor.factor": 0.55,
+        # materials (the tunnel mouths) the base colour is mid grey, which only greys the scan a little.
+        "baseColor.color": [0.5, 0.5, 0.5, 1.0],   # meshes: mid grey
+        "baseColor.textureBlendMode": "Lerp",
+        "baseColor.factor": 0.3,
         "baseColor.textureMap": f"{rel}/{name}/{name}_diff.png",
         "normal.textureMap": f"{rel}/{name}/{name}_nor.png",
         "roughness.textureMap": f"{rel}/{name}/{name}_rough.png",

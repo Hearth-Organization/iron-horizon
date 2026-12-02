@@ -391,6 +391,13 @@ def shade_atlas(img):
     w, h = img.size
     out = Image.new("RGBA", (w * len(SHADES), h))
     a = np.asarray(img).astype(np.float32)
+    # Fill the see-through pixels with the colour of the needles/leaves next to them, outwards: the engine's smaller
+    # mip levels average them in, and left black they give every tree a brown-black fringe from a distance.
+    from scipy.ndimage import distance_transform_edt
+    solid = a[..., 3] > 8
+    if solid.any() and not solid.all():
+        _, (iy, ix) = distance_transform_edt(~solid, return_indices=True)
+        a[..., :3] = np.where(solid[..., None], a[..., :3], a[iy, ix, :3])
     for k, f in enumerate(SHADES):
         b = a.copy()
         b[..., :3] *= f
