@@ -24,6 +24,26 @@ namespace IronHorizon
         const char* const ForestSeasons[Forest::Seasons] = {"spring", "summer", "autumn", "winter"};
         constexpr int ForestCellsPerFrame = 6;   // cells shown or hidden a frame, so streaming never hitches
 
+        // The material for every slot on every level of detail of a model. The engine's "default" custom material
+        // only reached the top level: the lower levels (the trees from a few tens of metres) drew with the model's
+        // own grey import material as solid cards, which the sun turned rust-brown.
+        AZ::Render::CustomMaterialMap AllLevels(const AZ::Data::Asset<AZ::RPI::ModelAsset>& model,
+            const AZ::Data::Instance<AZ::RPI::Material>& material)
+        {
+            AZ::Render::CustomMaterialMap map{{AZ::Render::DefaultCustomMaterialId, {material, {}}}};
+            if (model.IsReady())
+            {
+                for (size_t lod = 0; lod < model->GetLodCount(); ++lod)
+                {
+                    for (const auto& [stableId, slot] : model->GetMaterialSlots())
+                    {
+                        map[AZ::Render::CustomMaterialId(lod, stableId)] = {material, {}};
+                    }
+                }
+            }
+            return map;
+        }
+
         AZ::Data::AssetId ForestFind(const AZStd::string& path)
         {
             AZ::Data::AssetId id;
@@ -140,6 +160,16 @@ namespace IronHorizon
         {
             if (!settled(m_farAsset[s]) || !settled(m_grassAsset[s])) return false;
         }
+        for (int k = 0; k < Kinds; ++k)   // the models too: their levels of detail are needed for AllLevels
+        {
+            for (int v = 0; v < Variants; ++v)
+            {
+                for (const auto* m : {&m_wood[k][v], &m_foliage[k][v]})
+                {
+                    if (m->GetId().IsValid() && !m->IsReady() && !m->IsError()) return false;
+                }
+            }
+        }
         for (int s = 0; s < Seasons; ++s)
         {
             if (m_grassAsset[s].IsReady()) m_grassMaterial[s] = AZ::RPI::Material::FindOrCreate(m_grassAsset[s]);
@@ -243,9 +273,9 @@ namespace IronHorizon
                 {
                     continue;
                 }
-                AZ::Render::MeshHandleDescriptor desc(model, material);
+                AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
                 desc.m_isRayTracingEnabled = false;
-                Handle h{m_meshes->AcquireMesh(desc), uint8_t(kind), foliage};
+                Handle h{m_meshes->AcquireMesh(desc), uint8_t(kind), foliage, uint8_t(variant)};
                 m_meshes->SetTransform(h.mesh, tm);
                 c.handles.push_back(AZStd::move(h));
                 ++m_drawn;
@@ -365,7 +395,7 @@ namespace IronHorizon
             {
                 if (h.foliage && m_leaves[h.kind][m_season])
                 {
-                    m_meshes->SetCustomMaterials(h.mesh, m_leaves[h.kind][m_season]);
+                    m_meshes->SetCustomMaterials(h.mesh, AllLevels(m_foliage[h.kind][h.variant], m_leaves[h.kind][m_season]));
                 }
             }
         }

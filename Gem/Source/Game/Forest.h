@@ -6,6 +6,7 @@
 #include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
+#include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <AzCore/Math/Vector3.h>
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/containers/vector.h>
@@ -44,7 +45,7 @@ namespace IronHorizon
 
     private:
         struct Tree { uint16_t x, y, z; uint8_t kindVariant, yawSize; };
-        struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; };
+        struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; uint8_t variant; };
         struct Cell { int ring = 0; AZStd::vector<Handle> handles; };
 
         void Show(int cell, int ring);
