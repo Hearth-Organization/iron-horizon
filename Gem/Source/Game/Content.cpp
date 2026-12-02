@@ -89,6 +89,16 @@ namespace IronHorizon::Content
         v.maxForce = Number(doc, "max_force");
         v.truckCentres = Number(doc, "truck_centres");
         v.tender = Text(doc, "tender");
+        if (doc.HasMember("pivots") && doc["pivots"].IsObject())
+        {
+            const auto& pv = doc["pivots"];
+            if (pv.HasMember("front") && pv["front"].IsNumber() && pv.HasMember("rear") && pv["rear"].IsNumber())
+            {
+                v.hasPivots = true;
+                v.frontPivot = float(pv["front"].GetDouble());
+                v.rearPivot = float(pv["rear"].GetDouble());
+            }
+        }
         if (doc.HasMember("parts") && doc["parts"].IsArray())
         {
             for (const auto& p : doc["parts"].GetArray())
@@ -109,10 +119,19 @@ namespace IronHorizon::Content
                 {
                     part.pivot = AZ::Vector3(float(p["pivot"][0].GetDouble()), float(p["pivot"][1].GetDouble()), float(p["pivot"][2].GetDouble()));
                 }
-                if (p.HasMember("crank") && p["crank"].IsArray() && p["crank"].Size() == 3)
+                auto vec = [&p](const char* key, AZ::Vector3& out)
                 {
-                    part.crank = AZ::Vector3(float(p["crank"][0].GetDouble()), float(p["crank"][1].GetDouble()), float(p["crank"][2].GetDouble()));
-                }
+                    if (p.HasMember(key) && p[key].IsArray() && p[key].Size() == 3 && p[key][0].IsNumber())
+                    {
+                        out = AZ::Vector3(float(p[key][0].GetDouble()), float(p[key][1].GetDouble()), float(p[key][2].GetDouble()));
+                    }
+                };
+                vec("crank", part.crank);
+                vec("axle", part.axle);
+                vec("guide", part.guide);
+                vec("centre", part.centre);
+                part.motion = Text(p, "motion");
+                if (p.HasMember("gain") && p["gain"].IsNumber()) part.gain = float(p["gain"].GetDouble());
                 v.parts.push_back(part);
             }
         }

@@ -700,36 +700,59 @@ namespace IronHorizon
         {
             return false;
         }
-        // the trucks' pivots: the front one ahead of the middle, the rear one behind
+        // the trucks' pivots: the front one ahead of the middle, the rear one behind (or the articulated engine's own)
         AZ::Vector3 frontPivot = AZ::Vector3::CreateZero(), rearPivot = AZ::Vector3::CreateZero();
         bool haveFront = false, haveRear = false;
+        if (v.hasPivots)
+        {
+            frontPivot = AZ::Vector3(v.frontPivot, 0, 0);
+            rearPivot = AZ::Vector3(v.rearPivot, 0, 0);
+            haveFront = haveRear = true;
+        }
         for (const Content::Part& p : v.parts)
         {
-            if (p.kind != "truck") continue;
+            if (p.kind != "truck" || v.hasPivots) continue;
             if (p.pivot.GetX() >= 0 && !haveFront) { frontPivot = p.pivot; haveFront = true; }
             if (p.pivot.GetX() < 0 && !haveRear) { rearPivot = p.pivot; haveRear = true; }
         }
         view.truckCentres = haveFront && haveRear ? double(frontPivot.GetX() - rearPivot.GetX()) : v.truckCentres;
         const float middle = haveFront && haveRear ? 0.5f * (frontPivot.GetX() + rearPivot.GetX()) : 0.0f;
-        auto truckOf = [&v](const Content::Part& p) -> const Content::Part*
+        // the place along the vehicle a part swings with, if it rides a truck (or the front or rear pivot) and not the body
+        auto truckAt = [&v](const Content::Part& p, float& at) -> bool
         {
+            if (p.kind == "truck") { at = p.pivot.GetX(); return true; }
+            if (p.truck.empty()) return false;
+            if (v.hasPivots && (p.truck == "front" || p.truck == "rear"))
+            {
+                at = p.truck == "front" ? v.frontPivot : v.rearPivot;
+                return true;
+            }
             for (const Content::Part& t : v.parts)
-                if (t.kind == "truck" && t.part == p.truck) return &t;
-            return nullptr;
+                if (t.kind == "truck" && t.part == p.truck) { at = t.pivot.GetX(); return true; }
+            return false;
         };
         for (const Content::Part& p : v.parts)
         {
             Piece piece;
             piece.entity = Spawn(p.part.c_str(), p.ModelAsset(v.id).c_str(), p.MaterialAsset(v.id).c_str());
-            piece.spinRadius = p.kind == "wheels" || (p.kind == "rod" && !p.crank.IsZero()) ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
-            piece.crank = p.kind == "rod" ? p.crank : AZ::Vector3::CreateZero();
-            const Content::Part* truck = p.kind == "truck" ? &p : (p.kind == "wheels" ? truckOf(p) : nullptr);
-            if (truck)
+            const bool gear = p.kind == "rod" && (!p.crank.IsZero() || !p.motion.empty());
+            piece.spinRadius = p.kind == "wheels" || gear ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
+            if (gear)
             {
-                // placed from its truck's pivot on the rail: the truck itself at its pivot height, wheelsets around it
-                const AZ::Vector3 rel = p.pivot - AZ::Vector3(truck->pivot.GetX(), 0.0f, 0.0f);
-                piece.local = AZ::Transform::CreateTranslation(rel);
-                (truck->pivot.GetX() >= 0 ? view.front : view.rear).push_back(piece);
+                piece.crank = p.crank;
+                piece.motion = p.motion == "link" ? 1 : p.motion == "slide" ? 2 : p.motion == "rock" ? 3 : 0;
+                piece.axle = p.axle;
+                piece.guide = p.guide;
+                piece.centre = p.centre;
+                piece.gain = p.gain;
+                if (piece.motion == 0 && p.crank.IsZero()) piece.spinRadius = 0;
+            }
+            float at = 0;
+            if (truckAt(p, at))
+            {
+                // placed from its truck's pivot on the rail: the truck itself at its pivot height, the rest around it
+                piece.local = AZ::Transform::CreateTranslation(p.pivot - AZ::Vector3(at, 0.0f, 0.0f));
+                (at >= middle ? view.front : view.rear).push_back(piece);
             }
             else
             {
@@ -900,9 +923,30 @@ namespace IronHorizon
                 if (p.spinRadius <= 0) return AZ::Transform::CreateIdentity();
                 const double turns = std::fmod(cars[i].position / double(p.spinRadius), AZ::Constants::TwoPi);
                 const AZ::Transform turn = AZ::Transform::CreateRotationY(float(turns));
-                if (p.crank.IsZero()) return turn;
+                if (p.crank.IsZero() && p.motion == 0) return turn;
                 // a rod rides its crank pin round the axle and stays level
-                return AZ::Transform::CreateTranslation(turn.TransformVector(p.crank) - p.crank);
+                if (p.motion == 0) return AZ::Transform::CreateTranslation(turn.TransformVector(p.crank) - p.crank);
+                // the rest follow a rod whose one end goes round on the pin and whose other end keeps to its guide's height
+                const AZ::Vector3 pin0 = p.axle + p.crank, pin = p.axle + turn.TransformVector(p.crank);
+                const float length = (p.guide - pin0).GetLength();
+                const float rise = p.guide.GetZ() - pin.GetZ();
+                const float along = std::sqrt(AZ::GetMax(length * length - rise * rise, 0.0f));
+                const AZ::Vector3 end(pin.GetX() + (p.guide.GetX() >= pin0.GetX() ? along : -along), p.guide.GetY(), p.guide.GetZ());
+                const float moved = end.GetX() - p.guide.GetX();
+                if (p.motion == 1)
+                {
+                    // the rod itself: turned so it still runs from pin to end, then carried from the old pin to the new
+                    const AZ::Quaternion swing = AZ::Quaternion::CreateShortestArc(
+                        (p.guide - pin0).GetNormalizedSafe(), (end - pin).GetNormalizedSafe());
+                    return AZ::Transform::CreateTranslation(pin) * AZ::Transform::CreateFromQuaternion(swing) *
+                        AZ::Transform::CreateTranslation(-pin0);
+                }
+                if (p.motion == 2) return AZ::Transform::CreateTranslation(AZ::Vector3(p.gain * moved, 0, 0));
+                // rock: about its centre, so its point at the guide follows the end along
+                const AZ::Vector3 from = p.guide - p.centre, to = from + AZ::Vector3(p.gain * moved, 0, 0);
+                const AZ::Quaternion swing = AZ::Quaternion::CreateShortestArc(from.GetNormalizedSafe(), to.GetNormalizedSafe());
+                return AZ::Transform::CreateTranslation(p.centre) * AZ::Transform::CreateFromQuaternion(swing) *
+                    AZ::Transform::CreateTranslation(-p.centre);
             };
             for (Piece& p : view.body)
             {
