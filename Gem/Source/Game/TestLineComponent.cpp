@@ -34,6 +34,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace IronHorizon
 {
@@ -60,6 +61,7 @@ namespace IronHorizon
         void Horn(const AZ::ConsoleCommandContainer& a) { Run("ih_horn", a); }
         void Hud(const AZ::ConsoleCommandContainer& a) { Run("ih_hud", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
+        void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
@@ -68,7 +70,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_lights", Lights, AZ::ConsoleFunctorFlags::Null, "ih_lights <0|1>: headlight and ditch lights");
         AZ_CONSOLEFREEFUNC("ih_horn", Horn, AZ::ConsoleFunctorFlags::Null, "ih_horn <0|1>");
         AZ_CONSOLEFREEFUNC("ih_hud", Hud, AZ::ConsoleFunctorFlags::Null, "ih_hud <0|1>: show or hide the HUD");
-        AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam>: change engines, stopped");
+        AZ_CONSOLEFREEFUNC("ih_engine", Engine, AZ::ConsoleFunctorFlags::Null, "ih_engine <diesel|steam|imported id>: change engines, stopped");
+        AZ_CONSOLEFREEFUNC("ih_content", ContentList, AZ::ConsoleFunctorFlags::Null, "ih_content: list the imported vehicles");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
     }
 
@@ -215,12 +218,21 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_content")
+        {
+            AZStd::string list;
+            for (const AZStd::string& id : Content::List()) list += id + " ";
+            AZ_Printf("IronHorizon", "imported vehicles: %s", list.c_str());
+        }
         else if (name == "ih_engine")
         {
-            const Power want = (!args.empty() && args[0] == "steam") ? Power::Steam : Power::Diesel;
-            if (want != m_power && std::fabs(m_train->Speed()) < 0.1)
+            // ih_engine diesel | steam | <imported vehicle id> (ih_content lists them)
+            const AZStd::string what = args.empty() ? AZStd::string("diesel") : args[0];
+            const Power want = what == "steam" ? Power::Steam : (what == "diesel" ? Power::Diesel : Power::Content);
+            if ((want != m_power || (want == Power::Content && what != m_contentId)) && std::fabs(m_train->Speed()) < 0.1)
             {
                 m_power = want;
+                if (want == Power::Content) m_contentId = what;
                 BuildTrain(m_train->HeadPosition());
                 if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
             }
@@ -517,7 +529,21 @@ namespace IronHorizon
     {
         ClearTrain();
         m_train = AZStd::make_unique<Sim::Train>(*m_track);
-        if (m_power == Power::Steam)
+        if (m_power == Power::Content)
+        {
+            auto it = m_content.find(m_contentId);
+            if (it == m_content.end()) it = m_content.emplace(m_contentId, Content::Load(m_contentId)).first;
+            if (it->second.valid)
+            {
+                m_train->AddLocomotive(Content::CarSpecFor(it->second), Content::LocomotiveSpecFor(it->second));
+            }
+            else
+            {
+                m_power = Power::Diesel;
+                m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+            }
+        }
+        else if (m_power == Power::Steam)
         {
             m_train->AddSteamLocomotive(Sim::ArticulatedSteam(), Sim::ArticulatedSteamSpec(), Sim::SteamTender());
         }
@@ -552,6 +578,11 @@ namespace IronHorizon
         for (const Sim::Train::Car& car : train.Cars())
         {
             CarView view;
+            if (SpawnContent(car, view))
+            {
+                views.push_back(view);
+                continue;
+            }
             const char* truck = "freighttruck";
             if (car.steam)
             {
@@ -592,6 +623,62 @@ namespace IronHorizon
         }
     }
 
+    bool TestLineComponent::SpawnContent(const Sim::Train::Car& car, CarView& view)
+    {
+        // An imported vehicle (Tools/ihcontent): every part where its vehicle.json puts it. Trucks swivel under the body,
+        // wheelsets ride on their truck and turn, the rest rides on the body.
+        const std::string& name = car.spec.name;
+        if (name.rfind(Content::Prefix, 0) != 0)
+        {
+            return false;
+        }
+        const AZStd::string id(name.substr(strlen(Content::Prefix)).c_str());
+        auto it = m_content.find(id);
+        if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+        const Content::Vehicle& v = it->second;
+        if (!v.valid)
+        {
+            return false;
+        }
+        // the trucks' pivots: the front one ahead of the middle, the rear one behind
+        AZ::Vector3 frontPivot = AZ::Vector3::CreateZero(), rearPivot = AZ::Vector3::CreateZero();
+        bool haveFront = false, haveRear = false;
+        for (const Content::Part& p : v.parts)
+        {
+            if (p.kind != "truck") continue;
+            if (p.pivot.GetX() >= 0 && !haveFront) { frontPivot = p.pivot; haveFront = true; }
+            if (p.pivot.GetX() < 0 && !haveRear) { rearPivot = p.pivot; haveRear = true; }
+        }
+        view.truckCentres = haveFront && haveRear ? double(frontPivot.GetX() - rearPivot.GetX()) : v.truckCentres;
+        const float middle = haveFront && haveRear ? 0.5f * (frontPivot.GetX() + rearPivot.GetX()) : 0.0f;
+        auto truckOf = [&v](const Content::Part& p) -> const Content::Part*
+        {
+            for (const Content::Part& t : v.parts)
+                if (t.kind == "truck" && t.part == p.truck) return &t;
+            return nullptr;
+        };
+        for (const Content::Part& p : v.parts)
+        {
+            Piece piece;
+            piece.entity = Spawn(p.part.c_str(), p.ModelAsset(v.id).c_str(), p.MaterialAsset(v.id).c_str());
+            piece.spinRadius = p.kind == "wheels" ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
+            const Content::Part* truck = p.kind == "truck" ? &p : (p.kind == "wheels" ? truckOf(p) : nullptr);
+            if (truck)
+            {
+                // placed from its truck's pivot on the rail: the truck itself at its pivot height, wheelsets around it
+                const AZ::Vector3 rel = p.pivot - AZ::Vector3(truck->pivot.GetX(), 0.0f, 0.0f);
+                piece.local = AZ::Transform::CreateTranslation(rel);
+                (truck->pivot.GetX() >= 0 ? view.front : view.rear).push_back(piece);
+            }
+            else
+            {
+                piece.local = AZ::Transform::CreateTranslation(p.pivot - AZ::Vector3(middle, 0.0f, 0.0f));
+                view.body.push_back(piece);
+            }
+        }
+        return true;
+    }
+
     void TestLineComponent::DestroyConsist(AZStd::vector<CarView>& views)
     {
         auto destroy = [](AZ::Entity* e)
@@ -604,6 +691,8 @@ namespace IronHorizon
         for (CarView& car : views)
         {
             for (Piece& p : car.body) destroy(p.entity);
+            for (Piece& p : car.front) destroy(p.entity);
+            for (Piece& p : car.rear) destroy(p.entity);
             destroy(car.frontTruck.entity);
             destroy(car.rearTruck.entity);
         }
@@ -744,10 +833,27 @@ namespace IronHorizon
             const AZ::Vector3 up = (front.GetBasisZ() + rear.GetBasisZ()).GetNormalized();
             const AZ::Transform body = AZ::Transform::CreateFromQuaternionAndTranslation(
                 Frame(front.GetTranslation() - rear.GetTranslation(), up), mid);
+            // wheels turn by the distance the car has rolled over their radius (its place along the line)
+            auto spin = [&cars, i](const Piece& p)
+            {
+                if (p.spinRadius <= 0) return AZ::Transform::CreateIdentity();
+                const double turns = std::fmod(cars[i].position / double(p.spinRadius), AZ::Constants::TwoPi);
+                return AZ::Transform::CreateRotationY(float(turns));
+            };
             for (Piece& p : view.body)
             {
                 if (p.entity)
-                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, body * p.local);
+                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, body * p.local * spin(p));
+            }
+            for (Piece& p : view.front)
+            {
+                if (p.entity)
+                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, front * p.local * spin(p));
+            }
+            for (Piece& p : view.rear)
+            {
+                if (p.entity)
+                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, rear * p.local * spin(p));
             }
         }
     }

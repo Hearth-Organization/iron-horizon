@@ -13,6 +13,7 @@
 #include <AzCore/Math/Color.h>
 #include <AzCore/Math/Transform.h>
 #include <AzCore/std/containers/vector.h>
+#include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/functional.h>
 #include <AzCore/std/string/string.h>
 #include <AzCore/std/smart_ptr/unique_ptr.h>
@@ -23,6 +24,7 @@
 #include "../Sim/Signals.h"
 #include "../Sim/Railway.h"
 #include "../Debug/GameBridge.h"
+#include "Content.h"
 
 namespace AZ
 {
@@ -56,15 +58,20 @@ namespace IronHorizon
         {
             AZ::Entity* entity = nullptr;
             AZ::Transform local = AZ::Transform::CreateIdentity();  // offset from the car body or truck
+            float spinRadius = 0;   // a wheelset: turns about its axle (local y) by the distance rolled over this radius
         };
         struct CarView
         {
             AZStd::vector<Piece> body;
             Piece frontTruck, rearTruck;
+            AZStd::vector<Piece> front, rear;   // parts riding on each truck (imported trucks and their wheelsets)
             double truckCentres = 0;  // distance between truck centres, m
         };
         enum class View { Cab, Chase, Lineside, Count };
-        enum class Power { Diesel, Steam };
+        enum class Power { Diesel, Steam, Content };
+        bool SpawnContent(const Sim::Train::Car& car, CarView& view);
+        AZStd::unordered_map<AZStd::string, Content::Vehicle> m_content;  // imported vehicles, by id
+        AZStd::string m_contentId;   // the lead engine when m_power is Content
 
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();

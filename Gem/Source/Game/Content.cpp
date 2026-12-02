@@ -1,0 +1,145 @@
+#include "Content.h"
+
+#include <AzCore/IO/FileIO.h>
+#include <AzCore/IO/SystemFile.h>
+#include <AzCore/JSON/document.h>
+
+namespace IronHorizon::Content
+{
+    namespace ContentFiles
+    {
+        AZStd::string Root()
+        {
+            char resolved[AZ_MAX_PATH_LEN] = {};
+            if (auto* io = AZ::IO::FileIOBase::GetInstance())
+            {
+                io->ResolvePath("@projectroot@/Assets/Content", resolved, sizeof(resolved));
+            }
+            return resolved;
+        }
+
+        AZStd::string ReadAll(const AZStd::string& path)
+        {
+            AZStd::string text;
+            AZ::IO::SystemFile file;
+            if (file.Open(path.c_str(), AZ::IO::SystemFile::SF_OPEN_READ_ONLY))
+            {
+                text.resize(file.Length());
+                file.Read(text.size(), text.data());
+                file.Close();
+            }
+            return text;
+        }
+
+        double Number(const rapidjson::Value& o, const char* key, double fallback = 0)
+        {
+            return o.HasMember(key) && o[key].IsNumber() ? o[key].GetDouble() : fallback;
+        }
+
+        AZStd::string Text(const rapidjson::Value& o, const char* key)
+        {
+            return o.HasMember(key) && o[key].IsString() ? AZStd::string(o[key].GetString()) : AZStd::string();
+        }
+    }
+
+    AZStd::string Part::ModelAsset(const AZStd::string& id) const
+    {
+        return AZStd::string::format("assets/content/%s/%s/%s.fbx.azmodel", id.c_str(), model.c_str(), model.c_str());
+    }
+
+    AZStd::string Part::MaterialAsset(const AZStd::string& id) const
+    {
+        return AZStd::string::format("assets/content/%s/%s.azmaterial", id.c_str(), material.c_str());
+    }
+
+    int Vehicle::Wheelsets() const
+    {
+        int n = 0;
+        for (const Part& p : parts)
+        {
+            n += p.kind == "wheels" ? 1 : 0;
+        }
+        return n;
+    }
+
+    Vehicle Load(const AZStd::string& id)
+    {
+        using namespace ContentFiles;
+        Vehicle v;
+        const AZStd::string text = ReadAll(Root() + "/" + id + "/vehicle.json");
+        rapidjson::Document doc;
+        doc.Parse(text.c_str());
+        if (text.empty() || !doc.IsObject())
+        {
+            AZ_Warning("IronHorizon", false, "Content %s: no vehicle.json", id.c_str());
+            return v;
+        }
+        v.id = id;
+        v.name = Text(doc, "name");
+        v.kind = Text(doc, "kind");
+        v.engineType = Text(doc, "engine_type");
+        v.length = Number(doc, "length");
+        v.mass = Number(doc, "mass");
+        v.wheelRadius = Number(doc, "wheel_radius");
+        v.maxPower = Number(doc, "max_power");
+        v.maxForce = Number(doc, "max_force");
+        v.truckCentres = Number(doc, "truck_centres");
+        if (doc.HasMember("parts") && doc["parts"].IsArray())
+        {
+            for (const auto& p : doc["parts"].GetArray())
+            {
+                if (!p.IsObject())
+                {
+                    continue;
+                }
+                Part part;
+                part.part = Text(p, "part");
+                part.kind = Text(p, "kind");
+                part.model = Text(p, "model");
+                part.material = Text(p, "material");
+                part.truck = Text(p, "truck");
+                part.wheelRadius = float(Number(p, "wheel_radius"));
+                if (p.HasMember("pivot") && p["pivot"].IsArray() && p["pivot"].Size() == 3)
+                {
+                    part.pivot = AZ::Vector3(float(p["pivot"][0].GetDouble()), float(p["pivot"][1].GetDouble()), float(p["pivot"][2].GetDouble()));
+                }
+                v.parts.push_back(part);
+            }
+        }
+        v.valid = !v.parts.empty() && v.length > 1.0;
+        return v;
+    }
+
+    AZStd::vector<AZStd::string> List()
+    {
+        AZStd::vector<AZStd::string> ids;
+        const AZStd::string root = ContentFiles::Root();
+        AZ::IO::SystemFile::FindFiles((root + "/*").c_str(), [&ids, &root](const char* name, bool isFile)
+        {
+            if (!isFile && name[0] != '.' && AZ::IO::SystemFile::Exists((root + "/" + name + "/vehicle.json").c_str()))
+            {
+                ids.push_back(name);
+            }
+            return true;
+        });
+        return ids;
+    }
+
+    Sim::CarSpec CarSpecFor(const Vehicle& v)
+    {
+        Sim::CarSpec spec = v.kind == "engine" ? Sim::SixAxleDiesel() : Sim::Boxcar(false);
+        spec.name = std::string(Prefix) + v.id.c_str();
+        if (v.length > 1.0) spec.length = v.length;
+        if (v.mass > 100.0) spec.emptyMass = v.mass;
+        if (v.Wheelsets() > 0) spec.axles = v.Wheelsets();
+        return spec;
+    }
+
+    Sim::LocomotiveSpec LocomotiveSpecFor(const Vehicle& v)
+    {
+        Sim::LocomotiveSpec spec = Sim::SixAxleDieselPower();
+        if (v.maxPower > 1000.0) spec.power = v.maxPower;
+        if (v.maxForce > 1000.0) spec.maxTractiveEffort = v.maxForce;
+        return spec;
+    }
+}

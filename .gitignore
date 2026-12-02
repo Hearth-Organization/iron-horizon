@@ -7,3 +7,6 @@ CMakeUserPresets.json
 __pycache__/
 imgui.ini
 *.json.bak*
+
+# Imported from other train games (Tools/ihcontent); remade from the downloads in Content/Downloads on the PC
+Assets/Content/
