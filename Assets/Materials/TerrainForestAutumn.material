@@ -3,14 +3,14 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.5,
-            0.5,
-            0.5,
+            0.1835,
+            0.1045,
+            0.0337,
             1.0
         ],
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": "../Textures/Scanned/leaves_forest_ground/leaves_forest_ground_diff.png",
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": "../Textures/Scanned/leaves_forest_ground/leaves_forest_ground_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/leaves_forest_ground/leaves_forest_ground_nor.png",
         "roughness.textureMap": "../Textures/Scanned/leaves_forest_ground/leaves_forest_ground_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/leaves_forest_ground/leaves_forest_ground_ao.png",

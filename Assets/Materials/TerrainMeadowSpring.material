@@ -3,14 +3,14 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.5,
-            0.5,
-            0.5,
+            0.3171,
+            0.2333,
+            0.0997,
             1.0
         ],
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_diff.png",
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_nor.png",
         "roughness.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/leafy_grass/leafy_grass_ao.png",

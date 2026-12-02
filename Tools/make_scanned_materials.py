@@ -35,17 +35,31 @@ def size_of(name):
     return float((SCAN / name / "size.txt").read_text())
 
 
+def detail_map(name):
+    """The scan divided by its own blurred self (Frostbite's detail over a colour map): mid grey on average, only the
+    close-up light and dark of the stones, blades and leaves left. Laid over the terrain's colour map (Overlay, which
+    multiplies dark ground by twice this), the map decides the colour and the scan adds full-strength structure, and
+    the big blotches that showed the tiling are gone."""
+    from scipy.ndimage import gaussian_filter
+    out = SCAN / name / f"{name}_fine_diff.png"
+    a = (np.asarray(Image.open(SCAN / name / f"{name}_diff.png").convert("RGB"), np.float32) / 255) ** 2.2
+    blur = np.stack([gaussian_filter(a[..., c], a.shape[0] / 6, mode="wrap") for c in range(3)], -1)
+    b = np.clip(0.5 * a / np.maximum(blur, 1e-3), 0, 1)
+    Image.fromarray((b ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(out)
+    return out
+
+
 def material(path, name, depth, extra=None):
     tile = round(1.0 / size_of(name), 4)          # one texture across its real width in metres
     rel = "../" * (len(path.relative_to(MAT).parts) - 1) + "../Textures/Scanned"
     values = {
-        # Mixed a little toward the terrain's colour map (Frostbite's colormap over tiled detail): the scan gives the close-up
-        # structure, the map the place-to-place colour, so no two patches of ground repeat. On meshes using these
-        # materials (the tunnel mouths) the base colour is mid grey, which only greys the scan a little.
-        "baseColor.color": [0.5, 0.5, 0.5, 1.0],   # meshes: mid grey
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": f"{rel}/{name}/{name}_diff.png",
+        # Frostbite's colour map over tiled detail: the terrain's colour map gives the place-to-place colour, the scan's
+        # detail map (detail_map) the close-up structure at full strength, so no two patches of ground repeat. On
+        # meshes using these materials (the tunnel mouths) the base colour is the scan's average, giving the scan back.
+        "baseColor.color": average(name) + [1.0],   # meshes: the scan's own average colour
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": f"{rel}/{name}/{name}_fine_diff.png",
         "normal.textureMap": f"{rel}/{name}/{name}_nor.png",
         "roughness.textureMap": f"{rel}/{name}/{name}_rough.png",
         "occlusion.diffuseTextureMap": f"{rel}/{name}/{name}_ao.png",
@@ -60,8 +74,14 @@ def material(path, name, depth, extra=None):
                                 "materialTypeVersion": 5, "propertyValues": values}, indent=4) + "\n")
 
 
+def average(name):
+    a = (np.asarray(Image.open(SCAN / name / f"{name}_diff.png").convert("RGB").resize((64, 64)), np.float32) / 255) ** 2.2
+    return [round(float(c), 4) for c in a.reshape(-1, 3).mean(0)]
+
+
 def main():
     for mat, (name, depth) in SURFACES.items():
+        detail_map(name)
         material(MAT / f"{mat}.material", name, depth)
     colours = {}
     for folder in sorted(p for p in SCAN.iterdir() if p.is_dir()):

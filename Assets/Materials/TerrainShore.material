@@ -3,14 +3,14 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.5,
-            0.5,
-            0.5,
+            0.1935,
+            0.152,
+            0.1038,
             1.0
         ],
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_diff.png",
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_nor.png",
         "roughness.textureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/river_small_rocks/river_small_rocks_ao.png",

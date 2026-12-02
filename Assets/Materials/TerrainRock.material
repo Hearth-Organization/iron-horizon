@@ -3,14 +3,14 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.5,
-            0.5,
-            0.5,
+            0.1567,
+            0.1506,
+            0.0956,
             1.0
         ],
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_diff.png",
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_nor.png",
         "roughness.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/mossy_rock/mossy_rock_ao.png",

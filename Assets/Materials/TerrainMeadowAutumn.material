@@ -3,14 +3,14 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.5,
-            0.5,
-            0.5,
+            0.1577,
+            0.1176,
+            0.0446,
             1.0
         ],
-        "baseColor.textureBlendMode": "Lerp",
-        "baseColor.factor": 0.3,
-        "baseColor.textureMap": "../Textures/Scanned/grass_ground/grass_ground_diff.png",
+        "baseColor.textureBlendMode": "Overlay",
+        "baseColor.factor": 1.0,
+        "baseColor.textureMap": "../Textures/Scanned/grass_ground/grass_ground_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/grass_ground/grass_ground_nor.png",
         "roughness.textureMap": "../Textures/Scanned/grass_ground/grass_ground_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/grass_ground/grass_ground_ao.png",
