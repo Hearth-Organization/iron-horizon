@@ -1,0 +1,13 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "opacity.mode": "Cutout",
+        "opacity.alphaSource": "Packed",
+        "opacity.factor": 0.5,
+        "general.doubleSided": true,
+        "roughness.factor": 0.75,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../../Textures/Trees/leaves_birch_spring.png"
+    }
+}

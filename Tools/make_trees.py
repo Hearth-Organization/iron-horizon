@@ -1,0 +1,579 @@
+"""Iron Horizon's own trees (the owner, Dec 2 2026: our own generator, not Hearth Forge, so they have real needles and
+leaves and change with the seasons; then "research how the trees actually look and make them look like them", and
+"add oak trees and the other common ones"). Each kind is grown from its real form, from US forestry and university
+tree guides (hearth-workspace iron-horizon/research/2026-12-02-tree-species): crown shape, how its branches grow,
+its bark, its needles or leaves and its autumn colour. Bark, needles and leaves are our own textures, drawn here from
+noise and shapes (no photos, no one else's art).
+
+usage: python3 Tools/make_trees.py textures      bark, needle, leaf and twig textures and the tree materials
+       python3 Tools/make_trees.py samples       three of each kind as models (Assets/Models/Trees/<Kind><n>_Wood/_Foliage)
+Seasons: broadleaf trees have Spring, Summer and Autumn leaves and bare twigs in Winter; conifers have their needles,
+or needles under snow in Winter. Each tree is two parts, wood and foliage, so the foliage material is what the season
+changes. Needs numpy, scipy and Pillow; the models need Blender's Python module (bpy).
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+ROOT = Path(__file__).resolve().parent.parent
+TEX = ROOT / "Assets" / "Textures" / "Trees"
+MAT = ROOT / "Assets" / "Materials" / "Trees"
+SEASONS = ("Spring", "Summer", "Autumn", "Winter")
+
+# ---------------------------------------------------------------- the kinds, from the research
+# crown: the crown's outline, radius against height through the crown (f 0 at its base, 1 at the top), times H
+# conifer: whorl spacing (m), branches per whorl, droop of the lowest and the highest branches (rise per unit out)
+# broadleaf: excurrent (the trunk runs to the top, as aspen and birch) or decurrent (it splits into big limbs: oaks,
+#   maples, cottonwood); leaves: the leaf shape drawn on the cards; cluster: card size (m); fill: how dense the crown is
+SPECIES = {
+    "Lodgepole": dict(conifer=True, H=(18, 28), slender=70, crown_base=(0.5, 0.65),
+                      crown=lambda f: 0.11 * math.sin(math.pi * min(1, 0.25 + f * 0.8)) ** 0.6,
+                      whorl=0.55, per_whorl=(6, 9), droop=(-0.05, 0.25), needles="lodgepole", bark="lodgepole",
+                      spray_w=1.4, density=1.0),
+    "Ponderosa": dict(conifer=True, H=(24, 36), slender=45, crown_base=(0.55, 0.7),
+                      crown=lambda f: 0.17 * max(0.0, 1 - (1.7 * f - 0.65) ** 2) ** 0.5 + 0.03,
+                      whorl=0.75, per_whorl=(5, 8), droop=(-0.15, 0.35), needles="ponderosa", bark="ponderosa",
+                      spray_w=1.4, density=1.0, tufts=True),
+    "Spruce": dict(conifer=True, H=(20, 34), slender=55, crown_base=(0.03, 0.1),
+                   crown=lambda f: 0.16 * (1 - f) ** 1.05 + 0.01,
+                   whorl=0.5, per_whorl=(5, 7), droop=(-0.45, 0.05), needles="spruce", bark="spruce",
+                   spray_w=0.85, density=1.25),
+    "DouglasFir": dict(conifer=True, H=(25, 40), slender=50, crown_base=(0.2, 0.4),
+                       crown=lambda f: 0.2 * (1 - f) ** 0.9 + 0.01,
+                       whorl=0.8, per_whorl=(4, 6), droop=(-0.35, 0.3), needles="douglasfir", bark="douglasfir",
+                       spray_w=1.0, density=0.9),
+    "Aspen": dict(conifer=False, H=(12, 22), slender=60, crown_base=(0.5, 0.65), excurrent=True,
+                  crown=lambda f: 0.12 * math.sin(math.pi * (0.12 + 0.88 * f)) ** 0.75,
+                  limbs=(14, 22), rise=1.1, leaves="aspen", bark="aspen", cluster=(1.1, 1.6), fill=1.0),
+    "Birch": dict(conifer=False, H=(12, 20), slender=55, crown_base=(0.35, 0.5), excurrent=True, stems=(1, 3),
+                  crown=lambda f: 0.17 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.7,
+                  limbs=(12, 20), rise=0.55, leaves="birch", bark="birch", cluster=(1.2, 1.7), fill=0.9),
+    "RedOak": dict(conifer=False, H=(18, 25), slender=35, crown_base=(0.3, 0.4), excurrent=False,
+                   crown=lambda f: 0.3 * math.sin(math.pi * (0.08 + 0.92 * f)) ** 0.55,
+                   limbs=(5, 7), rise=0.75, leaves="redoak", bark="redoak", cluster=(1.6, 2.3), fill=1.1),
+    "WhiteOak": dict(conifer=False, H=(16, 24), slender=30, crown_base=(0.22, 0.3), excurrent=False,
+                     crown=lambda f: 0.42 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.45 * (1 - 0.25 * f),
+                     limbs=(5, 7), rise=0.35, leaves="whiteoak", bark="whiteoak", cluster=(1.7, 2.4), fill=1.0),
+    "SugarMaple": dict(conifer=False, H=(18, 25), slender=40, crown_base=(0.3, 0.4), excurrent=False,
+                       crown=lambda f: 0.26 * math.sin(math.pi * (0.06 + 0.94 * f)) ** 0.6,
+                       limbs=(5, 7), rise=0.95, leaves="sugarmaple", bark="sugarmaple", cluster=(1.5, 2.1), fill=1.3),
+    "RedMaple": dict(conifer=False, H=(12, 18), slender=45, crown_base=(0.3, 0.4), excurrent=False,
+                     crown=lambda f: 0.24 * math.sin(math.pi * (0.06 + 0.94 * f)) ** 0.65,
+                     limbs=(4, 6), rise=1.0, leaves="redmaple", bark="redmaple", cluster=(1.4, 1.9), fill=1.2),
+    "Cottonwood": dict(conifer=False, H=(20, 28), slender=28, crown_base=(0.25, 0.35), excurrent=False,
+                       crown=lambda f: 0.4 * math.sin(math.pi * (0.1 + 0.9 * f)) ** 0.5,
+                       limbs=(4, 6), rise=0.85, leaves="cottonwood", bark="cottonwood", cluster=(1.8, 2.5), fill=0.95),
+}
+KINDS = tuple(SPECIES)
+
+# leaf colours by season (sRGB), from the research: aspen gold, birch light yellow, red oak dark red to brown,
+# white oak red-brown to burgundy, sugar maple yellow to orange to red (uneven), red maple bright red, cottonwood gold
+LEAF_COLOURS = {
+    "Spring": [(150, 190, 70), (165, 200, 85), (135, 178, 62)],
+    "Summer": {"aspen": [(78, 128, 42), (92, 140, 50)], "birch": [(70, 115, 40), (84, 128, 46)],
+               "redoak": [(58, 92, 38), (68, 104, 44)], "whiteoak": [(66, 98, 44), (78, 110, 50)],
+               "sugarmaple": [(60, 100, 36), (72, 112, 42)], "redmaple": [(70, 110, 42), (82, 120, 48)],
+               "cottonwood": [(76, 118, 46), (90, 132, 52)]},
+    "Autumn": {"aspen": [(238, 188, 40), (226, 170, 32), (246, 205, 66)],
+               "birch": [(226, 206, 96), (214, 190, 80), (232, 214, 110)],
+               "redoak": [(150, 45, 30), (125, 58, 34), (165, 70, 40)],
+               "whiteoak": [(130, 55, 42), (110, 50, 38), (150, 75, 45)],
+               "sugarmaple": [(236, 160, 30), (220, 80, 30), (244, 196, 52), (200, 50, 30)],
+               "redmaple": [(212, 40, 30), (190, 30, 26), (226, 70, 36)],
+               "cottonwood": [(222, 182, 50), (210, 165, 40), (232, 198, 70)]},
+}
+
+
+# ---------------------------------------------------------------- textures
+
+def periodic_noise(rng, n, scale_px, aspect=1.0):
+    """Tileable noise; aspect > 1 stretches the features up and down (along the trunk, v)."""
+    white = rng.standard_normal((n, n))
+    f = np.fft.fftfreq(n)
+    fx, fy = np.meshgrid(f, f)
+    k = np.hypot(fx * scale_px, fy * scale_px * aspect)
+    out = np.real(np.fft.ifft2(np.fft.fft2(white) * np.exp(-(k ** 2) * 4.0)))
+    return out / (np.abs(out).max() + 1e-9)
+
+
+def plates(rng, n, count, stretch):
+    """Tileable plates (bark plates), stretched up the trunk: distance to the edge of each cell, and the cell's id."""
+    from scipy.spatial import cKDTree
+    pts = rng.uniform(0, n, (count, 2))
+    tiled = np.concatenate([pts + (dx, dy) for dx in (-n, 0, n) for dy in (-n, 0, n)])
+    ids = np.tile(np.arange(count), 9)
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    q = np.stack([xx.ravel(), yy.ravel() / stretch], 1)
+    tree = cKDTree(np.stack([tiled[:, 0], tiled[:, 1] / stretch], 1))
+    d, i = tree.query(q, k=2)
+    edge = ((d[:, 1] - d[:, 0]) * 0.5).reshape(n, n)
+    return edge, ids[i[:, 0]].reshape(n, n)
+
+
+def normal_from_height(h, strength):
+    gy, gx = np.gradient(h)
+    nrm = np.stack([-gx * strength, -gy * strength, np.ones_like(h)], -1)
+    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+    return Image.fromarray(((nrm * 0.5 + 0.5) * 255).astype(np.uint8))
+
+
+def srgb(rgb):
+    return Image.fromarray((np.clip(rgb, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8))
+
+
+def bark(style, rng, n=512):
+    lin = lambda *c: np.array(c) ** 2.2
+    fine = periodic_noise(rng, n, 2)
+    if style == "lodgepole":      # thin, small close scales, grey-brown with some orange-brown
+        sc = periodic_noise(rng, n, 7, 1.6)
+        h = sc * 0.6 + fine * 0.2
+        c = lin(0.40, 0.33, 0.27) * (0.8 + 0.25 * sc[..., None])
+        c = np.where((sc > 0.5)[..., None], lin(0.55, 0.40, 0.28), c)
+    elif style == "ponderosa":    # big orange plates, jigsaw, black furrows
+        edge, owner = plates(rng, n, 70, 2.5)
+        shade = rng.uniform(0.8, 1.15, 70)[owner]
+        h = np.clip(edge / 9, 0, 1) + fine * 0.1
+        c = lin(0.72, 0.42, 0.24) * shade[..., None] * (0.9 + 0.1 * fine[..., None])
+        c = np.where((edge < 3.5)[..., None], lin(0.10, 0.08, 0.07), c)
+    elif style == "spruce":       # thin, loose rounded scales, grey-brown with a little red
+        edge, owner = plates(rng, n, 700, 1.3)
+        h = np.clip(edge / 4, 0, 1) * 0.8 + fine * 0.2
+        c = lin(0.42, 0.33, 0.28) * rng.uniform(0.8, 1.15, 700)[owner][..., None]
+        c = np.where((edge < 1.2)[..., None], c * 0.55, c)
+    elif style == "douglasfir":   # thick, corky, deeply furrowed red-brown ridges
+        ridge = periodic_noise(rng, n, 18, 6.0)
+        h = np.tanh(ridge * 3) + fine * 0.15
+        c = lin(0.42, 0.26, 0.18) * (0.75 + 0.3 * (h[..., None] * 0.5 + 0.5))
+        c = np.where((ridge < -0.25)[..., None], lin(0.16, 0.10, 0.08), c)
+    elif style == "aspen":        # smooth chalky white to greenish, black eyes where limbs were
+        base = periodic_noise(rng, n, 40)
+        h = base * 0.2 + fine * 0.05
+        c = lin(0.84, 0.85, 0.76) * (0.9 + 0.08 * base[..., None])
+        yy, xx = np.mgrid[0:n, 0:n]
+        for _ in range(6):
+            cx, cy = rng.uniform(0, n, 2)
+            dx = np.minimum(np.abs(xx - cx), n - np.abs(xx - cx))
+            dy = np.minimum(np.abs(yy - cy), n - np.abs(yy - cy))
+            eye = (dx / 28) ** 2 + (dy / 12) ** 2 < 1
+            c = np.where(eye[..., None], lin(0.14, 0.12, 0.10), c)
+            h = np.where(eye, h - 0.5, h)
+    elif style == "birch":        # white, papery, peeling in strips round the trunk, dark lenticels
+        base = periodic_noise(rng, n, 40)
+        lent = np.abs(periodic_noise(rng, n, 5, 0.12)) > 0.62      # short dark dashes running round the trunk
+        peel = periodic_noise(rng, n, 25, 0.25) > 0.55               # curls of peeled bark, orange-brown under
+        h = base * 0.15 - lent * 0.4 + peel * 0.3
+        c = lin(0.92, 0.90, 0.86) * (0.92 + 0.08 * base[..., None])
+        c = np.where(lent[..., None], lin(0.18, 0.15, 0.13), c)
+        c = np.where(peel[..., None], lin(0.78, 0.60, 0.45), c)
+    elif style == "redoak":       # grey ridges with flat smooth tops ("ski trails"), shallow dark furrows
+        ridge = periodic_noise(rng, n, 14, 7.0)
+        top = ridge > 0.05
+        h = np.where(top, 0.6 + fine * 0.05, ridge) + fine * 0.05
+        c = np.where(top[..., None], lin(0.55, 0.54, 0.52), lin(0.25, 0.22, 0.20)) * (0.92 + 0.1 * fine[..., None])
+    elif style == "whiteoak":     # light ash-grey, scaly, blocky
+        edge, owner = plates(rng, n, 260, 1.6)
+        h = np.clip(edge / 5, 0, 1) + fine * 0.15
+        c = lin(0.62, 0.60, 0.56) * rng.uniform(0.85, 1.12, 260)[owner][..., None]
+        c = np.where((edge < 1.5)[..., None], c * 0.5, c)
+    elif style == "sugarmaple":   # grey, furrowed into long irregular plates curling at the edges
+        edge, owner = plates(rng, n, 120, 4.0)
+        h = np.clip(edge / 6, 0, 1) + fine * 0.12
+        c = lin(0.50, 0.47, 0.43) * rng.uniform(0.85, 1.1, 120)[owner][..., None]
+        c = np.where((edge < 2.0)[..., None], lin(0.22, 0.20, 0.18), c)
+    elif style == "redmaple":     # smooth light grey, a little plating
+        base = periodic_noise(rng, n, 30, 3.0)
+        h = base * 0.3 + fine * 0.08
+        c = lin(0.62, 0.62, 0.60) * (0.88 + 0.12 * base[..., None])
+    else:                         # cottonwood: thick grey bark in deep furrows that cross in diamonds
+        a = periodic_noise(rng, n, 16, 5.0)
+        b = periodic_noise(rng, n, 16, 5.0)
+        h = np.tanh((a + b) * 2) + fine * 0.1
+        c = lin(0.50, 0.48, 0.45) * (0.8 + 0.2 * (h[..., None] * 0.5 + 0.5))
+        c = np.where((h < -0.4)[..., None], lin(0.18, 0.17, 0.16), c)
+    return srgb(c), normal_from_height(h, 3.0)
+
+
+def needle_card(style, rng, snow=False, n=512):
+    """A sprig on a twig running up the middle of the card (v 0 at the branch end), drawn as the real needles grow."""
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    twig = (80, 58, 40, 255)
+    main = [(n / 2 + 8 * math.sin(t * 3.0), n * (1 - t)) for t in np.linspace(0.02, 0.98, 30)]
+    d.line(main, fill=twig, width=6)
+    shoots = [main]
+    for t in np.linspace(0.1, 0.88, {"spruce": 12, "douglasfir": 10, "lodgepole": 6, "ponderosa": 3}[style]):
+        x0, y0 = main[int(t * 29)]
+        for side in (-1, 1):
+            reach = n * rng.uniform(0.22, 0.36) * (1 - 0.35 * t)
+            end = (x0 + side * reach, y0 - reach * (0.25 if style == "douglasfir" else 0.45))
+            sp = [(x0 + (end[0] - x0) * s, y0 + (end[1] - y0) * s) for s in np.linspace(0, 1, 10)]
+            d.line(sp, fill=twig, width=3)
+            shoots.append(sp)
+
+    def needle(x, y, a, L, col, w):
+        d.line([(x, y), (x + L * math.cos(a), y + L * math.sin(a))], fill=col, width=w)
+    if style in ("spruce", "douglasfir"):
+        # spruce: stiff 4-sided needles ~2.5 cm all round the twig, blue-green; Douglas-fir: soft flat needles in a
+        # bottle-brush, a little longer, and its hanging cones
+        green = (40, 70, 64) if style == "spruce" else (46, 82, 58)
+        L0 = (14, 22) if style == "spruce" else (18, 28)
+        for path in shoots:
+            for (x, y) in path:
+                for _ in range(10 if style == "spruce" else 8):
+                    g = rng.uniform(0.72, 1.15)
+                    needle(x, y, rng.uniform(0, 2 * math.pi), rng.uniform(*L0),
+                           (int(green[0] * g), int(green[1] * g), int(green[2] * g), 255), 4)
+        if style == "douglasfir":
+            for _ in range(3):
+                x, y = shoots[rng.integers(1, len(shoots))][-1]
+                d.ellipse([x - 11, y, x + 11, y + 42], fill=(120, 84, 52, 255))
+                for k in range(5):
+                    d.line([(x - 10, y + 6 + k * 8), (x + 10, y + 10 + k * 8)], fill=(92, 62, 38, 255), width=2)
+    else:
+        # pines: needles in bundles; lodgepole short (3-7 cm) twisted yellow-green all along the shoots,
+        # ponderosa very long (12-25 cm) in big tufts at the shoot ends
+        green = (70, 96, 46) if style == "lodgepole" else (64, 92, 40)
+        for path in shoots:
+            pts = path if style == "lodgepole" else path[-4:]
+            for (x, y) in pts:
+                for _ in range(9 if style == "lodgepole" else 26):
+                    g = rng.uniform(0.75, 1.15)
+                    a = rng.uniform(-math.pi, 0) + rng.normal(0, 0.35)
+                    L = rng.uniform(22, 36) if style == "lodgepole" else rng.uniform(55, 95)
+                    needle(x, y, a, L, (int(green[0] * g), int(green[1] * g), int(green[2] * g), 255), 4)
+    if snow:
+        alpha = np.array(img)[..., 3] > 0
+        ys, xs = np.nonzero(alpha)
+        for i in rng.choice(len(xs), size=min(len(xs), 150), replace=False):
+            r = rng.uniform(6, 16)
+            d.ellipse([xs[i] - r, ys[i] - r * 0.6, xs[i] + r, ys[i] + r * 0.6], fill=(235, 240, 248, 255))
+    return img.filter(ImageFilter.SMOOTH)
+
+
+def leaf_outline(shape, w, h):
+    """The leaf's outline as points round its centre (pointing up), in pixels."""
+    pts = []
+    for t in np.linspace(0, 2 * math.pi, 96, endpoint=False):
+        if shape == "aspen":        # nearly round, short point, fine round teeth
+            r = 1 + 0.12 * max(0, math.cos(t - math.pi / 2)) ** 10 + 0.025 * math.sin(t * 28)
+            x, y = math.cos(t) * r, math.sin(t) * r * 0.95
+        elif shape == "birch":      # oval, pointed, double-toothed
+            r = 1 + 0.03 * math.sin(t * 24) + 0.02 * math.sin(t * 12)
+            x, y = math.cos(t) * 0.62 * r, math.sin(t) * r * (1 + 0.35 * max(0, math.sin(t)) ** 3)
+        elif shape == "redoak":     # 7-11 pointed, bristle-tipped lobes, sinuses a third to halfway in
+            lobe = abs(math.sin(t * 4.5)) ** 0.6
+            r = 0.55 + 0.45 * lobe
+            x, y = math.cos(t) * r * 0.6, math.sin(t) * r * 1.1
+        elif shape == "whiteoak":   # rounded lobes
+            lobe = 0.5 + 0.5 * math.cos(t * 9)
+            r = 0.62 + 0.38 * lobe ** 0.5
+            x, y = math.cos(t) * r * 0.62, math.sin(t) * r * 1.05
+        elif shape in ("sugarmaple", "redmaple"):   # palmate: 5 pointed lobes, smooth (sugar) or toothed (red), notch at the stalk
+            lobe = max(0.0, math.cos((t - math.pi / 2) * 5)) ** 2.5
+            r = 0.42 + 0.58 * lobe + (0.04 * math.sin(t * 40) if shape == "redmaple" else 0)
+            if abs(t - 1.5 * math.pi) < 0.35:
+                r *= 0.5
+            x, y = math.cos(t) * r, math.sin(t) * r
+        else:                       # cottonwood: a broad triangle, flat-based, pointed tip, round teeth
+            pts.append(None)
+            continue
+        pts.append((x * w, -y * h))
+    if shape == "cottonwood":
+        corners = [(0.0, 1.15), (-0.95, -0.55), (0.95, -0.55)]
+        pts = []
+        for a, b in zip(corners, corners[1:] + corners[:1]):
+            for t in np.linspace(0, 1, 32, endpoint=False):
+                x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+                bulge = 0.12 * math.sin(math.pi * t) + 0.02 * math.sin(t * 60)
+                cx, cy = x * (1 + bulge), y * (1 + bulge)
+                pts.append((cx * w, -cy * h))
+        return pts
+    return pts
+
+
+def leaf_card(shape, season, rng, n=512):
+    """A cluster of leaves on twigs, or (winter) the bare twigs."""
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    twig = (78, 66, 56, 255) if season != "Winter" else (112, 100, 90, 255)
+    tips = []
+    for _ in range(9 if season != "Winter" else 5):
+        a = rng.uniform(-2.7, -0.45)
+        L = rng.uniform(0.28, 0.5) * n
+        x1, y1 = n / 2 + L * math.cos(a), n * 0.95 + L * math.sin(a) * 1.6
+        d.line([(n / 2, n * 0.97), (x1, y1)], fill=twig, width=3 if season == "Winter" else 4)
+        if season == "Winter":      # finer twigs forking off each
+            for s in np.linspace(0.45, 0.9, 2):
+                px, py = n / 2 + (x1 - n / 2) * s, n * 0.97 + (y1 - n * 0.97) * s
+                b = a + rng.choice([-0.6, 0.6])
+                d.line([(px, py), (px + 50 * math.cos(b), py + 50 * math.sin(b))], fill=twig, width=2)
+        tips += [(n / 2 + (x1 - n / 2) * s, n * 0.97 + (y1 - n * 0.97) * s) for s in np.linspace(0.3, 1, 5)]
+    if season == "Winter":
+        return img
+    palette = LEAF_COLOURS["Spring"] if season == "Spring" else LEAF_COLOURS[season][shape]
+    size = {"aspen": 22, "birch": 20, "redoak": 30, "whiteoak": 30, "sugarmaple": 28, "redmaple": 24, "cottonwood": 26}[shape]
+    if season == "Spring":
+        size *= 0.8   # leaves still opening
+    for (x, y) in tips:
+        for _ in range(3):
+            cx, cy = x + rng.normal(0, 14), y + rng.normal(0, 14)
+            col = palette[rng.integers(len(palette))]
+            g = rng.uniform(0.85, 1.1)
+            w = size * rng.uniform(0.85, 1.15)
+            box = int(w * 3)
+            leaf = Image.new("RGBA", (box, box), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(leaf)
+            outline = [(box / 2 + px, box / 2 + py) for px, py in leaf_outline(shape, w, w)]
+            ld.polygon(outline, fill=tuple(int(c * g * 0.8) for c in col) + (255,))
+            inner = [(box / 2 + (px - box / 2) * 0.75, box / 2 + (py - box / 2) * 0.75 - 2) for px, py in outline]
+            ld.polygon(inner, fill=tuple(min(255, int(c * g * 1.05)) for c in col) + (255,))
+            ld.line([(box / 2, box / 2 + w), (box / 2, box / 2 - w)], fill=tuple(int(c * 0.6) for c in col) + (255,), width=2)
+            leaf = leaf.filter(ImageFilter.SMOOTH).rotate(rng.uniform(0, 360))
+            img.alpha_composite(leaf, (int(cx - box / 2) % (n - box), int(cy - box / 2) % (n - box)))
+    return img
+
+
+def write_material(name, values):
+    MAT.mkdir(parents=True, exist_ok=True)
+    m = {"materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+         "materialTypeVersion": 5, "propertyValues": values}
+    (MAT / f"{name}.material").write_text(json.dumps(m, indent=4) + "\n")
+
+
+FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.factor": 0.5,
+           "general.doubleSided": True, "roughness.factor": 0.75, "metallic.factor": 0.0}
+
+
+def foliage_texture(kind, season):
+    """The texture a kind's foliage wears in a season (file stem)."""
+    s = SPECIES[kind]
+    if s["conifer"]:
+        return f"needles_{s['needles']}" + ("_snow" if season == "Winter" else "")
+    return f"leaves_{s['leaves']}_{season.lower()}" if season != "Winter" else f"twigs_{s['leaves']}"
+
+
+def textures():
+    rng = np.random.default_rng(1871)
+    TEX.mkdir(parents=True, exist_ok=True)
+    for old in TEX.glob("*.png"):
+        old.unlink()
+    for old in MAT.glob("*.material"):
+        old.unlink()
+    done = set()
+    for kind, s in SPECIES.items():
+        col, nrm = bark(s["bark"], rng)
+        col.save(TEX / f"bark_{s['bark']}.png")
+        nrm.save(TEX / f"bark_{s['bark']}_normal.png")
+        write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",
+                                       "normal.textureMap": f"../../Textures/Trees/bark_{s['bark']}_normal.png",
+                                       "roughness.factor": 0.9, "metallic.factor": 0.0})
+        for season in SEASONS:
+            stem = foliage_texture(kind, season)
+            if stem not in done:
+                if s["conifer"]:
+                    needle_card(s["needles"], rng, snow=season == "Winter").save(TEX / f"{stem}.png")
+                else:
+                    leaf_card(s["leaves"], season, rng).save(TEX / f"{stem}.png")
+                done.add(stem)
+            write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/{stem}.png"}))
+    print("written textures and materials for", len(SPECIES), "kinds")
+
+
+# ---------------------------------------------------------------- growing
+
+class Part:
+    """Vertices, faces, UVs and normals of one part of a tree (wood or foliage)."""
+
+    def __init__(self):
+        self.v, self.f, self.uv, self.n = [], [], [], []
+
+    def add(self, verts, faces, uvs, normals):
+        base = len(self.v)
+        self.v += [tuple(map(float, p)) for p in verts]
+        self.uv += [tuple(map(float, t)) for t in uvs]
+        self.n += [tuple(map(float, x)) for x in normals]
+        self.f += [tuple(base + i for i in face) for face in faces]
+
+
+def tube(part, path, radii, sides, v_per_m=0.5):
+    path = np.asarray(path, float)
+    rings = []
+    for i, p in enumerate(path):
+        d = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+        d /= np.linalg.norm(d) + 1e-9
+        a = np.cross(d, [0, 0, 1]) if abs(d[2]) < 0.95 else np.cross(d, [1, 0, 0])
+        a /= np.linalg.norm(a)
+        b = np.cross(d, a)
+        rings.append([(p + radii[i] * (math.cos(t) * a + math.sin(t) * b), math.cos(t) * a + math.sin(t) * b)
+                      for t in np.linspace(0, 2 * math.pi, sides + 1)])
+    length = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    verts, uvs, normals, faces = [], [], [], []
+    for i, ring in enumerate(rings):
+        wraps = max(1.0, round(2 * math.pi * max(radii[i], 0.02) / 0.5))
+        for j, (p, n) in enumerate(ring):
+            verts.append(p)
+            normals.append(n)
+            uvs.append((j / sides * wraps, length[i] * v_per_m))
+    for i in range(len(rings) - 1):
+        for j in range(sides):
+            a, b = i * (sides + 1) + j, (i + 1) * (sides + 1) + j
+            faces.append((a, a + 1, b + 1, b))
+    part.add(verts, faces, uvs, normals)
+
+
+def card(part, base, along, width_dir, length, width, normal):
+    """A foliage card from `base` out along `along`; its normals are the given one (out from the crown), so the
+    crown shades softly as a mass of needles or leaves, not as flat boards."""
+    along, width_dir = np.asarray(along, float), np.asarray(width_dir, float)
+    along /= np.linalg.norm(along) + 1e-9
+    width_dir /= np.linalg.norm(width_dir) + 1e-9
+    base = np.asarray(base, float)
+    p = [base - width_dir * width / 2, base + width_dir * width / 2,
+         base + along * length + width_dir * width / 2, base + along * length - width_dir * width / 2]
+    part.add(p, [(0, 1, 2, 3)], [(0, 0), (1, 0), (1, 1), (0, 1)], [normal] * 4)
+
+
+def crown_normal(p, centre, up=0.35):
+    n = np.asarray(p, float) - centre
+    n[2] *= 0.6
+    n = n / (np.linalg.norm(n) + 1e-9) + np.array([0, 0, up])
+    return n / np.linalg.norm(n)
+
+
+def grow(kind, seed):
+    """One tree standing at the origin: (wood, foliage, height)."""
+    s = SPECIES[kind]
+    rng = np.random.default_rng(seed)
+    wood, leaf = Part(), Part()
+    H = rng.uniform(*s["H"])
+    r0 = H / s["slender"]
+    cb = H * rng.uniform(*s["crown_base"])
+    stems = 1 if "stems" not in s else int(rng.integers(s["stems"][0], s["stems"][1] + 1))
+    for stem in range(stems):
+        lean = rng.normal(0, 0.015, 2)
+        if stems > 1:   # birch clumps: stems leaning apart from one root
+            lean = lean + np.array([math.cos(stem * 2.1), math.sin(stem * 2.1)]) * 0.06
+        h = H * (1 if stem == 0 else rng.uniform(0.75, 0.95))
+        zs = np.linspace(0, h, int(h) + 2)
+        trunk = [(lean[0] * z + 0.06 * math.sin(z * 0.7 + seed), lean[1] * z, z) for z in zs]
+        rad = [max(0.03, (r0 if stem == 0 else r0 * 0.75) * (1 - z / h) ** 0.8 + (0.3 * r0 if z < 0.7 else 0)) for z in zs]
+        tube(wood, trunk, rad, 8 if r0 > 0.15 else 6)
+        at = lambda z, trunk=trunk: np.array(trunk[min(int(z), len(trunk) - 1)], float) + np.array([0, 0, z - int(z)])
+        centre = np.array([lean[0] * (cb + h) / 2, lean[1] * (cb + h) / 2, (cb + h) / 2])
+        if s["conifer"]:
+            z = cb
+            while z < h - 0.8:
+                f = (z - cb) / max(h - cb, 1)
+                L = s["crown"](f) * H + 0.3
+                droop = s["droop"][0] + (s["droop"][1] - s["droop"][0]) * f
+                for _ in range(int(rng.integers(*s["per_whorl"]))):
+                    if rng.uniform() > s["density"]:
+                        continue
+                    a = rng.uniform(0, 2 * math.pi)
+                    out = np.array([math.cos(a), math.sin(a), droop + rng.normal(0, 0.07)])
+                    out /= np.linalg.norm(out)
+                    base = at(z)
+                    tip = base + out * L
+                    if L > 1.0:
+                        tube(wood, [base, tip], [max(0.025, r0 * 0.22 * (1 - f)), 0.012], 4, 1.0)
+                    side = np.array([-math.sin(a), math.cos(a), 0.0])
+                    nrm = crown_normal(tip, centre)
+                    w = (L * 0.7 + 0.5) * s["spray_w"]
+                    card(leaf, base, tip - base, side, L * 1.08, w, nrm)
+                    card(leaf, base, tip - base, side * 0.5 + np.array([0, 0, 0.85]), L, w * 0.8, nrm)
+                    if s.get("tufts"):
+                        # ponderosa: big tufts of long needles at the branch ends
+                        for _ in range(3):
+                            d = out + rng.normal(0, 0.4, 3)
+                            card(leaf, tip - d * 0.2, d, np.cross(d, [0, 0, 1]) + 1e-3, 1.8, 1.7, nrm)
+                z += s["whorl"] * rng.uniform(0.8, 1.2)
+            top = at(h - 1.0)
+            for side in ((1, 0, 0), (0, 1, 0)):
+                card(leaf, top, (0, 0, 1), side, 1.8, 0.9, np.array([0, 0, 1.0]))
+        else:
+            # limbs: from the trunk inside the crown out to the crown's edge; excurrent kinds keep their trunk to the
+            # top, the others split into a few big limbs that carry the crown
+            limbs = int(rng.integers(*s["limbs"])) if stem == 0 else max(4, int(rng.integers(*s["limbs"])) // 2)
+            tips = []
+            for li in range(limbs):
+                if s["excurrent"]:
+                    z = cb + (h - cb) * (li + rng.uniform(0, 1)) / limbs
+                else:
+                    z = cb + (h - cb) * rng.uniform(0.0, 0.35)
+                f = (z - cb) / max(h - cb, 1)
+                a = rng.uniform(0, 2 * math.pi) if s["excurrent"] else (li / limbs) * 2 * math.pi + rng.normal(0, 0.3)
+                base = at(z)
+                reach = s["crown"](min(0.95, f + 0.15)) * H
+                if s["excurrent"]:
+                    out = np.array([math.cos(a), math.sin(a), s["rise"]])
+                    out /= np.linalg.norm(out)
+                    tip = base + out * reach * 1.1
+                    mid = (base + tip) / 2 + np.array([0, 0, 0.15 * reach])
+                    if kind == "Birch":
+                        tip = tip + np.array([0, 0, -0.25 * reach])   # birch twigs hang
+                else:
+                    # a big limb rising and spreading to the crown's edge, high up
+                    zt = cb + (h - cb) * rng.uniform(0.55, 0.9)
+                    rt = s["crown"]((zt - cb) / (h - cb)) * H * rng.uniform(0.7, 0.95)
+                    tip = np.array([centre[0] + math.cos(a) * rt, centre[1] + math.sin(a) * rt, zt])
+                    mid = base + (tip - base) * 0.5 + np.array([0, 0, -0.08 * (h - cb)]) * (1 - s["rise"])
+                rl = r0 * (0.32 if s["excurrent"] else 0.55)
+                tube(wood, [base, mid, tip], [max(0.03, rl), max(0.02, rl * 0.6), 0.02], 5, 1.0)
+                tips.append((base, mid, tip))
+                # side branches off each limb, to fill the crown out
+                for _ in range(2 if s["excurrent"] else 5):
+                    p0 = mid + (tip - mid) * rng.uniform(-0.6, 0.6)
+                    d = rng.normal(0, 1, 3)
+                    d[2] = abs(d[2]) * 0.5
+                    d /= np.linalg.norm(d)
+                    p1 = p0 + d * reach * rng.uniform(0.3, 0.5)
+                    tube(wood, [p0, p1], [max(0.015, rl * 0.3), 0.01], 4, 1.0)
+                    tips.append((p0, (p0 + p1) / 2, p1))
+            # leaf clusters on the branches' outer parts, as dense as the kind is
+            lo, hi = s["cluster"]
+            for k in range(int(len(tips) * 4 * s["fill"])):
+                b, m, t = tips[k % len(tips)]
+                p = m + (t - m) * rng.uniform(0.1, 1.15) + rng.normal(0, 0.35, 3)
+                nrm = crown_normal(p, centre)
+                size = rng.uniform(lo, hi)
+                d = nrm + rng.normal(0, 0.3, 3)
+                w = np.cross(d, [0, 0, 1]) + 1e-3
+                card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, w, size, size, nrm)
+                card(leaf, p - d / np.linalg.norm(d) * size * 0.4, d, np.cross(d, w), size, size, nrm)
+            # and the crown's skin, so it reads as a full crown from a distance
+            for _ in range(int(220 * s["fill"] * (H / 18) ** 2)):
+                f = rng.uniform(0.05, 0.97)
+                z = cb + f * (h - cb)
+                a = rng.uniform(0, 2 * math.pi)
+                r = s["crown"](f) * H * rng.uniform(0.55, 1.0) ** 0.5
+                p = np.array([centre[0] + math.cos(a) * r, centre[1] + math.sin(a) * r, z])
+                nrm = crown_normal(p, centre)
+                size = rng.uniform(lo, hi)
+                w = np.cross(nrm, [0, 0, 1]) + 1e-3
+                card(leaf, p - nrm * size * 0.3, nrm + rng.normal(0, 0.25, 3), w, size, size, nrm)
+    return wood, leaf, H
+
+
+def samples():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import make_world as mw
+    made = []
+    for k, kind in enumerate(KINDS):
+        for n in range(3):
+            wood, leaf, H = grow(kind, 100 * k + n)
+            for part, what in ((wood, "Wood"), (leaf, "Foliage")):
+                mw.export("Trees", f"{kind}{n}_{what}", part.v, part.f, part.uv, smooth=True, normals=part.n)
+            made.append((kind, n, round(H, 1), len(wood.f) + len(leaf.f)))
+    print("trees:", made)
+
+
+if __name__ == "__main__":
+    what = set(sys.argv[1:]) or {"textures", "samples"}
+    if "textures" in what:
+        textures()
+    if "samples" in what:
+        samples()
