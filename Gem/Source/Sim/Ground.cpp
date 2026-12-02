@@ -127,8 +127,9 @@ namespace IronHorizon::Sim
 
     float Ground::Move(Cell& from, Cell& to, float amount, bool loosen)
     {
-        // amount is in fill of `from`; mass moves at from's density (to takes it on at the same density, as poured)
-        if (to.material != Material::Air && to.fill > 1e-6f && to.material != from.material) return 0.0f;
+        // amount is in fill of `from`. Into a partly full cell of another material it mixes in: the cell keeps the
+        // material there's more of, at the density that keeps the mass of both (snow shoved into dirt is dirty dirt).
+        if (to.material != Material::Air && to.fill > 1e-6f && Info(to.material).solid) return 0.0f;
         if (to.material == Material::Air || to.fill <= 1e-6f)
         {
             to.material = from.material;
@@ -140,8 +141,9 @@ namespace IronHorizon::Sim
         const float room = 1.0f - to.fill;
         const float m = std::min({amount, from.fill, room});
         if (m <= 0) return 0.0f;
-        // mix the state by volume
+        // mix the state by volume (and the material, if two meet)
         const float total = to.fill + m;
+        if (to.material != from.material && m > to.fill) to.material = from.material;
         to.density = (to.density * to.fill + from.density * m) / total;
         to.water = (to.water * to.fill + from.water * m) / total;
         to.bond = (to.bond * to.fill + (loosen ? kLooseBond : from.bond) * m) / total;   // moving loosens it
@@ -169,22 +171,16 @@ namespace IronHorizon::Sim
                 continue;
             }
             Cell& c = At(i, j, k);
-            if (c.material != Material::Air && c.fill > 1e-6f && c.material != material)
+            if (c.material != Material::Air && c.fill > 1e-6f && (Info(c.material).solid || c.fill >= 1.0f - 1e-6f))
             {
-                ++k;   // a different material: it lands on top of it
+                ++k;   // full, or rock: it lands on top of it
                 continue;
             }
-            if (c.material == Material::Air || c.fill <= 1e-6f)
-            {
-                c.material = material;
-                c.fill = 0;
-                c.density = static_cast<float>(Info(material).density);
-                c.water = 0;
-                c.bond = kLooseBond;
-            }
             const double add = std::min(left, 1.0 - c.fill);
-            c.fill += static_cast<float>(add);
-            left -= add;
+            Cell load{material, static_cast<float>(add), 0.0f, static_cast<float>(Info(material).density), kLooseBond};
+            const float moved = Move(load, c, static_cast<float>(add));
+            if (moved <= 0) { ++k; continue; }
+            left -= moved;
             if (c.fill >= 1.0f - 1e-6f) ++k;
         }
         if (settle) Settle();
@@ -300,7 +296,7 @@ namespace IronHorizon::Sim
                     if (c.material == Material::Air || c.fill <= 1e-6f || Info(c.material).solid) continue;
                     Cell& below = At(i, j, k - 1);
                     const bool empty = below.material == Material::Air || below.fill <= 1e-6f;
-                    const bool room = empty || (below.material == c.material && below.fill < 1.0f - 1e-4f);
+                    const bool room = empty || (!Info(below.material).solid && below.fill < 1.0f - 1e-4f);
                     if (!room) continue;
                     // into its own column's room (packing down, a partly full cell) it settles; into a gap it falls
                     if (Move(c, below, c.fill, empty) > 0) moved = true;
@@ -345,7 +341,7 @@ namespace IronHorizon::Sim
                         if (nk < 0) nk = 0;
                         Cell* to = &At(ni, nj, nk);
                         if (to->material != Material::Air && to->fill > 1e-6f &&
-                            (to->material != from.material || to->fill >= 1.0f - 1e-4f))
+                            (Info(to->material).solid || to->fill >= 1.0f - 1e-4f))
                         {
                             if (nk + 1 >= m_nz) break;
                             ++nk;

@@ -514,6 +514,30 @@ int main()
             Check(flank(g, 20, 0.3) < steep - 15, "and the pile slumps out flat (deg)", flank(g, 20, 0.3));
         }
 
+        // digging beside piles on layered ground comes to rest, and nothing spreads into slivers up the air
+        {
+            Ground g(24, 24, 24, 0.25);
+            g.FillTo(1.0, Material::Bedrock);
+            for (int j = 0; j < 24; ++j)
+                for (int i = 0; i < 24; ++i)
+                    for (int k = 4; k < 11; ++k) g.At(i, j, k) = k < 10 ? Cell{Material::Dirt, 1, 0.1f, 1400, 1} : Cell{Material::Snow, 1, 0, 250, 0.6f};
+            g.Pour(7, 12, Material::Sand, 0.8, false);
+            g.Pour(16, 12, Material::Gravel, 0.8, false);
+            g.Settle();
+            const double before = g.Mass();
+            const double dug = g.Dig(12.5, 6.5, 8.0, 1.0, false);
+            const int passes = g.Settle(4000);
+            int cells = 0;
+            double top = 0;
+            for (int k = 0; k < 24; ++k)
+                for (int j = 0; j < 24; ++j)
+                    for (int i = 0; i < 24; ++i)
+                        if (g.At(i, j, k).material != Material::Air) { ++cells; top = std::max(top, (k + 1) * 0.25); }
+            Check(passes < 4000, "a dig beside two piles comes to rest (passes)", passes);
+            Check(top < 3.6, "and nothing climbs into the air (highest m)", top);
+            Check(std::fabs(g.Mass() + dug - before) < 1.0, "and the mass adds up (kg off)", g.Mass() + dug - before);
+        }
+
         // rock holds an overhang; loose ground with nothing under it falls in
         {
             Ground g(20, 4, 20, 0.25);
