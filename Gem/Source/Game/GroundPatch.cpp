@@ -438,3 +438,6 @@ namespace IronHorizon
         return said;
     }
 }
+
+// The forest streamer is built with this file until a reconfigure adds Forest.cpp to ironhorizon_files.cmake.
+#include "Forest.cpp"
