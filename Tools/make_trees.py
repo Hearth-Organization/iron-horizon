@@ -400,15 +400,15 @@ def textures():
         col.save(TEX / f"bark_{s['bark']}.png")
         nrm.save(TEX / f"bark_{s['bark']}_normal.png")
         scanned = SCANNED_BARK.get(kind)
-        if scanned and (SCANNED / scanned / f"{scanned}_diff.jpg").exists():
+        if scanned and (SCANNED / scanned / f"{scanned}_diff.png").exists():
             # photo-scanned bark (Tools/get_scanned_textures.py), at its real size: the trunk's UVs run one unit per
             # 0.5 m round and per 2 m up (see tube()), the scan is about 2 m across
             size = float((SCANNED / scanned / "size.txt").read_text())
             write_material(f"Bark{kind}", {
-                "baseColor.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_diff.jpg",
-                "normal.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_nor.jpg",
-                "roughness.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_rough.jpg",
-                "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{scanned}/{scanned}_ao.jpg",
+                "baseColor.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_diff.png",
+                "normal.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_nor.png",
+                "roughness.textureMap": f"../../Textures/Scanned/{scanned}/{scanned}_rough.png",
+                "occlusion.diffuseTextureMap": f"../../Textures/Scanned/{scanned}/{scanned}_ao.png",
                 "metallic.factor": 0.0, "uv.tileU": round(0.5 / size, 4), "uv.tileV": round(2.0 / size, 4)})
         else:
             write_material(f"Bark{kind}", {"baseColor.textureMap": f"../../Textures/Trees/bark_{s['bark']}.png",

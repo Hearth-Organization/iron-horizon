@@ -40,11 +40,11 @@ def material(path, name, depth, extra=None):
     rel = "../" * (len(path.relative_to(MAT).parts) - 1) + "../Textures/Scanned"
     values = {
         "baseColor.color": [1.0, 1.0, 1.0, 1.0],
-        "baseColor.textureMap": f"{rel}/{name}/{name}_diff.jpg",
-        "normal.textureMap": f"{rel}/{name}/{name}_nor.jpg",
-        "roughness.textureMap": f"{rel}/{name}/{name}_rough.jpg",
-        "occlusion.diffuseTextureMap": f"{rel}/{name}/{name}_ao.jpg",
-        "parallax.textureMap": f"{rel}/{name}/{name}_disp.jpg",
+        "baseColor.textureMap": f"{rel}/{name}/{name}_diff.png",
+        "normal.textureMap": f"{rel}/{name}/{name}_nor.png",
+        "roughness.textureMap": f"{rel}/{name}/{name}_rough.png",
+        "occlusion.diffuseTextureMap": f"{rel}/{name}/{name}_ao.png",
+        "parallax.textureMap": f"{rel}/{name}/{name}_disp.png",
         "parallax.factor": depth,
         "metallic.factor": 0.0,
         "uv.tileU": tile, "uv.tileV": tile,
@@ -60,7 +60,7 @@ def main():
         material(MAT / f"{mat}.material", name, depth)
     colours = {}
     for folder in sorted(p for p in SCAN.iterdir() if p.is_dir()):
-        a = np.asarray(Image.open(folder / f"{folder.name}_diff.jpg").convert("RGB").resize((64, 64)), np.float32) / 255
+        a = np.asarray(Image.open(folder / f"{folder.name}_diff.png").convert("RGB").resize((64, 64)), np.float32) / 255
         colours[folder.name] = [round(float(c), 4) for c in (a ** 2.2).reshape(-1, 3).mean(0)]
     out = ROOT / "Assets" / "World" / "scanned_colours.json"
     out.write_text(json.dumps(colours, indent=1) + "\n")

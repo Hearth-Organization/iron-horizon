@@ -3,10 +3,10 @@ domain, no licence strings attached; credit given in Assets/Textures/Scanned/REA
 
 usage: python3 Tools/get_scanned_textures.py      (downloads what isn't there yet; 2k JPEGs)
 
-Each set lands in Assets/Textures/Scanned/<name>/: <name>_diff.jpg (colour), _nor.jpg (normal, OpenGL style),
+Each set lands in Assets/Textures/Scanned/<name>/ as PNG (the engine can't read JPEGs): <name>_diff.png (colour), _nor.jpg (normal, OpenGL style),
 _rough.jpg, _disp.jpg (height, for parallax and height-based blending), _ao.jpg, scaled down to
 1024 px (colour, normal) and 512 px (the rest): ground a couple of metres across needs no more; size.txt says how many metres
-across the texture is (Poly Haven's measured size), so materials tile it at real scale.
+across the texture is (Poly Haven's measured size), so materials tile it at real scale. Fetched as 2k JPEGs.
 """
 import json
 import urllib.request
@@ -50,14 +50,16 @@ def main():
         files = json.loads(urllib.request.urlopen(urllib.request.Request(
             f"https://api.polyhaven.com/files/{name}", headers={"User-Agent": "iron-horizon-texture-fetch"}), timeout=60).read())
         for key, short in MAPS.items():
-            target = folder / f"{name}_{short}.jpg"
+            target = folder / f"{name}_{short}.png"
             if target.exists() or key not in files:
                 continue
+            # fetched as JPEG, kept as PNG: the engine's image builder can't read JPEGs (Dec 2026)
             get(files[key]["2k"]["jpg"]["url"], target)
             from PIL import Image
             im = Image.open(target)
             px = 1024 if short in ("diff", "nor") else 512
-            im.convert("L" if im.mode == "L" else "RGB").resize((px, px), Image.LANCZOS).save(target, quality=92)
+            grey = short in ("rough", "disp", "ao")
+            im.convert("L" if grey else "RGB").resize((px, px), Image.LANCZOS).save(target, format="PNG", optimize=True)
         metres = max(assets[name].get("dimensions", [2000, 2000])) / 1000.0
         (folder / "size.txt").write_text(f"{metres:.2f}\n")
         authors = ", ".join(assets[name].get("authors", {}))
