@@ -403,6 +403,32 @@ namespace IronHorizon
 
     AZStd::string Forest::Command(const AZStd::vector<AZStd::string>& args)
     {
+        if (!args.empty() && args[0] == "lod")
+        {
+            // a test: every tree at one level of detail (-1 back to by distance), and what each model holds
+            const int lod = args.size() > 1 ? atoi(args[1].c_str()) : -1;
+            AZ::RPI::Cullable::LodConfiguration config;
+            config.m_lodType = lod < 0 ? AZ::RPI::Cullable::LodType::Default : AZ::RPI::Cullable::LodType::SpecificLod;
+            config.m_lodOverride = AZ::RPI::Cullable::LodOverride(AZStd::max(lod, 0));
+            for (auto& [id, cell] : m_cells)
+            {
+                for (Handle& h : cell.handles) m_meshes->SetMeshLodConfiguration(h.mesh, config);
+            }
+            AZStd::string out = AZStd::string::format("trees at level %d;", lod);
+            const auto& model = m_foliage[0][0];
+            if (model.IsReady())
+            {
+                out += AZStd::string::format(" %s foliage: %zu levels, slots", ForestKinds[0], size_t(model->GetLodCount()));
+                for (const auto& [stableId, slot] : model->GetMaterialSlots())
+                    out += AZStd::string::format(" %u", unsigned(stableId));
+                out += AZStd::string::format("; map %zu entries", AllLevels(model, m_leaves[0][m_season]).size());
+            }
+            else
+            {
+                out += " first foliage model not ready";
+            }
+            return out;
+        }
         if (args.size() > 0) m_near = AZStd::clamp(float(atof(args[0].c_str())), 0.0f, 5000.0f);
         if (args.size() > 1) m_far = AZStd::clamp(float(atof(args[1].c_str())), m_near, 8000.0f);
         if (args.size() > 2) m_thin = AZStd::clamp(atoi(args[2].c_str()), 1, 50);
