@@ -103,9 +103,9 @@ namespace IronHorizon
         {
             if (far.built) m_meshes->ReleaseMesh(far.mesh);
         }
-        for (auto& [id, handles] : m_grassCells)
+        for (auto& [id, patch] : m_grassCells)
         {
-            for (auto& h : handles) m_meshes->ReleaseMesh(h);
+            for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
         }
         for (auto& [id, cell] : m_cells)
         {
@@ -345,9 +345,9 @@ namespace IronHorizon
     void Forest::SetSeason(int season)
     {
         m_season = AZStd::clamp(season, 0, Seasons - 1);
-        for (auto& [id, handles] : m_grassCells)
+        for (auto& [id, patch] : m_grassCells)
         {
-            for (auto& h : handles)
+            for (auto& h : patch.handles)
             {
                 if (m_grassMaterial[m_season]) m_meshes->SetCustomMaterials(h, m_grassMaterial[m_season]);
             }
@@ -583,11 +583,23 @@ namespace IronHorizon
         return true;
     }
 
-    void Forest::ShowGrass(int gx, int gy)
+    int Forest::GrassBand(int gx, int gy, const AZ::Vector3& camera) const
     {
-        auto& handles = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
+        // how thin a patch is, by how far its middle is from the camera: band 0 full, then thinner every 10 m
+        const float dx = (gx + 0.5f) * GrassCell - camera.GetX(), dy = (gy + 0.5f) * GrassCell - camera.GetY();
+        const float d = std::sqrt(dx * dx + dy * dy);
+        return d < GrassFull ? 0 : 1 + int((d - GrassFull) / 10.0f);
+    }
+
+    void Forest::ShowGrass(int gx, int gy, int band)
+    {
+        GrassPatch& patch = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
+        patch.band = band;
+        // full near the camera, thinning to nothing at GrassReach, so there's no edge to see (the ground's own grass
+        // picture carries on past it)
+        const float thin = AZStd::clamp(1.0f - band * 10.0f / (GrassReach - GrassFull), 0.0f, 1.0f);
         const auto& material = m_grassMaterial[m_season];
-        if (!material)
+        if (!material || thin <= 0.0f)
         {
             return;
         }
@@ -605,7 +617,7 @@ namespace IronHorizon
                 const float keep = (mx >= 0 && my >= 0 && mx < m_grassN && my < m_grassN) ? m_grassMap[size_t(my) * m_grassN + mx] / 255.0f : 0.0f;
                 const int clump = int(random() * GrassClumps) % GrassClumps;
                 const float yaw = random() * 6.2831853f, size = 0.7f + random() * 0.6f;
-                if (random() >= keep || !m_grassModels[clump].GetId().IsValid())
+                if (random() >= keep * thin || !m_grassModels[clump].GetId().IsValid())
                 {
                     continue;
                 }
@@ -621,7 +633,7 @@ namespace IronHorizon
                 desc.m_isRayTracingEnabled = false;
                 auto h = m_meshes->AcquireMesh(desc);
                 m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size));
-                handles.push_back(AZStd::move(h));
+                patch.handles.push_back(AZStd::move(h));
             }
         }
     }
@@ -634,38 +646,48 @@ namespace IronHorizon
         }
         const int cx = int(std::floor(camera.GetX() / GrassCell)), cy = int(std::floor(camera.GetY() / GrassCell));
         const int reach = int(GrassReach / GrassCell) + 1;
-        const auto inReach = [&](int gx, int gy)
+        const auto release = [this](GrassPatch& patch)
         {
-            const float dx = (gx + 0.5f) * GrassCell - camera.GetX(), dy = (gy + 0.5f) * GrassCell - camera.GetY();
-            return dx * dx + dy * dy < GrassReach * GrassReach;
+            for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
+            patch.handles.clear();
         };
+        int built = 0;
         for (auto it = m_grassCells.begin(); it != m_grassCells.end();)
         {
-            const int gx = int(int32_t(uint32_t(it->first))), gy = int(it->first >> 32);
-            if (!inReach(gx, gy))
+            const int gx = int(int32_t(uint32_t(it->first))), gy = int(int32_t(it->first >> 32));
+            const int band = GrassBand(gx, gy, camera);
+            if (band * 10.0f >= GrassReach - GrassFull)
             {
-                for (auto& h : it->second) m_meshes->ReleaseMesh(h);
+                release(it->second);
                 it = m_grassCells.erase(it);
+                continue;
             }
-            else
+            if (band != it->second.band && built < 12)   // the camera moved: thicken or thin it
             {
-                ++it;
+                release(it->second);
+                ShowGrass(gx, gy, band);
+                ++built;
             }
+            ++it;
         }
-        int built = 0;
-        for (int r = 0; r <= reach && built < 4; ++r)   // nearest rings first, a few patches a frame
+        for (int r = 0; r <= reach && built < 12; ++r)   // new patches, nearest first, a few a frame
         {
-            for (int gy = cy - r; gy <= cy + r && built < 4; ++gy)
+            for (int gy = cy - r; gy <= cy + r && built < 12; ++gy)
             {
-                for (int gx = cx - r; gx <= cx + r && built < 4; ++gx)
+                for (int gx = cx - r; gx <= cx + r && built < 12; ++gx)
                 {
-                    if (AZStd::max(std::abs(gx - cx), std::abs(gy - cy)) != r || !inReach(gx, gy))
+                    if (AZStd::max(std::abs(gx - cx), std::abs(gy - cy)) != r)
+                    {
+                        continue;
+                    }
+                    const int band = GrassBand(gx, gy, camera);
+                    if (band * 10.0f >= GrassReach - GrassFull)
                     {
                         continue;
                     }
                     if (m_grassCells.find((int64_t(gy) << 32) | uint32_t(gx)) == m_grassCells.end())
                     {
-                        ShowGrass(gx, gy);
+                        ShowGrass(gx, gy, band);
                         ++built;
                     }
                 }

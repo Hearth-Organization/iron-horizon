@@ -3,9 +3,9 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.55,
-            0.47,
-            0.24,
+            0.42,
+            0.36,
+            0.15,
             1.0
         ],
         "roughness.factor": 0.7,

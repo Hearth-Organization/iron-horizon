@@ -22,8 +22,8 @@ import make_world as mw  # noqa: E402
 
 TERRAIN = mw.ROOT / "Assets" / "Terrain" / "mountainline"
 N = 2048
-SEASON_COLOURS = {"Spring": (0.30, 0.48, 0.12), "Summer": (0.26, 0.40, 0.11), "Autumn": (0.55, 0.47, 0.24),
-                  "Winter": (0.50, 0.44, 0.30)}
+SEASON_COLOURS = {"Spring": (0.16, 0.38, 0.06), "Summer": (0.14, 0.30, 0.05), "Autumn": (0.42, 0.36, 0.15),
+                  "Winter": (0.40, 0.35, 0.24)}
 
 
 def density_map():
@@ -93,7 +93,7 @@ def materials():
     t = np.linspace(1, 0, h)[:, None] * np.ones((1, 16))   # top of the blade at the top of the picture
     shade = 0.45 + 0.55 * t                                 # darker at the root
     tip = np.clip((t - 0.85) / 0.15, 0, 1)                  # tips a little dry
-    rgb = np.stack([shade + tip * 0.25, shade + tip * 0.15, shade * 0.9], -1)
+    rgb = np.stack([shade + tip * 0.12, shade + tip * 0.08, shade * 0.85], -1)
     Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).save(tex)
     for season, col in SEASON_COLOURS.items():
         mw.material(f"Grass{season}", "grass_blade.png", col, rough=0.7,

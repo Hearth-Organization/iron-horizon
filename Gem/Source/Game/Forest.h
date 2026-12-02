@@ -50,7 +50,8 @@ namespace IronHorizon
         void Show(int cell, int ring);
         void UpdateFar(const AZ::Vector3& camera);
         void UpdateGrass(const AZ::Vector3& camera);
-        void ShowGrass(int gx, int gy);
+        void ShowGrass(int gx, int gy, int band);
+        int GrassBand(int gx, int gy, const AZ::Vector3& camera) const;
         void BuildFar(int cell);
         void Hide(int cell);
         AZ::Data::Asset<AZ::RPI::MaterialAsset> QueueMaterial(const AZStd::string& path);
@@ -81,14 +82,15 @@ namespace IronHorizon
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_farAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_farMaterial[Seasons];
         static constexpr int GrassClumps = 3;
-        static constexpr float GrassCell = 8.0f, GrassReach = 45.0f, GrassSpacing = 0.75f;
+        static constexpr float GrassCell = 8.0f, GrassReach = 80.0f, GrassFull = 30.0f, GrassSpacing = 0.6f;
         int m_grassN = 0;
         float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
         AZStd::vector<uint8_t> m_grassMap;
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
-        AZStd::unordered_map<int64_t, AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle>> m_grassCells;
+        struct GrassPatch { int band = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
+        AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };
 }

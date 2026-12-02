@@ -28,7 +28,8 @@ namespace IronHorizon::Sky
             float light = 5.0f, sky = 0, sunDisc = 0, ambient = 1.0f, fogDensity = 0.35f;
         };
         Base s_base;
-        struct Tune { float light = 0, sky = 0, ambient = 0; float fogDensity = -1, fogTop = 700; };   // the haze fills the air up to 700 m: clear sky overhead
+        struct Tune { float light = 0.8f, sky = 0.2f, ambient = 0.8f;   // by eye for the green valley (the dawn snow tune was 0 0 0)
+                       float fogDensity = -1, fogTop = 700; };   // the haze fills the air up to 700 m: clear sky overhead
         Tune s_tune;
 
         double Rad(double d) { return d * AZ::Constants::Pi / 180.0; }
