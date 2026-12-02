@@ -5,6 +5,7 @@
 #include "Sim/Signals.h"
 #include "Sim/Railway.h"
 #include "Sim/Session.h"
+#include "Sim/Ground.h"
 
 #include <cmath>
 #include <cstdio>
@@ -423,6 +424,115 @@ int main()
         full.sand = true;
         Run(heavy, [&](double) { return full; }, [] { return false; }, 300);
         Check(heavy.HeadPosition() < 2600 + 150, "36 loaded cars stall her on the 2% (m)", heavy.HeadPosition() - 2600);
+    }
+
+    // ---- Real ground: materials pile, stand, collapse and pack like the real thing ----
+    {
+        const double kPi = 3.14159265358979;
+        // the slope of a pile's flank along +x, between a quarter and three quarters of the way to its foot
+        auto flank = [&](const Ground& g, int c, double floor) {
+            int foot = c;
+            while (foot < g.NX() - 1 && g.Surface(foot, c) > floor + 0.01) ++foot;
+            const int a = c + (foot - c) / 4, b = c + 3 * (foot - c) / 4;
+            return std::atan((g.Surface(a, c) - g.Surface(b, c)) / ((b - a) * g.CellSize())) * 180 / kPi;
+        };
+        struct Pile { Material m; double lo, hi; const char* what; };
+        for (const Pile& pile : {Pile{Material::Sand, 31, 37, "dry sand piles at its angle of repose, 34 deg"},
+                                 Pile{Material::Gravel, 37, 43, "gravel piles at about 40 deg"},
+                                 Pile{Material::Snow, 34, 42, "fresh snow piles at about 38 deg"},
+                                 Pile{Material::Dirt, 33, 45, "dumped dirt piles at 35 to 45 deg"},
+                                 Pile{Material::Mud, 6, 16, "mud slumps flat, about 12 deg"}})
+        {
+            Ground g(41, 41, 40, 0.1);
+            g.FillTo(0.3, Material::Bedrock);
+            const double before = g.Mass();
+            g.Pour(20, 20, pile.m, 0.12);
+            Check(flank(g, 20, 0.3) > pile.lo && flank(g, 20, 0.3) < pile.hi, pile.what, flank(g, 20, 0.3));
+            Check(std::fabs(g.Mass() - before - 0.12 * Info(pile.m).density) < 0.5,
+                  std::string("pouring ") + Info(pile.m).name + " makes and loses nothing (kg off)",
+                  g.Mass() - before - 0.12 * Info(pile.m).density);
+        }
+
+        // undisturbed dirt holds a vertical cut up to its critical height (about 2.9 m), not beyond
+        auto cut = [&](double depth) {
+            Ground g(40, 4, 36, 0.25);
+            g.FillTo(8.0, Material::Dirt);
+            for (int j = 0; j < 4; ++j)
+                for (int i = 20; i < 40; ++i)
+                    for (int k = int((8.0 - depth) / 0.25); k < 36; ++k) g.At(i, j, k) = Cell{};
+            g.Settle();
+            return g.Surface(19, 1) - g.Surface(21, 1);   // the step at the cut's edge
+        };
+        Check(cut(2.0) > 1.9, "a 2 m vertical cut in undisturbed dirt stands", cut(2.0));
+        Check(cut(5.0) < 3.4, "a 5 m vertical cut in dirt fails back to about its critical height", cut(5.0));
+
+        // damp sand holds a small vertical face (a sandcastle), dry sand doesn't
+        auto sandHole = [&](double water) {
+            Ground g(30, 4, 20, 0.1);
+            g.FillTo(1.0, Material::Sand);
+            g.Wet(0, 29, 0, 3, water);
+            for (int j = 0; j < 4; ++j)
+                for (int i = 15; i < 30; ++i)
+                    for (int k = 7; k < 20; ++k) g.At(i, j, k) = Cell{};
+            g.Settle();
+            return g.Surface(14, 1) - g.Surface(16, 1);
+        };
+        Check(sandHole(0.3) > 0.25, "damp sand holds a 0.3 m vertical face", sandHole(0.3));
+        Check(sandHole(0.0) < 0.15, "dry sand won't: it slides to its slope", sandHole(0.0));
+
+        // fresh snow packs down hard under a load, keeping its mass
+        {
+            Ground g(6, 6, 40, 0.05);
+            g.FillTo(0.2, Material::Bedrock);
+            for (int k = 4; k < 24; ++k)
+                for (int j = 0; j < 6; ++j)
+                    for (int i = 0; i < 6; ++i)
+                    {
+                        Cell& c = g.At(i, j, k);
+                        c.material = Material::Snow;
+                        c.fill = 1;
+                        c.density = 100;
+                        c.bond = 0.3f;
+                    }
+            const double mass = g.Mass(), depth = g.Surface(3, 3) - 0.2;
+            g.Press(0, 5, 0, 5, 100e3);   // a loaded wheel or a plow's weight on it
+            const double after = g.Surface(3, 3) - 0.2;
+            Check(after < depth * 0.4, "1 m of fresh snow packs to under 0.4 m under 100 kPa (m)", after);
+            Check(std::fabs(g.Mass() - mass) < 0.01 * mass, "packing snow keeps its mass (kg)", g.Mass() - mass);
+            Check(Ground::CriticalHeight(g.At(3, 3, 5)) > 3.0, "packed snow stands a tall vertical face (m)",
+                  Ground::CriticalHeight(g.At(3, 3, 5)));
+        }
+
+        // soaked dirt turns to mud and slumps out
+        {
+            Ground g(41, 41, 30, 0.1);
+            g.FillTo(0.3, Material::Bedrock);
+            g.Pour(20, 20, Material::Dirt, 0.1);
+            const double steep = flank(g, 20, 0.3);
+            g.Wet(0, 40, 0, 40, 1.0);
+            Check(g.TopMaterial(20, 20) == Material::Mud, "soaked dirt turns to mud");
+            Check(flank(g, 20, 0.3) < steep - 15, "and the pile slumps out flat (deg)", flank(g, 20, 0.3));
+        }
+
+        // rock holds an overhang; loose ground with nothing under it falls in
+        {
+            Ground g(20, 4, 20, 0.25);
+            g.FillTo(3.0, Material::Sand);
+            g.FillBox(0, 19, 0, 3, 12, 13, Material::Rock);   // a rock layer 3.0 to 3.5 m up
+            g.FillBox(0, 19, 0, 3, 14, 15, Material::Sand);    // sand on top of it
+            g.Dig(10, 2, 8, 0.75);                              // dig a hole in the sand just under the rock
+            Check(g.At(10, 1, 12).material == Material::Rock, "the rock over the hole stays up (an overhang)");
+            Ground h(20, 4, 20, 0.25);
+            h.FillTo(4.0, Material::Sand);
+            const double mass = h.Mass();
+            const double dug = h.Dig(10, 2, 6, 1.0);   // a hole deep in sand
+            bool pocket = false;
+            for (int k = 0; k < 15; ++k)
+                if (h.At(10, 1, k).material == Material::Air && h.At(10, 1, k + 1).material == Material::Sand) pocket = true;
+            Check(!pocket, "sand over a hole falls in: no pocket left under it");
+            Check(std::fabs(h.Mass() + dug - mass) < 1.0, "what's dug out plus what's left is what was there (kg off)",
+                  h.Mass() + dug - mass);
+        }
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);

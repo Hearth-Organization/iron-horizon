@@ -588,7 +588,8 @@ def terrain_surface(P, m, spans, pts):
 
 
 MOUTH_CELL = 0.5          # the fine ground round each tunnel mouth
-MOUTH_BLEND = 6.0         # its last this-many metres blend into the terrain round it
+MOUTH_BLEND = 8.0         # its last this-many metres blend into the terrain round it
+MOUTH_OVERLAP = 3.5       # the terrain's hole stops this far inside it (the terrain cuts holes in whole 2 m squares)
 MOUTH_ALONG = (-18.0, 14.0)   # from this far out in front of the headwall to this far in behind it
 MOUTH_SIDE = 46.0         # and this far either side of the line
 
@@ -699,8 +700,8 @@ def mouth_grounds(pts, m, spans):
             if rock:
                 export("Tunnels", name + "_Rock", vlist, rock, uvs, smooth=True)
             made.append({"name": name.lower(), "snow": bool(snow), "rock": bool(rock),
-                         "min": [float(x0) + 1.0, float(y0) + 1.0, round(z0 - 20.0, 2)],
-                         "max": [float(x1) - 1.0, float(y1) - 1.0, round(z1 + 20.0, 2)]})
+                         "min": [float(x0) + MOUTH_OVERLAP, float(y0) + MOUTH_OVERLAP, round(z0 - 20.0, 2)],
+                         "max": [float(x1) - MOUTH_OVERLAP, float(y1) - MOUTH_OVERLAP, round(z1 + 20.0, 2)]})
     json.dump(made, open(MODELS / "Tunnels" / "mouths.json", "w"), indent=1)
     return made
 

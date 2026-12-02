@@ -19,6 +19,8 @@ set(FILES
     Source/Render/Sky.cpp
     Source/Render/Sky.h
     Source/Sim/Track.cpp
+    Source/Sim/Ground.cpp
+    Source/Sim/Ground.h
     Source/Sim/Railway.cpp
     Source/Sim/Railway.h
     Source/Sim/Session.cpp

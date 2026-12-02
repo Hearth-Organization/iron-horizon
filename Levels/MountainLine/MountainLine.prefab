@@ -1270,8 +1270,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                33.0,
-                                91.0,
+                                28.0,
+                                86.0,
                                 72.01
                             ]
                         }
@@ -1341,8 +1341,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                40.5,
-                                93.0,
+                                35.5,
+                                88.0,
                                 78.3
                             ]
                         }
@@ -1412,8 +1412,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                66.5,
-                                95.5,
+                                61.5,
+                                90.5,
                                 80.63
                             ]
                         }
@@ -1483,8 +1483,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                60.5,
-                                96.0,
+                                55.5,
+                                91.0,
                                 89.41
                             ]
                         }
@@ -1554,8 +1554,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                33.0,
-                                91.5,
+                                28.0,
+                                86.5,
                                 112.13
                             ]
                         }
@@ -1625,8 +1625,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                35.0,
-                                92.0,
+                                30.0,
+                                87.0,
                                 119.08
                             ]
                         }
@@ -1696,8 +1696,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                53.5,
-                                96.0,
+                                48.5,
+                                91.0,
                                 95.1
                             ]
                         }
@@ -1767,8 +1767,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                48.0,
-                                95.0,
+                                43.0,
+                                90.0,
                                 96.47
                             ]
                         }
@@ -1838,8 +1838,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                66.0,
-                                95.5,
+                                61.0,
+                                90.5,
                                 87.51
                             ]
                         }
@@ -1909,8 +1909,8 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
-                                60.0,
-                                96.0,
+                                55.0,
+                                91.0,
                                 78.76
                             ]
                         }
