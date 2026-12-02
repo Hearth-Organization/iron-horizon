@@ -121,8 +121,9 @@ namespace IronHorizon::Photoreal
         {
             exposure->SetExposureControlType(look && Flag("EyeAdaptation", true) ? AZ::Render::ExposureControl::ExposureControlType::EyeAdaptation
                                                   : AZ::Render::ExposureControl::ExposureControlType::ManualOnly);
-            // Under the open sky it may only stop down: opening up turned Level 9's midnight into dusk (Nov 28).
-            exposure->SetEyeAdaptationExposureMin(outdoors ? 0.0f : -2.0f);
+            // A train runs in and out of tunnels at dawn, so the eye opens up and stops down like a real one
+            // (Noclip's "only stop down" was for its dark levels).
+            exposure->SetEyeAdaptationExposureMin(outdoors ? -3.0f : -2.0f);
             // Half a stop darker than each level was set up for (the owner, Nov 28: "not all blown out").
             // The level's own value is kept once, so applying again never darkens twice.
             static AZStd::unordered_map<AZ::EntityId, float> original;
@@ -132,7 +133,7 @@ namespace IronHorizon::Photoreal
                 it = original.emplace(environment, exposure->GetManualCompensation()).first;
             }
             exposure->SetManualCompensation(it->second - (look ? 0.5f : 0.0f));
-            exposure->SetEyeAdaptationExposureMax(0.0f);
+            exposure->SetEyeAdaptationExposureMax(outdoors ? 3.0f : 0.0f);
             exposure->SetEyeAdaptationSpeedUp(2.0f);
             exposure->SetEyeAdaptationSpeedDown(0.8f);
             exposure->OnConfigChanged();

@@ -82,13 +82,13 @@
                     "Controller": {
                         "Configuration": {
                             "FogColor": [
-                                0.03500000014901161,
-                                0.029999999329447746,
-                                0.014999999664723873
+                                0.42,
+                                0.46,
+                                0.55
                             ],
-                            "FogStartDistance": 10.0,
-                            "FogEndDistance": 34.0,
-                            "FogDensity": 1.0,
+                            "FogStartDistance": 1500.0,
+                            "FogEndDistance": 30000.0,
+                            "FogDensity": 0.5,
                             "UseNoiseTextureShaderOption": false,
                             "EnableFogLayerShaderOption": false
                         }
@@ -99,7 +99,7 @@
                     "Id": 11239358782638521500,
                     "Controller": {
                         "Configuration": {
-                            "ManualCompensation": 1.399999976158142
+                            "ManualCompensation": 0.0
                         }
                     }
                 },
@@ -108,7 +108,7 @@
                     "Id": 16986494482885569353,
                     "Controller": {
                         "Configuration": {
-                            "Enabled": true,
+                            "Enabled": false,
                             "ColorGradingContrast": 8.0,
                             "ColorGradingPreSaturation": -8.0,
                             "WhiteBalanceWeight": 1.0,
@@ -125,7 +125,7 @@
                     "Id": 16439909979365727870,
                     "Controller": {
                         "Configuration": {
-                            "Enabled": true,
+                            "Enabled": false,
                             "Intensity": 0.3499999940395355
                         }
                     }
@@ -265,13 +265,13 @@
                     "Id": 7378860763541895402,
                     "Controller": {
                         "Configuration": {
-                            "Intensity": 0.5,
+                            "Intensity": 5.0,
                             "CameraEntityId": "",
                             "ShadowFilterMethod": 1,
                             "Color": [
                                 1.0,
-                                0.64,
-                                0.4
+                                0.76,
+                                0.56
                             ]
                         }
                     }
