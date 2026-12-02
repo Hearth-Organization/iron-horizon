@@ -113,7 +113,17 @@ def main():
     c = np.where((smooth < -0.45)[..., None], lin(0.17, 0.14, 0.11), c)   # standing water darkens it
     save("mud", c, h, 1.5)
     material("GroundMud", "mud", 0.35, 0.5)
-    print("written dirt, sand, gravel and mud textures and materials")
+    # wet and packed versions: the same surfaces, darker and shinier (wet) or greyer and icier (packed snow)
+    def variant(name, base, colour, roughness):
+        m = json.loads((ROOT / "Assets" / "Materials" / base).read_text())
+        m["propertyValues"]["baseColor.color"] = colour + [1.0]
+        m["propertyValues"]["roughness.factor"] = roughness
+        (ROOT / "Assets" / "Materials" / name).write_text(json.dumps(m, indent=4) + "\n")
+    variant("TerrainSnowPacked.material", "TerrainSnow.material", [0.80, 0.84, 0.90], 0.32)
+    variant("TerrainSlush.material", "TerrainSnow.material", [0.55, 0.58, 0.62], 0.15)
+    variant("GroundDirtWet.material", "GroundDirt.material", [0.58, 0.56, 0.55], 0.45)
+    variant("GroundSandWet.material", "GroundSand.material", [0.68, 0.64, 0.60], 0.5)
+    print("written dirt, sand, gravel and mud textures and materials, and the wet and packed ones")
 
 
 if __name__ == "__main__":

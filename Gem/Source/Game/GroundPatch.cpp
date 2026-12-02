@@ -25,23 +25,26 @@ namespace IronHorizon
     namespace
     {
         // which mesh a material is drawn in, and with what surface
-        int KindOf(Sim::Material m)
+        int KindOf(const Sim::Cell& c)
         {
-            switch (m)
+            switch (c.material)
             {
             case Sim::Material::Bedrock:
             case Sim::Material::Rock: return 0;
             case Sim::Material::Gravel: return 1;
-            case Sim::Material::Dirt: return 2;
-            case Sim::Material::Sand: return 3;
+            case Sim::Material::Dirt: return c.water > 0.35f ? 8 : 2;
+            case Sim::Material::Sand: return c.water > 0.2f ? 9 : 3;
             case Sim::Material::Mud: return 4;
-            default: return 5;
+            default:   // snow: slush when wet, icy grey when packed hard
+                return c.water > 0.4f ? 7 : (c.density > 330.0f ? 6 : 5);
             }
         }
         const char* const KindMaterial[GroundPatch::Kinds] = {
             "assets/materials/terrainrock.azmaterial", "assets/materials/groundgravel.azmaterial",
             "assets/materials/grounddirt.azmaterial", "assets/materials/groundsand.azmaterial",
-            "assets/materials/groundmud.azmaterial", "assets/materials/terrainsnow.azmaterial"};
+            "assets/materials/groundmud.azmaterial", "assets/materials/terrainsnow.azmaterial",
+            "assets/materials/terrainsnowpacked.azmaterial", "assets/materials/terrainslush.azmaterial",
+            "assets/materials/grounddirtwet.azmaterial", "assets/materials/groundsandwet.azmaterial"};
 
         AZ::Data::AssetId FindAsset(const char* path)
         {
@@ -217,7 +220,7 @@ namespace IronHorizon
         auto quad = [&](int v0, int v1, int v2, int v3, const AZ::Vector3& outward, const Sim::Cell& solid)
         {
             if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) return;
-            Quad q{{v0, v1, v2, v3}, KindOf(solid.material)};
+            Quad q{{v0, v1, v2, v3}, KindOf(solid)};
             AZ::Vector3 n = (pos[v1] - pos[v0]).Cross(pos[v2] - pos[v0]) + (pos[v2] - pos[v0]).Cross(pos[v3] - pos[v0]);
             if (n.Dot(outward) < 0)
             {
@@ -404,7 +407,14 @@ namespace IronHorizon
         }
         else if (name == "ih_wet")
         {
-            m_ground.Wet(0, nx - 1, 0, ny - 1, arg(0, 1.0), false);
+            // the whole patch, or [x y half-size] of it
+            int i0 = 0, i1 = nx - 1, j0 = 0, j1 = ny - 1;
+            if (args.size() >= 3)
+            {
+                const int i = ix(arg(1, mid)), j = jy(arg(2, mid)), half = int(arg(3, 2.0) / cell);
+                i0 = i - half; i1 = i + half; j0 = j - half; j1 = j + half;
+            }
+            m_ground.Wet(i0, i1, j0, j1, arg(0, 1.0), false);
             said = AZStd::string::format("wetted to %.0f%%", arg(0, 1.0) * 100);
         }
         else if (name == "ih_press")

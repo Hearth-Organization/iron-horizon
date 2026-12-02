@@ -105,7 +105,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
             "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
         AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
-        AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1>: wet the test patch (1 soaks it; dirt turns to mud)");
+        AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
             "ih_skytune <sunlight stops> [sky stops] [ambient stops]: brighter or darker than the time of day gives, by eye");

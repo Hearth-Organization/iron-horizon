@@ -38,7 +38,8 @@ namespace IronHorizon
         // ih_press <kPa> [x y half-size]. Returns a line saying what happened.
         AZStd::string Command(const AZStd::string& name, const AZStd::vector<AZStd::string>& args);
 
-        static constexpr int Kinds = 6;   // rock (and bedrock), gravel, dirt, sand, mud, snow: one mesh each
+        // one mesh each: rock (and bedrock), gravel, dirt, sand, mud, snow, packed snow, slush, wet dirt, wet sand
+        static constexpr int Kinds = 10;
 
     private:
         struct MeshData
