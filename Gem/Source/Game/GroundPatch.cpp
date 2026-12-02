@@ -248,8 +248,14 @@ namespace IronHorizon
                     }
                     if (i >= 0 && j >= 0 && s != solidAt(i, j, k + 1))
                     {
+                        // a thin layer lying on top (snow pressed thin, a dusting) is what you see there
+                        const Sim::Cell* face = s ? &m_ground.At(i, j, k) : &m_ground.At(i, j, k + 1);
+                        if (s && k + 1 < nz && m_ground.At(i, j, k + 1).material != Sim::Material::Air && m_ground.At(i, j, k + 1).fill > 0.02f)
+                        {
+                            face = &m_ground.At(i, j, k + 1);
+                        }
                         quad(cube(i - 1, j - 1, k), cube(i, j - 1, k), cube(i, j, k), cube(i - 1, j, k),
-                             AZ::Vector3(0, 0, s ? 1.0f : -1.0f), s ? m_ground.At(i, j, k) : m_ground.At(i, j, k + 1));
+                             AZ::Vector3(0, 0, s ? 1.0f : -1.0f), *face);
                     }
                 }
         for (AZ::Vector3& n : vnormal) n.NormalizeSafe();
