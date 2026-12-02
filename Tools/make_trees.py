@@ -358,15 +358,20 @@ def leaf_card(shape, season, rng, n=512):
     return img
 
 
-def write_material(name, values):
+def write_material(name, values, enhanced=False):
+    """A material file; enhanced: the engine's EnhancedPBR type, which lets light through thin things (leaves)."""
     MAT.mkdir(parents=True, exist_ok=True)
-    m = {"materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-         "materialTypeVersion": 5, "propertyValues": values}
+    kind = "EnhancedPBR" if enhanced else "StandardPBR"
+    m = {"materialType": f"@gemroot:Atom_Feature_Common@/Assets/Materials/Types/{kind}.materialtype",
+         "materialTypeVersion": 6 if enhanced else 5, "propertyValues": values}
     (MAT / f"{name}.material").write_text(json.dumps(m, indent=4) + "\n")
 
 
 FOLIAGE = {"opacity.mode": "Cutout", "opacity.alphaSource": "Packed", "opacity.factor": 0.5,
-           "general.doubleSided": True, "roughness.factor": 0.75, "metallic.factor": 0.0}
+           "general.doubleSided": True, "roughness.factor": 0.75, "metallic.factor": 0.0,
+           # sunlight comes through leaves and needles (why a real crown glows rather than going black inside)
+           "subsurfaceScattering.transmissionMode": "ThinObject", "subsurfaceScattering.thickness": 0.15,
+           "subsurfaceScattering.transmissionTint": [0.75, 0.9, 0.45], "subsurfaceScattering.transmissionScale": 3.0}
 
 
 def foliage_texture(kind, season):
@@ -400,7 +405,8 @@ def textures():
                 else:
                     leaf_card(s["leaves"], season, rng).save(TEX / f"{stem}.png")
                 done.add(stem)
-            write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/{stem}.png"}))
+            write_material(f"Foliage{kind}{season}", dict(FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/{stem}.png"}),
+                           enhanced=True)
     print("written textures and materials for", len(SPECIES), "kinds")
 
 

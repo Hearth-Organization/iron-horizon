@@ -1,6 +1,6 @@
 {
-    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
-    "materialTypeVersion": 5,
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/EnhancedPBR.materialtype",
+    "materialTypeVersion": 6,
     "propertyValues": {
         "opacity.mode": "Cutout",
         "opacity.alphaSource": "Packed",
@@ -8,6 +8,14 @@
         "general.doubleSided": true,
         "roughness.factor": 0.75,
         "metallic.factor": 0.0,
+        "subsurfaceScattering.transmissionMode": "ThinObject",
+        "subsurfaceScattering.thickness": 0.15,
+        "subsurfaceScattering.transmissionTint": [
+            0.75,
+            0.9,
+            0.45
+        ],
+        "subsurfaceScattering.transmissionScale": 3.0,
         "baseColor.textureMap": "../../Textures/Trees/leaves_birch_autumn.png"
     }
 }
