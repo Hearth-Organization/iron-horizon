@@ -12,7 +12,10 @@ its checklist ticked as things land.
    `git config user.name` before every commit.
 2. **The owner picks every version number.**
 3. **Everything photoreal**; water looks and acts like real water.
-4. **No real brands, logos or copied designs**: our own railroads, paint schemes and locomotive designs.
+4. **No real brands, logos or copied designs** in our own models: our own railroads, paint schemes and locomotive
+   designs. Exception (the owner, Dec 1 2026: "this game is just for me and my dad"): the private build may use Trainz
+   22 / Trainz 2010 assets the owner exports himself (Content Manager › Export as CDP). They stay out of anything
+   published, and Trainz's own sealed built-in archives are never cracked.
 5. **No new engine-level C++** in Hearth Engine; game code lives in this repo's Gem.
 6. **Ask every time** before using the paid build machines hearth-32 or hearth-96.
 7. **Plenty of screenshots** of each step. Models come from Hearth Forge.
