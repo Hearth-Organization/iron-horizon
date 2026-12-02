@@ -751,6 +751,8 @@ namespace IronHorizon
                 m_decals->SetDecalAttenuationAngle(spot.handle, 1.0f);
                 m_decals->SetDecalMaxDrawDistance(spot.handle, 600.0f);
                 m_decals->SetDecalOpacity(spot.handle, 1.0f);
+                // the soil's colour only: its normal map isn't cut by the round edge and left a square of odd shading
+                m_decals->SetDecalNormalMapOpacity(spot.handle, 0.0f);
                 m_bare.push_back(spot);
             }
         }
@@ -764,7 +766,7 @@ namespace IronHorizon
             const BareSpot& b = m_bare[i];
             const double potential = m_cover.Potential(b.x, b.y);
             const float missing = potential > 0.02 ? float(1.0 - m_cover.Grass(b.x, b.y) / potential) : 1.0f;
-            if (missing < 0.03f && potential > 0.02)
+            if (missing < 0.07f && potential > 0.02)
             {
                 m_decals->ReleaseDecal(b.handle);
                 m_bare[i] = m_bare.back();
