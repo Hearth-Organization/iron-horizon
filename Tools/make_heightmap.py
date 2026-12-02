@@ -85,19 +85,23 @@ def main(pixels=4096, masks_only=False):
             X, Y = np.meshgrid(xs_, ys_)
             out[j0:j0 + len(ys_)] = mw.value_noise(X.ravel(), Y.ravel(), seed, scale).reshape(X.shape)
         return out
-    dry = np.clip(noise(201, 260) * 1.5 + 0.2 - mf.smooth((inside + 300.0) / 300.0) * 0.6, 0, 1)[..., None]
-    # grass seen from afar is greener than a close-up photo of its soil and stalks (the blades stand up and hide it)
-    meadow_c = (c("sparse_grass") * (1 - dry) + c("grass_ground") * dry) * np.array([0.85, 1.2, 0.7], np.float32)
+    dry = np.clip(noise(201, 260) * 1.5 + 0.2 - mf.smooth((inside + 300.0) / 300.0) * 0.6, 0, 1)
+    # and smaller patches of each inside the big ones, and steep sunny slopes drier
+    dry = np.clip(dry + 0.35 * noise(206, 60) + 0.25 * mf.smooth((steep - 0.3) / 0.4), 0, 1)[..., None]
+    # Grass seen from afar is the blades, not the soil between them (which is what the close-up scan's average is:
+    # it gave khaki-brown meadows): real summer mountain meadows, lush green to dry gold (sRGB 86,104,48 / 140,128,78)
+    lin = lambda r, g, b: (np.array([r, g, b], np.float32) / 255) ** 2.2
+    meadow_c = lin(86, 104, 48) * (1 - dry) + lin(140, 128, 78) * dry
     # a forest from afar is mostly canopy (dark green) with the floor showing through the gaps
     canopy = np.array([0.035, 0.06, 0.03], np.float32)
     thick = np.clip(density, 0, 1)[..., None]
-    forest_c = canopy * thick + c("forest_leaves_04") * 0.5 * (1 - thick)
+    forest_c = canopy * thick + lin(95, 84, 60) * (1 - thick)   # needle litter and duff, browner than green
     rock_c = c("mossy_rock") * (0.85 + 0.3 * noise(202, 90))[..., None]
     tones = {"rock": rock_c, "snow": c("snow_02"), "shore": c("river_small_rocks"), "forest": forest_c, "meadow": meadow_c}
     colour = sum(np.broadcast_to(tones[k], heights.shape + (3,)) * masks[k][..., None] for k in masks)
     colour = colour * (0.85 + 0.3 * (noise(203, 1400) * 0.5 + 0.5))[..., None]   # whole hillsides a little lighter or darker
     # and patch to patch (tens of metres down to the map's own 4 m): what breaks up a meadow seen from the train
-    colour = colour * (1.0 + 0.14 * noise(204, 35) + 0.07 * noise(205, 10))[..., None]
+    colour = colour * (1.0 + 0.12 * noise(207, 120) + 0.14 * noise(204, 35) + 0.07 * noise(205, 10))[..., None]
     colour *= (0.94 + 0.06 * (heights / max(zmax, 1.0)))[..., None]
     Image.fromarray(np.round(np.clip(colour, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)[::-1]).save(OUT / "macro_basecolor.png")
     # A hole in the ground round each tunnel mouth, where make_world.py's fine mouth ground lies instead (the rock cut
