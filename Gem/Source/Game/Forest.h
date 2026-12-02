@@ -3,6 +3,7 @@
 // camera straight through the mesh feature processor (no entities: tens of thousands of trees, drawn instanced).
 // Near the camera every tree, with its trunk; further out one tree in THIN, crowns only (the terrain's own forest
 // colour fills between them). The models' own lower levels of detail take over with distance.
+#include <Atom/Feature/Decals/DecalFeatureProcessorInterface.h>
 #include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
@@ -41,6 +42,9 @@ namespace IronHorizon
         // The living ground cover (Sim/Cover.h): how much grass stands where; the grass round the camera follows it.
         Sim::Cover& Cover() { return m_cover; }
         void SetDay(double day) { m_cover.SetDay(day); }
+        // Bare ground shows as soil (decals, Tools/make_bare_soil.py) where the cover was dug, poured over or worn,
+        // fading as the grass grows back.
+        void SetDecals(AZ::Render::DecalFeatureProcessorInterface* decals) { m_decals = decals; }
         int Season() const { return m_season; }
         // Console ih_forest [near m] [far m] [thin]: how far trees are drawn. Returns what it's set to.
         AZStd::string Command(const AZStd::vector<AZStd::string>& args);
@@ -97,6 +101,12 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
         struct GrassPatch { int band = 0; double day = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
         Sim::Cover m_cover;
+        struct BareSpot { AZ::Render::DecalFeatureProcessorInterface::DecalHandle handle; float x, y; };
+        AZStd::vector<BareSpot> m_bare;
+        AZ::Render::DecalFeatureProcessorInterface* m_decals = nullptr;
+        AZ::Data::AssetId m_bareMaterial;
+        void AddBare(float x, float y, float radius);
+        void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };

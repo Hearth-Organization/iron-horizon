@@ -121,6 +121,10 @@ namespace IronHorizon
 
     Forest::~Forest()
     {
+        if (m_decals)
+        {
+            for (BareSpot& b : m_bare) m_decals->ReleaseDecal(b.handle);
+        }
         for (auto& [id, far] : m_farCells)
         {
             if (far.built) m_meshes->ReleaseMesh(far.mesh);
@@ -704,6 +708,74 @@ namespace IronHorizon
         }
     }
 
+    void Forest::AddBare(float x, float y, float radius)
+    {
+        if (!m_decals)
+        {
+            return;
+        }
+        if (!m_bareMaterial.IsValid())
+        {
+            m_bareMaterial = ForestFind("assets/materials/baresoildecal.azmaterial");
+            if (!m_bareMaterial.IsValid()) return;
+        }
+        // one decal for a small spot; a grid of overlapping ones for a big one, so the soil keeps its real size
+        constexpr float DecalHalf = 3.15f;   // the picture is 6.3 m of soil
+        const float step = DecalHalf * 1.2f;
+        const int n = radius <= DecalHalf ? 0 : int(std::ceil(radius / step));
+        for (int j = -n; j <= n; ++j)
+        {
+            for (int i = -n; i <= n; ++i)
+            {
+                const float px = x + i * step, py = y + j * step;
+                if (n > 0 && std::hypot(px - x, py - y) > radius + step * 0.3f)
+                {
+                    continue;
+                }
+                bool near = false;   // a spot already bare there (dug again): no second decal on top
+                for (const BareSpot& b : m_bare) near = near || std::hypot(b.x - px, b.y - py) < step * 0.5f;
+                if (near || m_bare.size() >= 400)
+                {
+                    continue;
+                }
+                float z = 0.0f;
+                bool exists = false;
+                AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                    px, py, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                const float half = n == 0 ? AZStd::max(radius * 1.25f, 0.6f) : DecalHalf;
+                BareSpot spot{m_decals->AcquireDecal(), px, py};
+                m_decals->SetDecalMaterial(spot.handle, m_bareMaterial);
+                m_decals->SetDecalPosition(spot.handle, AZ::Vector3(px, py, z));
+                m_decals->SetDecalOrientation(spot.handle, AZ::Quaternion::CreateRotationZ(float(m_bare.size()) * 2.399f));
+                m_decals->SetDecalHalfSize(spot.handle, AZ::Vector3(half, half, 3.0f));
+                m_decals->SetDecalAttenuationAngle(spot.handle, 1.0f);
+                m_decals->SetDecalMaxDrawDistance(spot.handle, 600.0f);
+                m_decals->SetDecalOpacity(spot.handle, 1.0f);
+                m_bare.push_back(spot);
+            }
+        }
+    }
+
+    void Forest::UpdateBare()
+    {
+        // each spot shows as much soil as grass is missing there, and goes once the grass is back
+        for (size_t i = 0; i < m_bare.size();)
+        {
+            const BareSpot& b = m_bare[i];
+            const double potential = m_cover.Potential(b.x, b.y);
+            const float missing = potential > 0.02 ? float(1.0 - m_cover.Grass(b.x, b.y) / potential) : 1.0f;
+            if (missing < 0.03f && potential > 0.02)
+            {
+                m_decals->ReleaseDecal(b.handle);
+                m_bare[i] = m_bare.back();
+                m_bare.pop_back();
+                continue;
+            }
+            m_decals->SetDecalOpacity(b.handle, AZStd::clamp(missing * 1.1f, 0.0f, 1.0f));
+            ++i;
+        }
+    }
+
     void Forest::UpdateGrass(const AZ::Vector3& camera)
     {
         if (m_grassMap.empty())
@@ -721,6 +793,7 @@ namespace IronHorizon
         // where the cover changed (dug, poured, trampled) the grass is drawn again at once
         for (const Sim::Cover::Change& c : m_cover.TakeChanges())
         {
+            AddBare(float(c.x), float(c.y), float(c.radius));
             const int gx0 = int(std::floor((c.x - c.radius) / GrassCell)), gx1 = int(std::floor((c.x + c.radius) / GrassCell));
             const int gy0 = int(std::floor((c.y - c.radius) / GrassCell)), gy1 = int(std::floor((c.y + c.radius) / GrassCell));
             for (int gy = gy0; gy <= gy1; ++gy)
@@ -735,6 +808,10 @@ namespace IronHorizon
                     }
                 }
             }
+        }
+        if (m_decals && !m_bare.empty())
+        {
+            UpdateBare();
         }
         for (auto it = m_grassCells.begin(); it != m_grassCells.end();)
         {
