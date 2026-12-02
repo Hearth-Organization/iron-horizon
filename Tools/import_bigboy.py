@@ -194,6 +194,8 @@ def main(blend, out_dir):
         bpy.ops.object.select_all(action='DESELECT')
         for o in objs:
             o.select_set(True)
+            # as Tools/make_world.py does: the engine reads these FBX files turned half round
+            o.matrix_world = mathutils.Matrix.Rotation(math.pi, 4, 'Z') @ o.matrix_world
         bpy.context.view_layer.objects.active = objs[0]
         # the parts stay separate (joining 800 of them needs more memory than this machine has); the engine's model
         # builder merges the ones that share a material

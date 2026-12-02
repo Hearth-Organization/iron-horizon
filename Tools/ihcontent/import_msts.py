@@ -181,6 +181,7 @@ def main(vehicle_file, out_root):
             bpy.ops.object.select_all(action="DESELECT")
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
+            obj.rotation_euler[2] = math.pi   # as Tools/make_world.py does: the engine reads these FBX files turned half round
             part_dir = os.path.join(out, model)
             os.makedirs(part_dir, exist_ok=True)
             bpy.ops.export_scene.fbx(filepath=os.path.join(part_dir, model + ".fbx"), use_selection=True,
