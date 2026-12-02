@@ -5,6 +5,7 @@
 // colour fills between them). The models' own lower levels of detail take over with distance.
 #include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Material/Material.h>
+#include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <AzCore/Math/Vector3.h>
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/containers/vector.h>
@@ -42,7 +43,8 @@ namespace IronHorizon
 
         void Show(int cell, int ring);
         void Hide(int cell);
-        AZ::Data::Instance<AZ::RPI::Material> Material(const AZStd::string& path);
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> QueueMaterial(const AZStd::string& path);
+        bool MaterialsReady();   // true once every material has loaded (or failed); never blocks a frame
 
         AZ::Render::MeshFeatureProcessorInterface* m_meshes = nullptr;
         float m_cellSize = 64.0f, m_originX = 0.0f, m_originY = 0.0f;
@@ -51,7 +53,9 @@ namespace IronHorizon
         AZStd::vector<Tree> m_trees;
         AZStd::unordered_map<int, Cell> m_cells;
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_wood[Kinds][Variants], m_foliage[Kinds][Variants];
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_barkAsset[Kinds], m_leavesAsset[Kinds][Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
+        bool m_ready = false;
         int m_season = 1;
         float m_near = 550.0f, m_far = 1500.0f;
         int m_thin = 4;

@@ -51,10 +51,10 @@ namespace IronHorizon
                     }
                 }
             }
-            m_bark[k] = Material(AZStd::string::format("assets/materials/trees/bark%s.azmaterial", ForestKinds[k]));
+            m_barkAsset[k] = QueueMaterial(AZStd::string::format("assets/materials/trees/bark%s.azmaterial", ForestKinds[k]));
             for (int s = 0; s < Seasons; ++s)
             {
-                m_leaves[k][s] = Material(AZStd::string::format("assets/materials/trees/foliage%s%s.azmaterial", ForestKinds[k], ForestSeasons[s]));
+                m_leavesAsset[k][s] = QueueMaterial(AZStd::string::format("assets/materials/trees/foliage%s%s.azmaterial", ForestKinds[k], ForestSeasons[s]));
             }
         }
     }
@@ -70,16 +70,45 @@ namespace IronHorizon
         }
     }
 
-    AZ::Data::Instance<AZ::RPI::Material> Forest::Material(const AZStd::string& path)
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> Forest::QueueMaterial(const AZStd::string& path)
     {
         const AZ::Data::AssetId id = ForestFind(path);
         if (!id.IsValid())
         {
             return {};
         }
-        auto asset = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
-        asset.BlockUntilLoadComplete();
-        return asset.IsReady() ? AZ::RPI::Material::FindOrCreate(asset) : AZ::Data::Instance<AZ::RPI::Material>();
+        return AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::QueueLoad);
+    }
+
+    bool Forest::MaterialsReady()
+    {
+        if (m_ready)
+        {
+            return true;
+        }
+        const auto settled = [](const AZ::Data::Asset<AZ::RPI::MaterialAsset>& a)
+        {
+            return !a.GetId().IsValid() || a.IsReady() || a.IsError();
+        };
+        for (int k = 0; k < Kinds; ++k)
+        {
+            if (!settled(m_barkAsset[k])) return false;
+            for (int s = 0; s < Seasons; ++s)
+            {
+                if (!settled(m_leavesAsset[k][s])) return false;
+            }
+        }
+        for (int k = 0; k < Kinds; ++k)
+        {
+            if (m_barkAsset[k].IsReady()) m_bark[k] = AZ::RPI::Material::FindOrCreate(m_barkAsset[k]);
+            for (int s = 0; s < Seasons; ++s)
+            {
+                if (m_leavesAsset[k][s].IsReady()) m_leaves[k][s] = AZ::RPI::Material::FindOrCreate(m_leavesAsset[k][s]);
+            }
+        }
+        m_ready = true;
+        AZ_Printf("IronHorizon", "Forest: materials loaded");
+        return true;
     }
 
     bool Forest::Load(const char* path)
@@ -183,7 +212,7 @@ namespace IronHorizon
 
     void Forest::Update(const AZ::Vector3& camera)
     {
-        if (m_trees.empty() || !m_meshes)
+        if (m_trees.empty() || !m_meshes || !MaterialsReady())
         {
             return;
         }
