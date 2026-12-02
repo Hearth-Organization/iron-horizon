@@ -31,7 +31,11 @@
         "PrefabBuilder",
         "PrimitiveAssets",
         "QtForPython",
-        "SaveData"
+        "SaveData",
+        "Terrain",
+        "Vegetation",
+        "SkyAtmosphere",
+        "Stars"
     ],
     "engine_version": "2.7.0"
 }
