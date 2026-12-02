@@ -550,7 +550,24 @@ namespace IronHorizon
         {
             auto it = m_content.find(m_contentId);
             if (it == m_content.end()) it = m_content.emplace(m_contentId, Content::Load(m_contentId)).first;
-            if (it->second.valid)
+            const Content::Vehicle* tender = nullptr;
+            if (it->second.valid && !it->second.tender.empty())
+            {
+                auto t = m_content.find(it->second.tender);
+                if (t == m_content.end()) t = m_content.emplace(it->second.tender, Content::Load(it->second.tender)).first;
+                tender = t->second.valid ? &t->second : nullptr;
+            }
+            if (it->second.valid && it->second.engineType == "steam" && tender)
+            {
+                // a steam engine with its own tender: our steam physics, its own size and weight
+                Sim::CarSpec engine = Content::CarSpecFor(it->second);
+                Sim::CarSpec tenderSpec = Content::CarSpecFor(*tender);
+                tenderSpec.emptyMass = Sim::SteamTender().emptyMass;   // and coal and water as ours carries
+                tenderSpec.loadMass = Sim::SteamTender().loadMass;
+                tenderSpec.axles = Sim::SteamTender().axles;
+                m_train->AddSteamLocomotive(engine, Sim::ArticulatedSteamSpec(), tenderSpec);
+            }
+            else if (it->second.valid)
             {
                 m_train->AddLocomotive(Content::CarSpecFor(it->second), Content::LocomotiveSpecFor(it->second));
             }
@@ -678,7 +695,8 @@ namespace IronHorizon
         {
             Piece piece;
             piece.entity = Spawn(p.part.c_str(), p.ModelAsset(v.id).c_str(), p.MaterialAsset(v.id).c_str());
-            piece.spinRadius = p.kind == "wheels" ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
+            piece.spinRadius = p.kind == "wheels" || (p.kind == "rod" && !p.crank.IsZero()) ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
+            piece.crank = p.kind == "rod" ? p.crank : AZ::Vector3::CreateZero();
             const Content::Part* truck = p.kind == "truck" ? &p : (p.kind == "wheels" ? truckOf(p) : nullptr);
             if (truck)
             {
@@ -855,7 +873,10 @@ namespace IronHorizon
             {
                 if (p.spinRadius <= 0) return AZ::Transform::CreateIdentity();
                 const double turns = std::fmod(cars[i].position / double(p.spinRadius), AZ::Constants::TwoPi);
-                return AZ::Transform::CreateRotationY(float(turns));
+                const AZ::Transform turn = AZ::Transform::CreateRotationY(float(turns));
+                if (p.crank.IsZero()) return turn;
+                // a rod rides its crank pin round the axle and stays level
+                return AZ::Transform::CreateTranslation(turn.TransformVector(p.crank) - p.crank);
             };
             for (Piece& p : view.body)
             {

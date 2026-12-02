@@ -59,6 +59,7 @@ namespace IronHorizon
             AZ::Entity* entity = nullptr;
             AZ::Transform local = AZ::Transform::CreateIdentity();  // offset from the car body or truck
             float spinRadius = 0;   // a wheelset: turns about its axle (local y) by the distance rolled over this radius
+            AZ::Vector3 crank = AZ::Vector3::CreateZero();   // a rod: its crank pin at rest; it circles with the wheels
         };
         struct CarView
         {

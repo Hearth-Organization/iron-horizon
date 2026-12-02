@@ -80,7 +80,9 @@ def centre(o):
     return (lo + hi) / 2
 
 
-def main(blend, out_dir):
+def prepare(blend, out_dir):
+    """Opens the model, cleans it, turns and scales it, splits engine from tender and readies the textures and
+    materials. Gives back (engine objects, tender objects, rail top height, texture folder)."""
     bpy.ops.wm.open_mainfile(filepath=blend)
     scene = bpy.context.scene
     for o in list(scene.objects):
@@ -181,6 +183,11 @@ def main(blend, out_dir):
 
     print('STEP textures done', flush=True)
     plain_materials(tex_dir)
+    return engine, tender, rail_top, tex_dir
+
+
+def main(blend, out_dir):
+    engine, tender, rail_top, tex_dir = prepare(blend, out_dir)
     results = {}
     for name, objs in (('bigboyengine', engine), ('bigboytender', tender)):
         plo, phi = world_bounds(objs)

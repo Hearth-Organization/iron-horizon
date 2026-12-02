@@ -84,6 +84,7 @@ namespace IronHorizon::Content
         v.maxPower = Number(doc, "max_power");
         v.maxForce = Number(doc, "max_force");
         v.truckCentres = Number(doc, "truck_centres");
+        v.tender = Text(doc, "tender");
         if (doc.HasMember("parts") && doc["parts"].IsArray())
         {
             for (const auto& p : doc["parts"].GetArray())
@@ -102,6 +103,10 @@ namespace IronHorizon::Content
                 if (p.HasMember("pivot") && p["pivot"].IsArray() && p["pivot"].Size() == 3)
                 {
                     part.pivot = AZ::Vector3(float(p["pivot"][0].GetDouble()), float(p["pivot"][1].GetDouble()), float(p["pivot"][2].GetDouble()));
+                }
+                if (p.HasMember("crank") && p["crank"].IsArray() && p["crank"].Size() == 3)
+                {
+                    part.crank = AZ::Vector3(float(p["crank"][0].GetDouble()), float(p["crank"][1].GetDouble()), float(p["crank"][2].GetDouble()));
                 }
                 v.parts.push_back(part);
             }

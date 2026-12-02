@@ -16,6 +16,9 @@ namespace IronHorizon::Content
         AZStd::string part, kind, model, material, truck;
         AZ::Vector3 pivot = AZ::Vector3::CreateZero();   // where it sits on the vehicle: x forward, y left, z up from the rail
         float wheelRadius = 0;
+        // a rod: where its crank pin sits from the axle when the model stands (x along, z up). It circles with the
+        // wheels (wheelRadius is the driver it rides on), so the rod moves round with them and stays level.
+        AZ::Vector3 crank = AZ::Vector3::CreateZero();
         // the product paths the game spawns
         AZStd::string ModelAsset(const AZStd::string& id) const;
         AZStd::string MaterialAsset(const AZStd::string& id) const;
@@ -25,6 +28,7 @@ namespace IronHorizon::Content
     {
         bool valid = false;
         AZStd::string id, name, kind, engineType;
+        AZStd::string tender;   // a steam engine's own tender, another imported vehicle's id
         double length = 0, mass = 0, wheelRadius = 0, maxPower = 0, maxForce = 0, truckCentres = 0;
         AZStd::vector<Part> parts;
         int Wheelsets() const;
