@@ -250,9 +250,12 @@ namespace IronHorizon
                     {
                         // a thin layer lying on top (snow pressed thin, a dusting) is what you see there
                         const Sim::Cell* face = s ? &m_ground.At(i, j, k) : &m_ground.At(i, j, k + 1);
-                        if (s && k + 1 < nz && m_ground.At(i, j, k + 1).material != Sim::Material::Air && m_ground.At(i, j, k + 1).fill > 0.02f)
+                        // (looking up through thin partial layers to the topmost: snow on a part-full dirt cell)
+                        for (int up = k + 1; s && up < nz && up <= k + 3; ++up)
                         {
-                            face = &m_ground.At(i, j, k + 1);
+                            const Sim::Cell& above = m_ground.At(i, j, up);
+                            if (above.material == Sim::Material::Air || above.fill <= 0.02f) break;
+                            face = &above;
                         }
                         quad(cube(i - 1, j - 1, k), cube(i, j - 1, k), cube(i, j, k), cube(i - 1, j, k),
                              AZ::Vector3(0, 0, s ? 1.0f : -1.0f), *face);
