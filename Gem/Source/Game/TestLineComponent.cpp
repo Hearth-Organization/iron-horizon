@@ -219,7 +219,12 @@ namespace IronHorizon
         e->CreateComponent(AZ::Render::MeshComponentTypeId);
         e->CreateComponent(AZ::Render::MaterialComponentTypeId);
         e->Activate();
-        AZ::Render::MeshComponentRequestBus::Event(e->GetId(), &AZ::Render::MeshComponentRequests::SetModelAssetId, Find(model));
+        const AZ::Data::AssetId modelId = Find(model);
+        if (!modelId.IsValid())
+        {
+            return e;   // not built yet (the Asset Processor still working through it): an empty entity, not a crash
+        }
+        AZ::Render::MeshComponentRequestBus::Event(e->GetId(), &AZ::Render::MeshComponentRequests::SetModelAssetId, modelId);
         AZ::Render::MaterialComponentRequestBus::Event(e->GetId(), &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
             Find(material));
         return e;
@@ -533,6 +538,11 @@ namespace IronHorizon
         {
             if (auto* meshes = scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>())
             {
+                // tens of thousands of the same few trees: drawn instanced, as many as share a model in one go
+                if (auto* console = AZ::Interface<AZ::IConsole>::Get())
+                {
+                    console->PerformCommand("r_meshInstancingEnabled true");
+                }
                 m_forest = AZStd::make_unique<Forest>(meshes);
                 if (!m_forest->Load("@projectroot@/Assets/World/forest.bin"))
                 {
