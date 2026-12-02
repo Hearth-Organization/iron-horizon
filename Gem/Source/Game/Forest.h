@@ -45,6 +45,12 @@ namespace IronHorizon
         // Bare ground shows as soil (decals, Tools/make_bare_soil.py) where the cover was dug, poured over or worn,
         // fading as the grass grows back.
         void SetDecals(AZ::Render::DecalFeatureProcessorInterface* decals) { m_decals = decals; }
+        // The line's centre (points a few metres apart): the right-of-way beside it is mown short, and the shoulder
+        // walked by track crews is worn thin.
+        void AddLine(const AZStd::vector<AZ::Vector3>& points);
+        // How far (m) a spot is from the nearest track, up to MownReach (further than that: MownReach).
+        float LineDistance(float x, float y) const;
+        static constexpr float MownReach = 24.0f;
         int Season() const { return m_season; }
         // Console ih_forest [near m] [far m] [thin]: how far trees are drawn. Returns what it's set to.
         AZStd::string Command(const AZStd::vector<AZStd::string>& args);
@@ -113,6 +119,7 @@ namespace IronHorizon
         void AddBare(float x, float y, float radius);
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
+        AZStd::unordered_map<int64_t, float> m_lineDistance;   // 2 m cells near the track: distance to its centre
         float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
     };
 }

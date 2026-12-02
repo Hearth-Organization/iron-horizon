@@ -725,7 +725,11 @@ namespace IronHorizon
                 const float x = (gx + (i + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
                 const float y = (gy + (j + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
                 // how much grass stands here now (the living cover: bare where dug, coming back as it regrows)
-                const float grass = float(m_cover.Grass(x, y));
+                float grass = float(m_cover.Grass(x, y));
+                // the right-of-way: mown short out to ~15 m each side, thin and worn on the walked shoulder (3-5 m)
+                const float line = LineDistance(x, y);
+                const float mow = line >= 18.0f ? 1.0f : (line <= 14.0f ? 0.4f : 0.4f + 0.6f * (line - 14.0f) / 4.0f);
+                if (line < 5.0f) grass *= AZStd::clamp((line - 3.0f) / 2.0f, 0.0f, 1.0f) * 0.6f + 0.15f;
                 const int clump = int(random() * GrassClumps) % GrassClumps;
                 const float yaw = random() * 6.2831853f, size = (0.7f + random() * 0.6f) * (0.45f + 0.55f * grass);
                 // now and then something else stands here instead, out to about 50 m: wildflowers in patches in the
@@ -735,7 +739,7 @@ namespace IronHorizon
                 {
                     int litter = -1;
                     const double potential = m_cover.Potential(x, y);
-                    if (m_season <= 1 && grass > 0.5f && LitterNoise(x / 22.0f, y / 22.0f) > 0.6f && pick < 0.1f)
+                    if (m_season <= 1 && grass > 0.5f && mow > 0.9f && LitterNoise(x / 22.0f, y / 22.0f) > 0.6f && pick < 0.1f)
                     {
                         litter = int(LitterNoise(x / 60.0f + 17.0f, y / 60.0f) * 3.0f) % 3;
                     }
@@ -777,10 +781,41 @@ namespace IronHorizon
                 desc.m_isRayTracingEnabled = false;
                 auto h = m_meshes->AcquireMesh(desc);
                 m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size),
-                    AZ::Vector3(widen, widen, 1.0f));
+                    AZ::Vector3(widen, widen, mow));
                 patch.handles.push_back(AZStd::move(h));
             }
         }
+    }
+
+    void Forest::AddLine(const AZStd::vector<AZ::Vector3>& points)
+    {
+        constexpr float Cell = 2.0f;
+        const int reach = int(std::ceil(MownReach / Cell));
+        for (const AZ::Vector3& p : points)
+        {
+            const int cx = int(std::floor(p.GetX() / Cell)), cy = int(std::floor(p.GetY() / Cell));
+            for (int j = -reach; j <= reach; ++j)
+            {
+                for (int i = -reach; i <= reach; ++i)
+                {
+                    const float d = std::hypot((cx + i + 0.5f) * Cell - p.GetX(), (cy + j + 0.5f) * Cell - p.GetY());
+                    if (d >= MownReach) continue;
+                    const int64_t key = (int64_t(cy + j) << 32) | uint32_t(cx + i);
+                    auto it = m_lineDistance.find(key);
+                    if (it == m_lineDistance.end()) m_lineDistance.emplace(key, d);
+                    else it->second = AZStd::min(it->second, d);
+                }
+            }
+        }
+        // called at load, before any grass is out, so nothing already showing needs mowing
+    }
+
+    float Forest::LineDistance(float x, float y) const
+    {
+        constexpr float Cell = 2.0f;
+        const int cx = int(std::floor(x / Cell)), cy = int(std::floor(y / Cell));
+        auto it = m_lineDistance.find((int64_t(cy) << 32) | uint32_t(cx));
+        return it == m_lineDistance.end() ? MownReach : it->second;
     }
 
     void Forest::AddBare(float x, float y, float radius)

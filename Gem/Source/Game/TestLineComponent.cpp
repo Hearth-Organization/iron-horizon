@@ -582,6 +582,17 @@ namespace IronHorizon
                 const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
                 const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
                 m_forest->LoadGrass("@projectroot@/Assets/World/grass.bin");
+                {
+                    // the right-of-way along every track: mown short, the shoulder worn
+                    AZStd::vector<AZ::Vector3> line;
+                    const auto add = [&line](const Sim::TrackSpline& t)
+                    {
+                        for (double d = 0; d <= t.Length(); d += 3.0) line.push_back(V(t.At(d).position));
+                    };
+                    add(m_track->Main());
+                    for (int i = 0; i < m_track->SidingCount(); ++i) add(m_track->SidingTrack(i));
+                    m_forest->AddLine(line);
+                }
                 if (!near && !far)
                 {
                     m_forest.reset();
