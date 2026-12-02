@@ -1,8 +1,8 @@
 """Iron Horizon content: writes one part's mesh as a binary glTF (.glb) the engine's asset processor reads.
 
 Plain Python (no Blender), so the drop-in folder works on any PC with the engine's own Python. Positions come in
-Iron Horizon axes (x forward, y left, z up, metres); glTF is y up, so they're written as (x, z, -y), the turn the
-engine undoes on import. Triangles share nothing across parts; normals are given or made flat per triangle.
+Iron Horizon axes (x forward, y left, z up, metres); glTF is y up. Turned half round about z (as the FBX files are)
+and then to y up, they're written as (-x, z, y); the engine's import undoes both (checked in game, Dec 1 2026). Triangles share nothing across parts; normals are given or made flat per triangle.
 """
 import json
 import math
@@ -32,11 +32,12 @@ def _flat_normals(pos, tris):
 
 def write(path, positions, triangles, uvs=None, normals=None, name="part"):
     """positions [(x,y,z)], triangles [(a,b,c)] counter-clockwise seen from outside, uvs [(u,v)] with v up."""
-    pos = [(float(x), float(z), -float(y)) for x, y, z in positions]
+    # turned half round about z first, as Tools/make_world.py turns its FBX files: the engine reads them that way
+    pos = [(-float(x), float(z), float(y)) for x, y, z in positions]
     if normals is None:
         nrm = _flat_normals(pos, triangles)
     else:
-        nrm = [(float(x), float(z), -float(y)) for x, y, z in normals]
+        nrm = [(-float(x), float(z), float(y)) for x, y, z in normals]
         nrm = [(x / (math.sqrt(x * x + y * y + z * z) or 1), y / (math.sqrt(x * x + y * y + z * z) or 1),
                 z / (math.sqrt(x * x + y * y + z * z) or 1)) for x, y, z in nrm]
     tex = [(float(u), 1.0 - float(v)) for u, v in (uvs or [(0.0, 0.0)] * len(pos))]   # glTF's v runs down
