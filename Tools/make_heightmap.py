@@ -30,12 +30,9 @@ def main(pixels=4096):
     pts = mw.line_points()
     m = mw.Mountain(pts)
     spans = m.tunnels()
-    block = 480.0 * 4
-    lo = np.floor((pts[:, :2].min(0) - 2400) / block) * block
-    hi = np.ceil((pts[:, :2].max(0) + 2400) / block) * block
+    lo, size, cell = mw.heightmap_grid(pts, pixels)   # each pixel covers a cell; its height is taken at its middle
+    hi = lo + size
     nx = ny = int(pixels)
-    size = hi - lo
-    cell = float(size[0]) / nx                # each pixel covers a cell; its height is taken at the cell's middle
     print("area %.0f x %.0f m, %d x %d cells of %.1f m, tunnels %d" % (hi[0] - lo[0], hi[1] - lo[1], nx, ny, cell, len(spans)),
           flush=True)
     xs = lo[0] + (np.arange(nx) + 0.5) * cell

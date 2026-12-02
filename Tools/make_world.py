@@ -247,6 +247,7 @@ MIN_TUNNEL = 60.0
 CROWN = 7.2              # tunnel crown above the top of rail
 PORTAL_HEIGHT = 13.0     # a headwall's top above the top of rail
 PORTAL_THICK = 2.4       # a headwall's thickness, its middle at the mouth
+PORTAL_WIDTH = 9.0       # a headwall's half width
 HALF_WIDTH = 2.9
 
 
@@ -388,7 +389,9 @@ class Mountain:
             in_tunnel |= (st > s0) & (st < s1) & (dist < 80.0)   # over the bore only, not out to the edge
         # The mountain starts right behind each headwall (whose middle is at the mouth) and is never thinner over the
         # bore than the headwall is tall, so the wall's top meets rock and nothing shows through.
-        h = np.where(in_tunnel, np.maximum(nat, z + PORTAL_HEIGHT + 0.5), h)
+        # Out to the sides it falls away like a ridge, so low ground beside the hill isn't lifted.
+        cover = z + PORTAL_HEIGHT + 0.5 - np.maximum(dist - (PORTAL_WIDTH + 3.0), 0) * 1.2
+        h = np.where(in_tunnel, np.maximum(nat, cover), h)
         return h, dist, z, st
 
 
@@ -536,7 +539,7 @@ def tunnel_models(pts, m, spans):
             fwd /= np.linalg.norm(fwd)
             side = np.array([-fwd[1], fwd[0], 0.0])
             local = []
-            W, H, T = 9.0, PORTAL_HEIGHT, PORTAL_THICK
+            W, H, T = PORTAL_WIDTH, PORTAL_HEIGHT, PORTAL_THICK
             def put(y0, y1, z0, z1):
                 local.append((y0, y1, z0, z1))
             put(-W, -HALF_WIDTH, -3.0, H)
@@ -558,15 +561,63 @@ def tunnel_models(pts, m, spans):
             wall.save("Tunnels", f"Tunnel{n + 1}_Portal{end}")
 
 
+HEIGHTMAP_PIXELS = 4096   # the terrain's height map, pixels across (Tools/make_heightmap.py)
+
+
+def heightmap_grid(pts, pixels=HEIGHTMAP_PIXELS):
+    """Where the terrain's height map lies: its south-west corner, size and cell (each pixel's height is taken at its
+    cell's middle)."""
+    block = 480.0 * 4
+    lo = np.floor((pts[:, :2].min(0) - 2400) / block) * block
+    hi = np.ceil((pts[:, :2].max(0) + 2400) / block) * block
+    return lo, hi - lo, float(hi[0] - lo[0]) / pixels
+
+
+def terrain_surface(P, m, spans, pts):
+    """The terrain's own surface at points P, as the engine draws it from the height map (bilinear between the cell
+    middles), so the fine pieces can meet it exactly."""
+    lo, _, cell = heightmap_grid(pts)
+    f = (P - lo) / cell - 0.5
+    i = np.floor(f)
+    t = f - i
+    corners = [(0, 0), (1, 0), (0, 1), (1, 1)]
+    Q = np.concatenate([lo + (i + np.array(c) + 0.5) * cell for c in corners])
+    hq = m.ground(Q, spans)[0].reshape(4, len(P))
+    a, b, c, d = hq
+    return (a * (1 - t[:, 0]) + b * t[:, 0]) * (1 - t[:, 1]) + (c * (1 - t[:, 0]) + d * t[:, 0]) * t[:, 1]
+
+
 MOUTH_CELL = 0.5          # the fine ground round each tunnel mouth
+MOUTH_BLEND = 6.0         # its last this-many metres blend into the terrain round it
 MOUTH_ALONG = (-18.0, 14.0)   # from this far out in front of the headwall to this far in behind it
 MOUTH_SIDE = 46.0         # and this far either side of the line
 
 
+def value_noise3(P, seed, scale):
+    """Smooth 3D value noise, about -1..1, at points P (n x 3)."""
+    rng = np.random.default_rng(seed)
+    lattice = rng.uniform(-1, 1, (64, 64, 64))
+    g = P / scale + rng.uniform(0, 64, 3)
+    i = np.floor(g).astype(int)
+    f = g - i
+    f = f * f * (3 - 2 * f)
+    out = 0.0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                wgt = (f[:, 0] if dx else 1 - f[:, 0]) * (f[:, 1] if dy else 1 - f[:, 1]) * (f[:, 2] if dz else 1 - f[:, 2])
+                out = out + wgt * lattice[(i[:, 0] + dx) % 64, (i[:, 1] + dy) % 64, (i[:, 2] + dz) % 64]
+    return out
+
+
 def mouth_grounds(pts, m, spans):
-    """A fine piece of ground round each tunnel mouth: the rock cut ends in a sheer face over the headwall, which the
-    terrain's 4 m grid can't draw. The terrain leaves a hole where each piece lies (its box, along the world's axes),
-    written to Assets/Models/Tunnels/mouths.json for Tools/make_heightmap.py. Returns the pieces made."""
+    """The ground round each tunnel mouth, built as a real volume of rock and earth (not a height map) and meshed:
+    the rock cut ends in a blasted face over the headwall, with ledges, lumps and overhangs, the bore cut through
+    it. The first piece of the real volumetric ground (plan item 10). The terrain leaves a hole where each piece
+    lies (its box, along the world's axes), written to Assets/Models/Tunnels/mouths.json for
+    Tools/make_heightmap.py. Returns the pieces made."""
+    from skimage.measure import marching_cubes
+    c_ = MOUTH_CELL
     made = []
     for n, (s0, s1) in enumerate(spans):
         for end, s, inward in (("A", s0, 1), ("B", s1, -1)):
@@ -578,56 +629,78 @@ def mouth_grounds(pts, m, spans):
                 for w in (-1, 1):
                     corners.append(p[:2] + side * w * MOUTH_SIDE)
             c = np.array(corners)
-            x0, y0 = np.floor(c.min(0) / MOUTH_CELL) * MOUTH_CELL
-            x1, y1 = np.ceil(c.max(0) / MOUTH_CELL) * MOUTH_CELL
-            xs = np.arange(x0, x1 + 1e-6, MOUTH_CELL)
-            ys = np.arange(y0, y1 + 1e-6, MOUTH_CELL)
+            x0, y0 = np.floor(c.min(0) / c_) * c_
+            x1, y1 = np.ceil(c.max(0) / c_) * c_
+            xs = np.arange(x0, x1 + 1e-6, c_)
+            ys = np.arange(y0, y1 + 1e-6, c_)
             nx, ny = len(xs), len(ys)
             X, Y = np.meshgrid(xs, ys, indexing="ij")
             P = np.stack([X.ravel(), Y.ravel()], 1)
-            h, dist, z, st = m.ground(P, spans)
-            Z = h.reshape(nx, ny)
-            D, S, ZR = dist.reshape(nx, ny), st.reshape(nx, ny), z.reshape(nx, ny)
-            gx, gy = np.gradient(Z, MOUTH_CELL, MOUTH_CELL)
-            nrm = np.stack([-gx, -gy, np.ones_like(Z)], -1)
-            nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
-            verts = [(xs[a], ys[b], Z[a, b]) for a in range(nx) for b in range(ny)]
-            uvs = [(xs[a] / 4.0, ys[b] / 4.0) for a in range(nx) for b in range(ny)]
-            normals = [tuple(nrm[a, b]) for a in range(nx) for b in range(ny)]
-            snow, rock = [], []
-            for a in range(nx - 1):
-                for b in range(ny - 1):
-                    v0 = a * ny + b
-                    for tri in ((v0, v0 + ny, v0 + ny + 1), (v0, v0 + ny + 1, v0 + 1)):
-                        ij = [(i // ny, i % ny) for i in tri]
-                        zs = [Z[i] for i in ij]
-                        # the step up from the shelf to the mountain, where it crosses the bore, sits inside the
-                        # headwall (which covers it from the front and above): left out so the bore stays open
-                        if max(zs) - min(zs) > 2.0 and all(D[i] < HALF_WIDTH + 0.6 and abs(S[i] - s) < PORTAL_THICK / 2 + 0.6
-                                                           for i in ij):
-                            continue
-                        steep = (max(zs) - min(zs)) / MOUTH_CELL
-                        (rock if steep > 0.95 else snow).append(tri)
-            # a skirt round the edge hides any seam with the terrain round it
-            skirt = []
-            edges = [(a * ny, (a + 1) * ny) for a in range(nx - 1)] + \
-                    [(a * ny + ny - 1, (a + 1) * ny + ny - 1) for a in range(nx - 1)] + \
-                    [(b, b + 1) for b in range(ny - 1)] + [((nx - 1) * ny + b, (nx - 1) * ny + b + 1) for b in range(ny - 1)]
-            for p_, q in edges:
-                k = len(verts)
-                verts += [(verts[p_][0], verts[p_][1], verts[p_][2] - 4), (verts[q][0], verts[q][1], verts[q][2] - 4)]
-                uvs += [uvs[p_], uvs[q]]
-                normals += [normals[p_], normals[q]]
-                skirt += [(p_, q, k + 1, k), (p_, k, k + 1, q)]
+            # the columns: the ground with the tunnel's mountain over it, without it (the cut), and the terrain's own
+            h_full, dist, zr, st = m.ground(P, spans)
+            h_out = m.ground(P, [])[0]
+            terr = terrain_surface(P, m, spans, pts)
+            edge = np.minimum.reduce([P[:, 0] - x0, x1 - P[:, 0], P[:, 1] - y0, y1 - P[:, 1]])
+            w = np.clip(edge / MOUTH_BLEND, 0, 1)
+            w = w * w * (3 - 2 * w)
+            gx, gy = np.gradient(h_out.reshape(nx, ny), c_, c_)
+            slope = np.hypot(gx, gy).ravel()
+            z0 = float(min(terr.min(), h_out.min())) - 4.0
+            z1 = float(max(terr.max(), h_full.max())) + 4.0
+            zs = np.arange(z0, z1 + 1e-6, c_)
+            nz = len(zs)
+            vol = np.empty((nx * ny, nz), np.float32)
+            # how far in behind the mouth, measured straight along the line there (the stations of the nearest
+            # point come in steps, which would set the face in steps too)
+            pm, dm = station_point(pts, s)
+            fm = np.array([dm[0], dm[1]]) / np.hypot(dm[0], dm[1])
+            behind = inward * ((P - pm[:2]) @ fm)
+            for k, zk in enumerate(zs):
+                Q = np.column_stack([P, np.full(len(P), zk)])
+                rough = value_noise3(Q, 21, 3.5) * 0.7 + value_noise3(Q, 22, 1.2) * 0.3
+                zrel = zk - zr
+                # the cut's sides: blasted rock where steep
+                d_out = h_out - zk + rough * 0.6 * np.clip((slope - 0.9) / 0.6, 0, 1) * np.minimum(slope, 3.0)
+                # the face over the mouth: never in front of the headwall where the wall stands against it
+                at_wall = (dist < PORTAL_WIDTH + 0.5) & (zrel < PORTAL_HEIGHT + 0.3)
+                # benches every few metres up where the face was blasted in lifts, lumps and hollows over them
+                lift = (zrel / 4.2) % 1.0
+                bench = np.clip((lift - 0.8) / 0.2, 0, 1) * 1.1
+                big = value_noise3(Q, 23, 7.0)
+                face_rough = rough * 1.3 + big * 1.4 + bench
+                off = np.where(at_wall, PORTAL_THICK / 2 + 0.05 + np.abs(rough) * 0.3, PORTAL_THICK / 2 + 0.4 + face_rough)
+                d_face = np.minimum(h_full - zk, behind - off)
+                d = np.maximum(d_out, d_face)
+                # the bore, cut through from the headwall's face in
+                arch = np.where(dist < HALF_WIDTH + 0.3,
+                                4.6 + (CROWN - 4.6) * np.sqrt(np.clip(1 - (dist / (HALF_WIDTH + 0.3)) ** 2, 0, 1)), -9.0)
+                bore = np.minimum.reduce([HALF_WIDTH + 0.3 - dist, arch + 0.3 - zrel, zrel + FORMATION_DROP + 0.05,
+                                          behind + PORTAL_THICK / 2])
+                d = np.minimum(d, -bore)
+                vol[:, k] = w * d + (1 - w) * (terr - zk)
+            vol = vol.reshape(nx, ny, nz)
+            verts, faces, normals, _ = marching_cubes(vol, level=0.0, spacing=(c_, c_, c_), gradient_direction="descent")
+            verts = verts + np.array([x0, y0, z0])
+            # keep the faces turned outward (to the air)
+            fn = np.cross(verts[faces[:, 1]] - verts[faces[:, 0]], verts[faces[:, 2]] - verts[faces[:, 0]])
+            if (np.einsum("ij,ij->i", fn, normals[faces[:, 0]]) < 0).mean() > 0.5:
+                faces = faces[:, ::-1]
+                fn = -fn
+            up = fn[:, 2] / (np.linalg.norm(fn, axis=1) + 1e-12)
+            steep_v = np.abs(normals[:, 2]) < 0.6
+            uvs = [((v[0] + v[1]) * 0.7071 / 4.0, v[2] / 4.0) if st_ else (v[0] / 4.0, v[1] / 4.0)
+                   for v, st_ in zip(verts, steep_v)]
+            vlist = [tuple(map(float, v)) for v in verts]
+            snow = [tuple(map(int, f)) for f, u in zip(faces, up) if u > 0.72]
+            rock = [tuple(map(int, f)) for f, u in zip(faces, up) if u <= 0.72]
             name = f"Tunnel{n + 1}_Mouth{end}"
             if snow:
-                export("Tunnels", name + "_Snow", verts, snow + skirt, uvs, smooth=True, normals=normals)
+                export("Tunnels", name + "_Snow", vlist, snow, uvs, smooth=True)
             if rock:
-                export("Tunnels", name + "_Rock", verts, rock, uvs, smooth=True, normals=normals)
-            zr = float(ZR[nx // 2, ny // 2])
+                export("Tunnels", name + "_Rock", vlist, rock, uvs, smooth=True)
             made.append({"name": name.lower(), "snow": bool(snow), "rock": bool(rock),
-                         "min": [float(x0) + 1.0, float(y0) + 1.0, round(float(Z.min()) - 20.0, 2)],
-                         "max": [float(x1) - 1.0, float(y1) - 1.0, round(float(Z.max()) + 20.0, 2)]})
+                         "min": [float(x0) + 1.0, float(y0) + 1.0, round(z0 - 20.0, 2)],
+                         "max": [float(x1) - 1.0, float(y1) - 1.0, round(z1 + 20.0, 2)]})
     json.dump(made, open(MODELS / "Tunnels" / "mouths.json", "w"), indent=1)
     return made
 
