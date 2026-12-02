@@ -87,11 +87,11 @@ def main(pixels=4096, masks_only=False):
         return out
     dry = np.clip(noise(201, 260) * 1.5 + 0.2 - mf.smooth((inside + 300.0) / 300.0) * 0.6, 0, 1)
     # and smaller patches of each inside the big ones, and steep sunny slopes drier
-    dry = np.clip(dry + 0.35 * noise(206, 60) + 0.25 * mf.smooth((steep - 0.3) / 0.4), 0, 1)[..., None]
+    dry = np.clip(dry + 0.35 * noise(206, 60) + 0.12 * mf.smooth((steep - 0.35) / 0.4), 0, 1)[..., None]
     # Grass seen from afar is the blades, not the soil between them (which is what the close-up scan's average is:
-    # it gave khaki-brown meadows): real summer mountain meadows, lush green to dry gold (sRGB 86,104,48 / 140,128,78)
+    # it gave khaki-brown meadows): real summer mountain meadows, lush green to dry gold (sRGB 86,104,48 / 124,118,66)
     lin = lambda r, g, b: (np.array([r, g, b], np.float32) / 255) ** 2.2
-    meadow_c = lin(86, 104, 48) * (1 - dry) + lin(140, 128, 78) * dry
+    meadow_c = lin(86, 104, 48) * (1 - dry) + lin(124, 118, 66) * dry
     # a forest from afar is mostly canopy (dark green) with the floor showing through the gaps
     canopy = np.array([0.035, 0.06, 0.03], np.float32)
     thick = np.clip(density, 0, 1)[..., None]

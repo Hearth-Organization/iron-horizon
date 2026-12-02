@@ -15,7 +15,7 @@
         "roughness.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/mossy_rock/mossy_rock_ao.png",
         "parallax.textureMap": "../Textures/Scanned/mossy_rock/mossy_rock_disp.png",
-        "parallax.factor": 0.05,
+        "parallax.factor": 0.015,
         "metallic.factor": 0.0,
         "uv.tileU": 0.3333,
         "uv.tileV": 0.3333

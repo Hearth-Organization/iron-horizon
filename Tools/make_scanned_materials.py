@@ -26,7 +26,7 @@ SURFACES = {
     "TerrainForestSummer": ("forest_leaves_04", 0.03),
     "TerrainForestAutumn": ("leaves_forest_ground", 0.03),
     "TerrainShore": ("river_small_rocks", 0.04),
-    "TerrainRock": ("mossy_rock", 0.05),
+    "TerrainRock": ("mossy_rock", 0.015),
     "TerrainSnow": ("snow_02", 0.015),
 }
 
