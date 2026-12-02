@@ -19,6 +19,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ace  # noqa: E402
 import msts  # noqa: E402
 
 UNITS = {
@@ -134,7 +135,7 @@ def main(vehicle_file, out_root):
                 src = os.path.join(folder, hits[0]) if hits else None
             if src:
                 png = slug(os.path.splitext(tex)[0]) + ".png"
-                with Image.open(src) as im:
+                with ace.open_texture(src) as im:
                     im.save(os.path.join(out, png))
                 values["baseColor.textureMap"] = "../" + png    # materials sit in materials/, a folder below
 

@@ -83,6 +83,15 @@ def parse(text):
     return root
 
 
+def load_tree(path):
+    """A .s shape, text or binary, as a Node tree."""
+    raw = open(path, "rb").read()
+    import msts_binary
+    if msts_binary.is_binary(raw):
+        return msts_binary.parse(raw)
+    return parse(read_text(path))
+
+
 def to_ours(x, y, z):
     return (z, -x, y)
 
@@ -110,7 +119,7 @@ def apply(m, p):
 class Shape:
     def __init__(self, path):
         self.path = path
-        tree = parse(read_text(path))
+        tree = load_tree(path)
         shape = tree.node("shape") or tree
         self.points = [n.floats() for n in shape.node("points").nodes("point")]
         self.uvs = [n.floats() for n in shape.node("uv_points").nodes("uv_point")]
