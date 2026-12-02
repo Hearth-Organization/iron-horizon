@@ -88,7 +88,7 @@
                             ],
                             "FogStartDistance": 1500.0,
                             "FogEndDistance": 30000.0,
-                            "FogDensity": 0.5,
+                            "FogDensity": 0.35,
                             "UseNoiseTextureShaderOption": false,
                             "EnableFogLayerShaderOption": false
                         }
@@ -333,7 +333,8 @@
                                     "subId": 2000
                                 },
                                 "assetHint": "lightingpresets/highcontrast/goegap_4k_iblglobalcm_iblspecular.exr.streamingimage"
-                            }
+                            },
+                            "exposure": 1.0
                         }
                     }
                 },

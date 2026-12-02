@@ -817,7 +817,10 @@ def materials():
     material("DieselStripe", None, (0.85, 0.80, 0.62), rough=0.45)
     material("DieselGrille", None, (0.05, 0.055, 0.06), rough=0.6, metal=0.4)
     material("DieselFrame", None, (0.02, 0.02, 0.02), rough=0.7)
-    material("DieselGlass", None, (0.01, 0.015, 0.02), rough=0.08, metal=0.0)
+    # see-through cab glass (the engineer has to see the road): a light tint, reflections kept
+    material("DieselGlass", None, (0.02, 0.03, 0.035), rough=0.05, metal=0.0,
+             extra={"opacity.mode": "Blended", "opacity.factor": 0.14, "opacity.alphaSource": "None",
+                    "opacity.alphaAffectsSpecular": 1.0, "general.doubleSided": True})
     material("StockTruck", None, (0.03, 0.028, 0.026), rough=0.8, metal=0.3)
     material("SteamBody", None, (0.018, 0.018, 0.02), rough=0.38)
     material("SteamSmokebox", None, (0.20, 0.20, 0.21), rough=0.65, metal=0.2)
