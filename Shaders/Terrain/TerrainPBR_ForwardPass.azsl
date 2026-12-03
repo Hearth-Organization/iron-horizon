@@ -107,6 +107,58 @@ void GatherSurfaceDataFromClipmaps(
 
 }
 
+// Iron Horizon: depth on the ground up close (parallax occlusion mapping on the detail height). The pixel's view ray
+// is marched down into the ground's own height (stones, clods, roots, leaf litter) and the ground is read where the
+// ray first meets it, so pebbles stand up and hide what's behind them as the camera moves. Only near the camera.
+float IH_DetailHeight(float2 position, float detailFactor)
+{
+    float3 c = float3(0, 0, 0);
+    float3 n = float3(0, 0, 1);
+    bool has = false;
+    DetailSurface d = GetDefaultDetailSurface();
+    if (o_useClipmap)
+    {
+        GatherSurfaceDataFromClipmaps(position, detailFactor, c, n, has, d);
+    }
+    else
+    {
+        GatherSurfaceDataFromMaterials(position, detailFactor, c, n, has, d);
+    }
+    // the detail height is in metres (the materials' parallax factor, 0.015-0.04 m); 0..1 across 4 cm
+    return has ? saturate(d.m_height / 0.04) : 0.5;
+}
+
+float2 IH_Parallax(float2 position, float3 toEye, float viewDistance, float detailFactor)
+{
+    const float Near = 18.0;          // metres: full depth up to here, fading out by Near + 6
+    const float Depth = 0.04;         // metres from the highest stone to the lowest hollow
+    const int Steps = 8;
+    float fade = saturate((Near + 6.0 - viewDistance) / 6.0);
+    if (fade <= 0.0 || detailFactor >= 1.0)
+    {
+        return position;
+    }
+    float3 v = normalize(toEye);
+    float2 slope = -v.xy / max(v.z, 0.3) * Depth * fade;   // ground shift for the full depth, kept sane at low angles
+    float stepDepth = 1.0 / Steps;
+    float rayDepth = 0.0;
+    float2 offset = float2(0, 0);
+    float surfaceDepth = 1.0 - IH_DetailHeight(position, detailFactor);
+    float prevRay = 0.0, prevSurface = surfaceDepth;
+    [loop] for (int i = 0; i < Steps && rayDepth < surfaceDepth; ++i)
+    {
+        prevRay = rayDepth;
+        prevSurface = surfaceDepth;
+        rayDepth += stepDepth;
+        offset = slope * rayDepth;
+        surfaceDepth = 1.0 - IH_DetailHeight(position + offset, detailFactor);
+    }
+    // between the last two steps, where the ray crossed the ground
+    float before = prevSurface - prevRay, after = rayDepth - surfaceDepth;
+    float t = saturate(before / max(before + after, 1e-4));
+    return position + slope * lerp(prevRay, rayDepth, t);
+}
+
 ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
 {
     float3 views[MAX_SHADING_VIEWS];
@@ -132,12 +184,14 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
         // Clipmap has a max render distance. The true fade distance should be the min.
         float detailFadeDistance = min(TerrainMaterialSrg::m_detailFadeDistance, TerrainSrg::m_clipmapData.m_detailClipmapMaxRenderRadius - TerrainMaterialSrg::m_detailFadeLength);
         detailFactor = saturate((viewDistance - detailFadeDistance) / max(TerrainMaterialSrg::m_detailFadeLength, EPSILON));
-        GatherSurfaceDataFromClipmaps(surface.position.xy, detailFactor, macroColor, macroNormal, hasDetailSurface, detailSurface);
+        float2 groundAt = IH_Parallax(surface.position.xy, ViewSrg::m_worldPosition - surface.position, viewDistance, detailFactor);
+        GatherSurfaceDataFromClipmaps(groundAt, detailFactor, macroColor, macroNormal, hasDetailSurface, detailSurface);
     }
     else
     {
         detailFactor = saturate((viewDistance - TerrainMaterialSrg::m_detailFadeDistance) / max(TerrainMaterialSrg::m_detailFadeLength, EPSILON));
-        GatherSurfaceDataFromMaterials(surface.position.xy, detailFactor, macroColor, macroNormal, hasDetailSurface, detailSurface);
+        float2 groundAt = IH_Parallax(surface.position.xy, ViewSrg::m_worldPosition - surface.position, viewDistance, detailFactor);
+        GatherSurfaceDataFromMaterials(groundAt, detailFactor, macroColor, macroNormal, hasDetailSurface, detailSurface);
     }
 
     const float macroRoughness = 1.0;

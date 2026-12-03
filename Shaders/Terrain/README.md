@@ -10,4 +10,7 @@ first). Changes (each marked "Iron Horizon"):
   its own ambient occlusion; and most of the colour is taken out of the sky light the ground gets (the probe's deep
   blue overhead made shaded forest floor navy).
 
+- `TerrainPBR_ForwardPass.azsl` `IH_Parallax`: depth on the ground up close (parallax occlusion mapping on the
+  detail height, 8 steps, out to ~24 m), so stones and clods stand up from the ground.
+
 To take an engine update: copy the folder again and re-apply those changes.
