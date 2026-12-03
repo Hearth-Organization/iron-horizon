@@ -21,10 +21,6 @@
 
 option bool o_debugTerrainLodLevels = false;
 
-// Iron Horizon: the seasons on the ground, set for the whole game by its calendar (TestLineComponent, through the
-// shader system's global options): how much snow lies, and how far the grass has turned to straw.
-option enum class IHSnow {None, Light, Half, Most, Full} o_ihSnow = IHSnow::None;
-option enum class IHAutumn {None, Light, Half, Most, Full} o_ihAutumn = IHAutumn::None;
 
 struct VSOutput
 {
@@ -164,15 +160,10 @@ float2 IH_Parallax(float2 position, float3 toEye, float viewDistance, float deta
     return position + slope * lerp(prevRay, rayDepth, t);
 }
 
-float IH_SnowAmount()
-{
-    return o_ihSnow == IHSnow::Full ? 1.0 : o_ihSnow == IHSnow::Most ? 0.75 : o_ihSnow == IHSnow::Half ? 0.5 : o_ihSnow == IHSnow::Light ? 0.25 : 0.0;
-}
-
-float IH_AutumnAmount()
-{
-    return o_ihAutumn == IHAutumn::Full ? 1.0 : o_ihAutumn == IHAutumn::Most ? 0.75 : o_ihAutumn == IHAutumn::Half ? 0.5 : o_ihAutumn == IHAutumn::Light ? 0.25 : 0.0;
-}
+// The season amounts come from the terrain's material (TerrainMaterialSrg m_ihSnow, m_ihAutumn), which the game's
+// calendar sets (TestLineComponent).
+float IH_SnowAmount() { return saturate(TerrainMaterialSrg::m_ihSnow); }
+float IH_AutumnAmount() { return saturate(TerrainMaterialSrg::m_ihAutumn); }
 
 // The ground's colour for the season: green grass turns to straw in autumn; snow settles on the flatter ground first
 // (in patches as it starts and as it melts), then covers all but the steep rock.

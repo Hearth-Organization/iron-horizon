@@ -7,6 +7,7 @@
 // independent, dynamic, sand, horn, bell, lights) or easy controls (one speed lever, one brake), with cab, chase and
 // lineside cameras and a HUD.
 
+#include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Component/Component.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Component/TickBus.h>
@@ -121,7 +122,8 @@ namespace IronHorizon
         double m_day = 180;                      // game days since 1 January of year 0 (the living ground grows by it)
         double m_seasonSeconds = 0;              // ih_seasons: real seconds a season lasts (0: the calendar only moves with the clock)
         int m_shownSeason = 1;                   // the season the trees and grass are wearing
-        int m_groundSnow = -1, m_groundAutumn = -1;   // the ground's season levels last given to the terrain shader (0-4)
+        float m_groundSnow = -1, m_groundAutumn = -1;  // the ground's season last given to the terrain's material (0-1)
+        AZ::Data::Instance<AZ::RPI::Material> m_terrainMaterial;   // the terrain's shared material (its season settings)
         bool m_skyDirty = true;
         float m_skyWait = 0;
         bool m_lightsOn = true;

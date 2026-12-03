@@ -39,4 +39,8 @@ ShaderResourceGroup TerrainMaterialSrg : SRG_PerMaterial
     float m_detailTextureMultiplier;
     float m_detailFadeDistance;
     float m_detailFadeLength;
+
+    // Iron Horizon: the ground's season, set by the game's calendar on the terrain's shared material (0-1)
+    float m_ihSnow;
+    float m_ihAutumn;
 }
