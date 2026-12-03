@@ -756,6 +756,10 @@ namespace IronHorizon
                     {
                         litter = int(LitterNoise(x / 60.0f + 17.0f, y / 60.0f) * 3.0f) % 3;
                     }
+                    else if (line > 3.2f && line < 6.0f && pick < 0.12f * (6.0f - line) / 2.8f)
+                    {
+                        litter = 3 + int(random() * 3.0f) % 3;   // ballast spilled off the shoulder into the grass
+                    }
                     else if (potential < 0.4 && pick < 0.03f * (1.0f - float(potential)))
                     {
                         litter = 3 + int(random() * 5.0f) % 5;
