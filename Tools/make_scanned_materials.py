@@ -45,7 +45,14 @@ def detail_map(name):
     # the engine blends in display (sRGB) values, so mid grey is sRGB 128 and the ratio is taken in those values too
     a = np.asarray(Image.open(SCAN / name / f"{name}_diff.png").convert("RGB"), np.float32) / 255
     blur = np.stack([gaussian_filter(a[..., c], a.shape[0] / 6, mode="wrap") for c in range(3)], -1)
-    b = np.clip(0.5 * a / np.maximum(blur, 1e-3), 0, 1)
+    # mostly the light and dark (one ratio for all three colours), with only a little of the scan's own colour on top:
+    # a ratio per colour blew up where the blurred colour had little of it (blue, over grass) and painted pale blades
+    # lilac-blue (Dec 2)
+    lum = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    ratio_l = (a @ lum) / np.maximum(blur @ lum, 1e-3)
+    ratio_c = a / np.maximum(blur, 1e-3)
+    ratio = ratio_l[..., None] * np.clip(ratio_c / np.maximum(ratio_l[..., None], 1e-3), 0.85, 1.15)
+    b = np.clip(0.5 * ratio, 0, 1)
     Image.fromarray((b * 255 + 0.5).astype(np.uint8)).save(out)
     return out
 
