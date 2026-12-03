@@ -119,6 +119,8 @@ namespace IronHorizon
         double m_hours = 6.4;                    // time of day, solar hours (ih_time)
         double m_hourRate = 0;                   // game hours per real second (0: the clock stands still)
         double m_day = 180;                      // game days since 1 January of year 0 (the living ground grows by it)
+        double m_seasonSeconds = 0;              // ih_seasons: real seconds a season lasts (0: the calendar only moves with the clock)
+        int m_shownSeason = 1;                   // the season the trees and grass are wearing
         bool m_skyDirty = true;
         float m_skyWait = 0;
         bool m_lightsOn = true;

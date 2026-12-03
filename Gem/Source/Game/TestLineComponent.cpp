@@ -94,6 +94,7 @@ namespace IronHorizon
         void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
         void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
+        void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
@@ -110,6 +111,9 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin]: every tree out to near, one in thin out to far (crowns only)");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_seasons", SeasonsCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_seasons <seconds per season>: the year runs by in real time (60: a minute a season), the trees and grass "
+            "turning with it; 0 stops it");
         AZ_CONSOLEFREEFUNC("ih_grow", Grow, AZ::ConsoleFunctorFlags::Null, "ih_grow <days>: move the calendar on (the grass grows back where it was dug)");
         AZ_CONSOLEFREEFUNC("ih_clear", Clear, AZ::ConsoleFunctorFlags::Null,
             "ih_clear <radius m> [m ahead of the train] [m to the side]: bare the ground there (as if dug), to watch it green over");
@@ -304,10 +308,17 @@ namespace IronHorizon
                 if (args[0] == names[i]) season = i;
             }
             if (m_forest) m_forest->SetSeason(season);
+            m_shownSeason = AZ::GetClamp(season, 0, 3);
             // the calendar goes to the middle of that season (the living ground grows by it)
             static const double middle[] = {120, 196, 288, 15};
             m_day = std::floor(m_day / 365.0) * 365.0 + middle[AZ::GetClamp(season, 0, 3)];
             AZ_Printf("IronHorizon", "ih_season: %s", names[AZ::GetClamp(season, 0, 3)]);
+        }
+        else if (name == "ih_seasons")
+        {
+            m_seasonSeconds = args.empty() ? 60.0 : AZ::GetClamp(std::atof(args[0].c_str()), 0.0, 3600.0);
+            AZ_Printf("IronHorizon", "ih_seasons: %s", m_seasonSeconds > 0
+                ? AZStd::string::format("a season every %.0f s", m_seasonSeconds).c_str() : "off");
         }
         else if (name == "ih_grow")
         {
@@ -1338,6 +1349,21 @@ namespace IronHorizon
         if (!m_photoreal)
         {
             m_photoreal = Photoreal::Apply(m_environment, RayTracing::IsOn(), true);
+        }
+        // the seasons in real time (ih_seasons): the calendar runs a season every m_seasonSeconds, and the trees and
+        // grass change when the calendar crosses into the next season (spring from 20 March, summer 21 June, autumn
+        // 22 September, winter 21 December); the living ground grows and rests by the same calendar
+        if (m_seasonSeconds > 0)
+        {
+            m_day += dt * (365.0 / 4.0) / m_seasonSeconds;
+            const double d = std::fmod(m_day, 365.0);
+            const int season = d >= 79 && d < 172 ? 0 : (d >= 172 && d < 265 ? 1 : (d >= 265 && d < 355 ? 2 : 3));
+            if (season != m_shownSeason)
+            {
+                m_shownSeason = season;
+                if (m_forest) m_forest->SetSeason(season);
+                AZ_Printf("IronHorizon", "season: %s (day %.0f)", season == 0 ? "spring" : season == 1 ? "summer" : season == 2 ? "autumn" : "winter", d);
+            }
         }
         // the time of day: the clock runs at m_hourRate; the sky is worked out again a few times a second at most
         if (m_hourRate != 0)
