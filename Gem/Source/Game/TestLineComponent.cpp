@@ -10,6 +10,7 @@
 #include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
 #include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Scene.h>
+#include <Atom/RPI.Public/RenderPipeline.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Asset/AssetManagerBus.h>
 #include <AzCore/std/sort.h>
@@ -103,6 +104,7 @@ namespace IronHorizon
         void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
         void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
         void FpsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_fps", a); }
+        void AaCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_aa", a); }
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
@@ -119,6 +121,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin] [stand-ins from m]: every tree out to near, one in thin out to far (crowns only), flat stand-ins beyond");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_aa", AaCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_aa <TAA|SMAA|MSAA>: how edges are smoothed (TAA, the default, also smooths leaves, grass and thin wires)");
         AZ_CONSOLEFREEFUNC("ih_fps", FpsCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_fps: frames a second over the last 10 s (average, the slowest 1% of frames, the slowest frame)");
         AZ_CONSOLEFREEFUNC("ih_seasons", SeasonsCmd, AZ::ConsoleFunctorFlags::Null,
@@ -323,6 +327,19 @@ namespace IronHorizon
             static const double middle[] = {120, 196, 288, 15};
             m_day = std::floor(m_day / 365.0) * 365.0 + middle[AZ::GetClamp(season, 0, 3)];
             AZ_Printf("IronHorizon", "ih_season: %s", names[AZ::GetClamp(season, 0, 3)]);
+        }
+        else if (name == "ih_aa")
+        {
+            const AZStd::string method = args.empty() ? "TAA" : args[0];
+            bool done = false;
+            if (AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()))
+            {
+                if (auto pipeline = scene->GetDefaultRenderPipeline())
+                {
+                    done = pipeline->SetActiveAAMethod(method);
+                }
+            }
+            AZ_Printf("IronHorizon", "ih_aa: %s %s", method.c_str(), done ? "on" : "not available");
         }
         else if (name == "ih_fps")
         {
@@ -609,6 +626,12 @@ namespace IronHorizon
         // The forests (Tools/make_forest.py), streamed round the camera.
         if (AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()))
         {
+            // smooth edges with TAA: leaves, grass blades, rails and wires shimmer and stair-step without it
+            // (the pipeline's default, MSAA, can't smooth the cut-out edges of leaves and grass)
+            if (auto pipeline = scene->GetDefaultRenderPipeline())
+            {
+                pipeline->SetActiveAAMethod("TAA");
+            }
             if (auto* meshes = scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>())
             {
                 // tens of thousands of the same few trees: drawn instanced, as many as share a model in one go

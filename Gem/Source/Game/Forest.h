@@ -84,7 +84,7 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
         bool m_ready = false;
         int m_season = 1;
-        float m_near = 550.0f, m_far = 1500.0f;
+        float m_near = 400.0f, m_far = 900.0f;   // Dec 3: was 550 / 1500 (60 fps minimum)
         int m_thin = 4;
         // how soon trees step down to their simpler models (Atom's LOD quality decay, 0-1: higher is sooner) and the
         // smallest a tree may be on screen before it isn't drawn at all; ih_forest lod <decay> [cover px] tunes them
@@ -126,6 +126,6 @@ namespace IronHorizon
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         AZStd::unordered_map<int64_t, float> m_lineDistance;   // 2 m cells near the track: distance to its centre
-        float m_farStart = 1250.0f, m_farEnd = 9000.0f;   // stand-ins from here (nearest edge of a cell) out to here
+        float m_farStart = 700.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
     };
 }
