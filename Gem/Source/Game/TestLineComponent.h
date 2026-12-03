@@ -123,7 +123,10 @@ namespace IronHorizon
         double m_seasonSeconds = 0;              // ih_seasons: real seconds a season lasts (0: the calendar only moves with the clock)
         int m_shownSeason = 1;                   // the season the trees and grass are wearing
         float m_groundSnow = -1, m_groundAutumn = -1;  // the ground's season last given to the terrain's material (0-1)
-        AZ::Data::Instance<AZ::RPI::Material> m_terrainMaterial;   // the terrain's shared material (its season settings)
+        AZ::Data::Instance<AZ::RPI::Material> m_terrainMaterial;
+        // ih_fps: frame times over the last few seconds (for the 60 fps minimum)
+        AZStd::vector<float> m_frameTimes;
+        size_t m_frameAt = 0;   // the terrain's shared material (its season settings)
         bool m_skyDirty = true;
         float m_skyWait = 0;
         bool m_lightsOn = true;

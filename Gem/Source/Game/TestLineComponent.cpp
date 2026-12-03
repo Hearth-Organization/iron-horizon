@@ -12,6 +12,7 @@
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Asset/AssetManagerBus.h>
+#include <AzCore/std/sort.h>
 #include <Atom/RPI.Public/ViewportContext.h>
 #include <Atom/RPI.Public/ViewportContextBus.h>
 #include <AtomLyIntegration/CommonFeatures/Material/MaterialComponentBus.h>
@@ -97,6 +98,7 @@ namespace IronHorizon
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
         void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
         void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
+        void FpsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_fps", a); }
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
@@ -113,6 +115,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin]: every tree out to near, one in thin out to far (crowns only)");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_fps", FpsCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_fps: frames a second over the last 10 s (average, the slowest 1% of frames, the slowest frame)");
         AZ_CONSOLEFREEFUNC("ih_seasons", SeasonsCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_seasons <seconds per season>: the year runs by in real time (60: a minute a season), the trees and grass "
             "turning with it; 0 stops it");
@@ -315,6 +319,24 @@ namespace IronHorizon
             static const double middle[] = {120, 196, 288, 15};
             m_day = std::floor(m_day / 365.0) * 365.0 + middle[AZ::GetClamp(season, 0, 3)];
             AZ_Printf("IronHorizon", "ih_season: %s", names[AZ::GetClamp(season, 0, 3)]);
+        }
+        else if (name == "ih_fps")
+        {
+            AZStd::vector<float> t;
+            for (float f : m_frameTimes) if (f > 0) t.push_back(f);
+            if (t.empty())
+            {
+                AZ_Printf("IronHorizon", "ih_fps: no frames yet");
+            }
+            else
+            {
+                double sum = 0;
+                for (float f : t) sum += f;
+                AZStd::sort(t.begin(), t.end());
+                const float slow1 = t[size_t(t.size() * 0.99)], slowest = t.back();
+                AZ_Printf("IronHorizon", "ih_fps: average %.1f fps, slowest 1%% %.1f fps, slowest frame %.1f ms (%zu frames)",
+                    t.size() / sum, 1.0 / slow1, slowest * 1000.0, t.size());
+            }
         }
         else if (name == "ih_seasons")
         {
@@ -1311,6 +1333,9 @@ namespace IronHorizon
 
     void TestLineComponent::OnTick(float deltaTime, [[maybe_unused]] AZ::ScriptTimePoint time)
     {
+        // the frame times of the last 10 s or so, for ih_fps (the real ones, before the clamp below)
+        if (m_frameTimes.empty()) m_frameTimes.assign(1200, 0.0f);
+        m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
         const double dt = AZ::GetClamp(double(deltaTime), 0.0, 0.1);
         m_time += dt;
         auto& c = m_controls;
