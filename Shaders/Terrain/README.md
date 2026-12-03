@@ -13,4 +13,8 @@ first). Changes (each marked "Iron Horizon"):
 - `TerrainPBR_ForwardPass.azsl` `IH_Parallax`: depth on the ground up close (parallax occlusion mapping on the
   detail height, 8 steps, out to ~24 m), so stones and clods stand up from the ground.
 
+- `TerrainPBR_ForwardPass.azsl` `IH_Season`: the ground follows the game's calendar through two global shader
+  options the game sets (`o_ihSnow`, `o_ihAutumn`, 0-4): grass to straw in autumn, snow on the flatter ground in
+  winter.
+
 To take an engine update: copy the folder again and re-apply those changes.

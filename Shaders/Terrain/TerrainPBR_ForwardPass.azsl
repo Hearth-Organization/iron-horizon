@@ -21,6 +21,11 @@
 
 option bool o_debugTerrainLodLevels = false;
 
+// Iron Horizon: the seasons on the ground, set for the whole game by its calendar (TestLineComponent, through the
+// shader system's global options): how much snow lies, and how far the grass has turned to straw.
+option enum class IHSnow {None, Light, Half, Most, Full} o_ihSnow = IHSnow::None;
+option enum class IHAutumn {None, Light, Half, Most, Full} o_ihAutumn = IHAutumn::None;
+
 struct VSOutput
 {
     float4 m_position : SV_Position;
@@ -159,6 +164,39 @@ float2 IH_Parallax(float2 position, float3 toEye, float viewDistance, float deta
     return position + slope * lerp(prevRay, rayDepth, t);
 }
 
+float IH_SnowAmount()
+{
+    return o_ihSnow == IHSnow::Full ? 1.0 : o_ihSnow == IHSnow::Most ? 0.75 : o_ihSnow == IHSnow::Half ? 0.5 : o_ihSnow == IHSnow::Light ? 0.25 : 0.0;
+}
+
+float IH_AutumnAmount()
+{
+    return o_ihAutumn == IHAutumn::Full ? 1.0 : o_ihAutumn == IHAutumn::Most ? 0.75 : o_ihAutumn == IHAutumn::Half ? 0.5 : o_ihAutumn == IHAutumn::Light ? 0.25 : 0.0;
+}
+
+// The ground's colour for the season: green grass turns to straw in autumn; snow settles on the flatter ground first
+// (in patches as it starts and as it melts), then covers all but the steep rock.
+void IH_Season(inout float3 albedo, inout float roughness, float3 normal, float2 position)
+{
+    float autumn = IH_AutumnAmount();
+    if (autumn > 0.0)
+    {
+        float luma = dot(albedo, float3(0.2126, 0.7152, 0.0722));
+        float green = saturate((albedo.g - max(albedo.r, albedo.b)) * 8.0);   // how much of this is living grass
+        float3 straw = luma * float3(1.35, 1.0, 0.5);
+        albedo = lerp(albedo, straw, autumn * green * 0.8);
+    }
+    float snow = IH_SnowAmount();
+    if (snow > 0.0)
+    {
+        float flat = smoothstep(0.55, 0.85, normal.z);
+        float patches = IH_Noise(position / 7.0) * 0.6 + IH_Noise(position / 1.3) * 0.4;
+        float mask = saturate(flat * (snow * 1.7 - 0.35 + (patches - 0.5) * 0.9) * 3.0);
+        albedo = lerp(albedo, float3(0.78, 0.80, 0.84), mask);
+        roughness = lerp(roughness, 0.55, mask);
+    }
+}
+
 ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
 {
     float3 views[MAX_SHADING_VIEWS];
@@ -203,9 +241,11 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     {
         float3 blendedColor = lerp(detailSurface.m_color, macroColor, detailFactor);
         float blendedSpecularF0 = lerp(detailSurface.m_specularF0 * 0.7, macroSpecularF0, detailFactor);
+        float blendedRoughness = lerp(detailSurface.m_roughness, macroRoughness, detailFactor);
+        IH_Season(blendedColor, blendedRoughness, macroNormal, surface.position.xy);
         surface.SetAlbedoAndSpecularF0(blendedColor, blendedSpecularF0, detailSurface.m_metalness * (1.0 - detailFactor));
 
-        surface.roughnessLinear = lerp(detailSurface.m_roughness, macroRoughness, detailFactor);
+        surface.roughnessLinear = blendedRoughness;
         surface.CalculateRoughnessA();
 
         detailSurface.m_normal = ReorientTangentSpaceNormal(macroNormal, detailSurface.m_normal);
@@ -215,8 +255,10 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     else
     {
         surface.normal = macroNormal;
+        float seasonRoughness = macroRoughness;
+        IH_Season(macroColor, seasonRoughness, macroNormal, surface.position.xy);
         surface.SetAlbedoAndSpecularF0(macroColor, macroSpecularF0, macroMetalness);
-        surface.roughnessLinear = macroRoughness;
+        surface.roughnessLinear = seasonRoughness;
         surface.CalculateRoughnessA();
     }
 

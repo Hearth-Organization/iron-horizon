@@ -10,6 +10,7 @@
 #include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
 #include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Scene.h>
+#include <Atom/RPI.Public/Shader/ShaderSystemInterface.h>
 #include <Atom/RPI.Public/ViewportContext.h>
 #include <Atom/RPI.Public/ViewportContextBus.h>
 #include <AtomLyIntegration/CommonFeatures/Material/MaterialComponentBus.h>
@@ -1363,6 +1364,29 @@ namespace IronHorizon
                 m_shownSeason = season;
                 if (m_forest) m_forest->SetSeason(season);
                 AZ_Printf("IronHorizon", "season: %s (day %.0f)", season == 0 ? "spring" : season == 1 ? "summer" : season == 2 ? "autumn" : "winter", d);
+            }
+        }
+        // the ground's season (the terrain shader's o_ihSnow and o_ihAutumn, 0-4): the grass turns to straw from early
+        // September to late October and greens again through April; snow comes in December, lies through February
+        // and melts in March
+        {
+            const double d = std::fmod(m_day, 365.0);
+            const auto ramp = [](double x, double a, double b) { return AZ::GetClamp((x - a) / (b - a), 0.0, 1.0); };
+            const double straw = d < 120 ? 1.0 - ramp(d, 80, 120) : ramp(d, 245, 300);
+            const double snow = d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358);
+            const int strawLevel = int(std::lround(straw * 4.0)), snowLevel = int(std::lround(snow * 4.0));
+            if (strawLevel != m_groundAutumn || snowLevel != m_groundSnow)
+            {
+                if (auto* shaders = AZ::RPI::ShaderSystemInterface::Get())
+                {
+                    static const char* const AutumnNames[] = {"IHAutumn::None", "IHAutumn::Light", "IHAutumn::Half", "IHAutumn::Most", "IHAutumn::Full"};
+                    static const char* const SnowNames[] = {"IHSnow::None", "IHSnow::Light", "IHSnow::Half", "IHSnow::Most", "IHSnow::Full"};
+                    shaders->SetGlobalShaderOption(AZ::Name{"o_ihAutumn"}, AZ::RPI::ShaderOptionValue{uint32_t(strawLevel)});
+                    shaders->SetGlobalShaderOption(AZ::Name{"o_ihSnow"}, AZ::RPI::ShaderOptionValue{uint32_t(snowLevel)});
+                    AZ_Printf("IronHorizon", "ground: %s, %s", AutumnNames[strawLevel], SnowNames[snowLevel]);
+                }
+                m_groundAutumn = strawLevel;
+                m_groundSnow = snowLevel;
             }
         }
         // the time of day: the clock runs at m_hourRate; the sky is worked out again a few times a second at most
