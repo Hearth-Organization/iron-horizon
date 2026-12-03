@@ -7,7 +7,6 @@
 // independent, dynamic, sand, horn, bell, lights) or easy controls (one speed lever, one brake), with cab, chase and
 // lineside cameras and a HUD.
 
-#include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Component/Component.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Component/TickBus.h>

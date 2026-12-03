@@ -44,6 +44,10 @@
 #include <cstdlib>
 #include <cstring>
 
+// the terrain's shared material (its season settings, ihSnow and ihAutumn); kept here, not in the header, as the
+// header is also built where Atom's RPI isn't linked
+static AZ::Data::Instance<AZ::RPI::Material> s_terrainMaterial;
+
 namespace IronHorizon
 {
     namespace LineCommands
@@ -1402,7 +1406,7 @@ namespace IronHorizon
             const float snow = float(d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358));
             if (std::abs(straw - m_groundAutumn) > 0.01f || std::abs(snow - m_groundSnow) > 0.01f)
             {
-                if (!m_terrainMaterial)
+                if (!s_terrainMaterial)
                 {
                     AZ::Data::AssetId id;
                     AZ::Data::AssetCatalogRequestBus::BroadcastResult(id, &AZ::Data::AssetCatalogRequests::GetAssetIdByPath,
@@ -1414,19 +1418,19 @@ namespace IronHorizon
                         if (asset.IsReady())
                         {
                             // the same instance the terrain draws with (materials are shared per asset)
-                            m_terrainMaterial = AZ::RPI::Material::FindOrCreate(asset);
+                            s_terrainMaterial = AZ::RPI::Material::FindOrCreate(asset);
                         }
                     }
                 }
-                if (m_terrainMaterial)
+                if (s_terrainMaterial)
                 {
-                    const auto snowIndex = m_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihSnow"});
-                    const auto strawIndex = m_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihAutumn"});
+                    const auto snowIndex = s_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihSnow"});
+                    const auto strawIndex = s_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihAutumn"});
                     if (snowIndex.IsValid() && strawIndex.IsValid())
                     {
-                        m_terrainMaterial->SetPropertyValue(snowIndex, snow);
-                        m_terrainMaterial->SetPropertyValue(strawIndex, straw);
-                        m_terrainMaterial->Compile();
+                        s_terrainMaterial->SetPropertyValue(snowIndex, snow);
+                        s_terrainMaterial->SetPropertyValue(strawIndex, straw);
+                        s_terrainMaterial->Compile();
                         AZ_Printf("IronHorizon", "ground: straw %.2f, snow %.2f", straw, snow);
                     }
                 }
