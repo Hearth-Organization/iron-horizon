@@ -501,8 +501,9 @@ namespace IronHorizon
         if (args.size() > 0) m_near = AZStd::clamp(float(atof(args[0].c_str())), 0.0f, 5000.0f);
         if (args.size() > 1) m_far = AZStd::clamp(float(atof(args[1].c_str())), m_near, 8000.0f);
         if (args.size() > 2) m_thin = AZStd::clamp(atoi(args[2].c_str()), 1, 50);
-        return AZStd::string::format("every tree to %.0f m, one in %d to %.0f m; %d meshes drawn of %zu trees",
-            m_near, m_thin, m_far, m_drawn, m_trees.size());
+        if (args.size() > 3) m_farStart = AZStd::clamp(float(atof(args[3].c_str())), 100.0f, m_farEnd);
+        return AZStd::string::format("every tree to %.0f m, one in %d to %.0f m, stand-ins from %.0f m; %d meshes drawn of %zu trees",
+            m_near, m_thin, m_far, m_farStart, m_drawn, m_trees.size());
     }
 }
 

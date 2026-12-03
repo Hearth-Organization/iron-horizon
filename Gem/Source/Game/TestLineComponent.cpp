@@ -117,7 +117,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_ground", GroundCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_ground [0|1]: put out the real-ground test patch beside the train (or take it away) and look at it");
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
-            "ih_forest [near m] [far m] [thin]: every tree out to near, one in thin out to far (crowns only)");
+            "ih_forest [near m] [far m] [thin] [stand-ins from m]: every tree out to near, one in thin out to far (crowns only), flat stand-ins beyond");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
         AZ_CONSOLEFREEFUNC("ih_fps", FpsCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_fps: frames a second over the last 10 s (average, the slowest 1% of frames, the slowest frame)");
