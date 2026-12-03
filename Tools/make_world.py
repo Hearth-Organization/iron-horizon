@@ -249,8 +249,8 @@ def track(PANEL=10.0, suffix=""):
         x0, x1 = PANEL * k / steps, PANEL * (k + 1) / steps
         for (ya, za), (yb, zb) in zip(profile, profile[1:]):
             j = lambda: rng.uniform(-0.01, 0.01)
-            ballast.quad((x0, ya, za + (0 if abs(ya) > 3 else j())), (x0, yb, zb), (x1, yb, zb),
-                         (x1, ya, za))
+            # wound to face up (it faced down before, Dec 2, so the ballast was culled and never seen from above)
+            ballast.quad((x0, ya, za + (0 if abs(ya) > 3 else j())), (x1, ya, za), (x1, yb, zb), (x0, yb, zb))
     ballast.save("Track", "TrackBallast" + suffix)
 
 
