@@ -83,6 +83,16 @@
                         "RenderDistance": 700.0,
                         "FadeDistance": 350.0,
                         "Scale": 1.0
+                    },
+                    "ClipmapConfiguration": {
+                        "ClipmapEnabled": true,
+                        "ClipmapSize": 2048,
+                        "MacroClipmapMaxResolution": 2.0,
+                        "DetailClipmapMaxResolution": 2048.0,
+                        "MacroClipmapScaleBase": 2.0,
+                        "DetailClipmapScaleBase": 2.0,
+                        "MacroClipmapMarginSize": 4,
+                        "DetailClipmapMarginSize": 4
                     }
                 }
             }

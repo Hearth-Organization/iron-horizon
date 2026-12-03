@@ -143,7 +143,13 @@ def main():
     renderer = component("EditorTerrainWorldRendererComponent", Configuration={
         "MeshConfiguration": {"RenderDistance": 16000.0, "FirstLodDistance": 128.0, "ClodEnabled": True, "ClodDistance": 16.0},
         "DetailMaterialConfiguration": {"UseHeightBasedBlending": True, "RenderDistance": 700.0, "FadeDistance": 350.0,
-                                        "Scale": 1.0}})
+                                        "Scale": 1.0},
+        # virtual texturing for the ground (the owner's OK, Dec 2): the engine's clipmaps bake the ground's layers
+        # into a stack of textures around the camera once, sharp up close (up to 2048 texels a metre) and cheaper to
+        # read than blending every material in every pixel, every frame
+        "ClipmapConfiguration": {"ClipmapEnabled": True, "ClipmapSize": 2048, "MacroClipmapMaxResolution": 2.0,
+                                 "DetailClipmapMaxResolution": 2048.0, "MacroClipmapScaleBase": 2.0,
+                                 "DetailClipmapScaleBase": 2.0, "MacroClipmapMarginSize": 4, "DetailClipmapMarginSize": 4}})
     for c in (world, renderer):
         level_comps["Component_[%d]" % c["Id"]] = c
 
