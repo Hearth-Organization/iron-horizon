@@ -97,7 +97,9 @@ def main(pixels=4096, masks_only=False):
     thick = np.clip(density, 0, 1)[..., None]
     # needle litter and duff, browner than green; a little canopy shade (the far stand-in trees, out to 9 km, are the
     # canopy now: at full canopy colour the ground under the trees came out near black, and so did the trunks' feet)
-    forest_c = canopy * thick * 0.35 + lin(95, 84, 60) * (1 - thick * 0.35)
+    # (Dec 2: the floor near the camera takes this colour too, the scan only adding its detail, so it's the scans' own
+    # warm needle-and-leaf brown; the grey-brown it was read navy under the blue sky in the shade)
+    forest_c = (c("forest_leaves_04") * 0.55 + c("forest_ground_04") * 0.45) * (1 - thick * 0.15) + canopy * thick * 0.1
     rock_c = c("mossy_rock") * (0.85 + 0.3 * noise(202, 90))[..., None]
     tones = {"rock": rock_c, "snow": c("snow_02"), "shore": c("river_small_rocks"), "forest": forest_c, "meadow": meadow_c}
     colour = sum(np.broadcast_to(tones[k], heights.shape + (3,)) * masks[k][..., None] for k in masks)
