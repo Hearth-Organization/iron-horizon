@@ -241,7 +241,10 @@ def track(PANEL=10.0, suffix=""):
     top = -0.185 - 0.016 - 0.03
     toe = top - 0.178 - 0.30
     steps = 10
-    profile = [(-3.3, toe), (-1.9, top - 0.05), (-1.3, top), (1.3, top), (1.9, top - 0.05), (3.3, toe)]
+    # with a skirt each side reaching 1.2 m down past the toe, into the ground (the ground under the track sits lower
+    # than the toe, Mountain.ground), so no gap shows under the ballast's edge
+    profile = [(-4.4, toe - 1.2), (-3.3, toe), (-1.9, top - 0.05), (-1.3, top), (1.3, top), (1.9, top - 0.05),
+               (3.3, toe), (4.4, toe - 1.2)]
     for k in range(steps):
         x0, x1 = PANEL * k / steps, PANEL * (k + 1) / steps
         for (ya, za), (yb, zb) in zip(profile, profile[1:]):
@@ -395,6 +398,9 @@ class Mountain:
         cut = np.maximum(dist - SHELF, 0) * 1.6     # rock cuts, steep
         fill = np.maximum(dist - SHELF, 0) * 0.6    # embankments, 1 in 1.7
         shelf = formation - np.clip((dist - 3.3) / 4.0, 0, 1) * 0.25
+        # under the ballast itself the ground drops a further 0.4 m (the ballast's skirt reaches down into it), so the
+        # 4 m height cells, smoothed between, never come up over the ballast to the ties (Dec 2: the ties stood on grass)
+        shelf = shelf - np.clip((5.0 - dist) / 1.8, 0, 1) * 0.4
         h = np.where(dist <= SHELF, shelf, shelf + np.clip(nat - shelf, -fill, cut))
         in_tunnel = np.zeros(len(P), bool)
         for s0, s1 in spans:
