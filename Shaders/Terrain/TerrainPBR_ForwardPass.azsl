@@ -198,7 +198,15 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     ApplyDirectLighting(surface, lightingData, input.m_position, tileIterator);
 
     // Apply Image Based Lighting (IBL)
+    // Iron Horizon: the sky light the ground gets is the deep blue overhead only in this probe; real ground in shade
+    // also sees the bright sky low down, sunlit hills and leaves, so it reads neutral, not navy. Take most of the
+    // colour out of the ground's sky light (a touch warm-green, for the leaves and grass all round).
+    float3 lightBeforeSky = lightingData.diffuseLighting;
     ApplyIblForward(surface, lightingData);
+    float3 skyLight = lightingData.diffuseLighting - lightBeforeSky;
+    float skyLuma = dot(skyLight, float3(0.2126, 0.7152, 0.0722));
+    skyLight = lerp(skyLight, skyLuma * float3(1.0, 1.03, 0.88), 0.7);
+    lightingData.diffuseLighting = lightBeforeSky + skyLight;
 
     // Finalize Lighting
     lightingData.FinalizeLighting();

@@ -7,6 +7,7 @@ first). Changes (each marked "Iron Horizon"):
 - `TerrainDetailHelpers.azsli` `SampleTexture` reads each ground texture at offsets picked by a smooth noise and
   blends them at the seams (Inigo Quilez's texture variation), so the ground's tiles never line up.
 - `TerrainPBR_ForwardPass.azsl`: the ground shines less (specular F0 about 2%) and its sky reflection is occluded by
-  its own ambient occlusion, so shaded ground isn't tinted navy by the sky.
+  its own ambient occlusion; and most of the colour is taken out of the sky light the ground gets (the probe's deep
+  blue overhead made shaded forest floor navy).
 
 To take an engine update: copy the folder again and re-apply those changes.
