@@ -735,14 +735,23 @@ namespace IronHorizon
         {
             for (int i = 0; i < steps; ++i)
             {
-                const float x = (gx + (i + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
-                const float y = (gy + (j + 0.5f + (random() - 0.5f) * 0.9f) / steps) * GrassCell;
+                // anywhere in its little square (a fixed grid with a small wobble showed as planted rows where the
+                // grass is thin, under the trees)
+                const float x = (gx + (i + random()) / steps) * GrassCell;
+                const float y = (gy + (j + random()) / steps) * GrassCell;
                 // how much grass stands here now (the living cover: bare where dug, coming back as it regrows)
                 float grass = float(m_cover.Grass(x, y));
                 // the right-of-way: mown short out to ~15 m each side, thin and worn on the walked shoulder (3-5 m)
                 const float line = LineDistance(x, y);
                 const float mow = line >= 18.0f ? 1.0f : (line <= 14.0f ? 0.4f : 0.4f + 0.6f * (line - 14.0f) / 4.0f);
                 if (line < 5.0f) grass *= AZStd::clamp((line - 3.0f) / 2.0f, 0.0f, 1.0f) * 0.6f + 0.15f;
+                // thin grass grows in clumps and patches (where light gets through, on a root mound), not evenly
+                if (grass < 0.6f)
+                {
+                    const float patchiness = (0.6f - grass) / 0.6f;
+                    const float n = LitterNoise(x / 2.5f + 31.0f, y / 2.5f) * 0.6f + LitterNoise(x / 9.0f, y / 9.0f + 7.0f) * 0.4f;
+                    grass *= 1.0f + patchiness * (AZStd::clamp((n - 0.45f) / 0.2f, 0.0f, 1.0f) * 2.0f - 1.0f);
+                }
                 const int clump = int(random() * GrassClumps) % GrassClumps;
                 const float yaw = random() * 6.2831853f, size = (0.7f + random() * 0.6f) * (0.45f + 0.55f * grass);
                 // now and then something else stands here instead, out to about 50 m: wildflowers in patches in the
