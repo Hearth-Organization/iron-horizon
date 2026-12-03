@@ -274,6 +274,11 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     output.m_specularColor = lightingOutput.m_specularColor;
     output.m_specularF0 = lightingOutput.m_specularF0;
     output.m_albedo = lightingOutput.m_albedo;
+    // Iron Horizon: the sky's light is added after this pass from this albedo (the forward IBL above isn't used for
+    // the terrain), and the probe's light overhead is deep blue: magenta ground read purple in shade, the forest floor
+    // navy. Warm the albedo that light sees, so shaded ground keeps its own colour (as the eye sees it, with the bright
+    // low sky, sunlit hills and leaves all round lighting it too).
+    output.m_albedo.rgb *= float3(1.22, 1.0, 0.74);
     output.m_normal = lightingOutput.m_normal;
 
     return output;
