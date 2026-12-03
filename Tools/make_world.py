@@ -1068,7 +1068,12 @@ def freight():
 def materials():
     material("TrackRails", "metal_basecolor.png", (0.42, 0.36, 0.31), rough=0.55, metal=0.85, normal="metal_normal.png")
     material("TrackTies", "wood_basecolor.png", (0.36, 0.30, 0.25), rough=0.9, normal="wood_normal.png")
-    material("TrackBallast", "rock_basecolor.png", (0.62, 0.60, 0.57), rough=0.95, normal="rock_normal.png", tile=1.5)
+    # ballast: the photo-scanned crushed stone (gravel_stones, 2 m across), so it reads as stones, not a grey road
+    g = "Scanned/gravel_stones/gravel_stones"
+    material("TrackBallast", f"{g}_diff.png", (1.0, 1.0, 1.0), rough=1.0, normal=f"{g}_nor.png", tile=0.5,
+             extra={"roughness.textureMap": f"../Textures/{g}_rough.png",
+                    "occlusion.diffuseTextureMap": f"../Textures/{g}_ao.png",
+                    "parallax.textureMap": f"../Textures/{g}_disp.png", "parallax.factor": 0.04})
     # TerrainSnow and TerrainRock come from photo-scanned sets now: Tools/make_scanned_materials.py
     material("TunnelLining", "concrete_basecolor.png", (0.55, 0.54, 0.52), rough=0.9, normal="concrete_normal.png")
     material("TunnelPortal", "concrete_basecolor.png", (0.68, 0.66, 0.62), rough=0.85, normal="concrete_normal.png")
