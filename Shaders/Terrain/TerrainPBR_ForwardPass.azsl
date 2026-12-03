@@ -278,7 +278,7 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     // the terrain), and the probe's light overhead is deep blue: magenta ground read purple in shade, the forest floor
     // navy. Warm the albedo that light sees, so shaded ground keeps its own colour (as the eye sees it, with the bright
     // low sky, sunlit hills and leaves all round lighting it too).
-    output.m_albedo.rgb *= float3(1.22, 1.0, 0.74);
+    output.m_albedo.rgb *= float3(1.6, 1.2, 0.72);   // (1.22, 1.0, 0.74) still left it grey and too dark
     output.m_normal = lightingOutput.m_normal;
 
     return output;
