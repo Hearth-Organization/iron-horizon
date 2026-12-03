@@ -324,6 +324,7 @@ namespace IronHorizon
                 AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
                 desc.m_isRayTracingEnabled = false;
                 Handle h{m_meshes->AcquireMesh(desc), uint8_t(kind), foliage, uint8_t(variant)};
+                m_meshes->SetMeshLodConfiguration(h.mesh, TreeLod());
                 m_meshes->SetTransform(h.mesh, tm);
                 c.handles.push_back(AZStd::move(h));
                 ++m_drawn;
@@ -449,13 +450,33 @@ namespace IronHorizon
         }
     }
 
+    AZ::RPI::Cullable::LodConfiguration Forest::TreeLod() const
+    {
+        AZ::RPI::Cullable::LodConfiguration config;
+        config.m_qualityDecayRate = m_lodDecay;
+        config.m_minimumScreenCoverage = m_minCoverPx / 1080.0f;
+        return config;
+    }
+
     AZStd::string Forest::Command(const AZStd::vector<AZStd::string>& args)
     {
+        if (args.size() > 1 && args[0] == "lod" && atof(args[1].c_str()) > 0.0)
+        {
+            // ih_forest lod <decay 0-1> [cover px]: how soon trees step down to simpler models, and how small they
+            // may get before they aren't drawn
+            m_lodDecay = AZStd::clamp(float(atof(args[1].c_str())), 0.05f, 0.99f);
+            if (args.size() > 2) m_minCoverPx = AZStd::clamp(float(atof(args[2].c_str())), 0.1f, 40.0f);
+            for (auto& [id, cell] : m_cells)
+            {
+                for (Handle& h : cell.handles) m_meshes->SetMeshLodConfiguration(h.mesh, TreeLod());
+            }
+            return AZStd::string::format("trees step down at decay %.2f, drawn down to %.1f px", m_lodDecay, m_minCoverPx);
+        }
         if (!args.empty() && args[0] == "lod")
         {
             // a test: every tree at one level of detail (-1 back to by distance), and what each model holds
             const int lod = args.size() > 1 ? atoi(args[1].c_str()) : -1;
-            AZ::RPI::Cullable::LodConfiguration config;
+            AZ::RPI::Cullable::LodConfiguration config = TreeLod();
             config.m_lodType = lod < 0 ? AZ::RPI::Cullable::LodType::Default : AZ::RPI::Cullable::LodType::SpecificLod;
             config.m_lodOverride = AZ::RPI::Cullable::LodOverride(AZStd::max(lod, 0));
             for (auto& [id, cell] : m_cells)

@@ -39,6 +39,7 @@ namespace IronHorizon
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
         void SetSeason(int season);
+        AZ::RPI::Cullable::LodConfiguration TreeLod() const;
         // The living ground cover (Sim/Cover.h): how much grass stands where; the grass round the camera follows it.
         Sim::Cover& Cover() { return m_cover; }
         void SetDay(double day) { m_cover.SetDay(day); }
@@ -85,6 +86,9 @@ namespace IronHorizon
         int m_season = 1;
         float m_near = 550.0f, m_far = 1500.0f;
         int m_thin = 4;
+        // how soon trees step down to their simpler models (Atom's LOD quality decay, 0-1: higher is sooner) and the
+        // smallest a tree may be on screen before it isn't drawn at all; ih_forest lod <decay> [cover px] tunes them
+        float m_lodDecay = 0.8f, m_minCoverPx = 3.0f;
         int m_drawn = 0;
 
         struct FarCell { bool built = false; bool shown = false; AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; };
