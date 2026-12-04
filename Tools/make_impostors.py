@@ -126,8 +126,10 @@ def main():
             # the picture covers `size` metres tall; the stand-in quad is that tall, and CELL_W/CELL_H of it wide
             sizes[kind] = {"height": round(size, 2), "width": round(size * CELL_W / CELL_H, 2), "tree": round(H, 2)}
         atlas.save(TEX / f"far_{season.lower()}.png")
-        mt.write_material(f"FarTrees{season}", dict(mt.FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/far_{season.lower()}.png"}),
-                          enhanced=True)
+        # StandardPBR (Dec 4, the FPS hunt): no light through cards miles off is missed, and the cheaper forward pass
+        # takes a good part off the frame (the far forest was about a third of the GPU's frame)
+        mt.write_material(f"FarTrees{season}", {k: v for k, v in dict(mt.FOLIAGE, **{"baseColor.textureMap": f"../../Textures/Trees/far_{season.lower()}.png"}).items()
+                                                if not k.startswith("subsurfaceScattering")})
     out = ROOT / "Assets" / "World" / "far_trees.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     json.dump({"kinds": KINDS, "cell": [CELL_W, CELL_H], "cols": COLS, "atlas": [CELL_W * COLS, 2048], "sizes": sizes},
