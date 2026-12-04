@@ -601,15 +601,13 @@ namespace IronHorizon
                 // a test (the FPS hunt): take the whole track up, or lay it again
                 if (args[0] == "off")
                 {
-                    for (AZ::Entity* e : m_trackPieces)
-                        if (e) AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
-                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", m_trackPieces.size());
-                    m_trackPieces.clear();
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", m_trackHandles.size() + m_trackQueue.size());
+                    ClearTrack();
                 }
                 else
                 {
                     LayLine();
-                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes laid", m_trackPieces.size());
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes laid", m_trackQueue.size());
                 }
                 return;
             }
@@ -840,8 +838,7 @@ namespace IronHorizon
         };
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
-        for (AZ::Entity* e : m_trackPieces) destroy(e);
-        m_trackPieces.clear();
+        ClearTrack();
         for (AZ::Entity* e : m_speedBoards) destroy(e);
         m_speedBoards.clear();
         m_lake = nullptr;
@@ -980,7 +977,7 @@ namespace IronHorizon
     }
 
     void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec,
-                                     AZStd::vector<AZ::Entity*>& out)
+                                     [[maybe_unused]] AZStd::vector<AZ::Entity*>& out)
     {
         // Panels laid end to end, each following the curve and the banking at its start: long panels where the line is
         // nearly straight, short ones on the curves so the rails never stray from the curve. Each panel is its kind's
@@ -1046,11 +1043,7 @@ namespace IronHorizon
             }
             for (const Part& part : parts)
             {
-                if (AZ::Entity* e = Spawn("Track", part.model.c_str(), part.material.c_str()))
-                {
-                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, part.lowered ? low : tm);
-                    out.push_back(e);
-                }
+                m_trackQueue.push_back({part.model, part.material, part.lowered ? low : tm});
             }
             s += length;
             ++count;
@@ -1060,12 +1053,7 @@ namespace IronHorizon
 
     void TestLineComponent::LayLine()
     {
-        auto destroy = [](AZ::Entity* e)
-        {
-            if (e) AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
-        };
-        for (AZ::Entity* e : m_trackPieces) destroy(e);
-        m_trackPieces.clear();
+        ClearTrack();
         // the main line in runs of one kind (where the plan's stretches change), then the sidings
         const Sim::TrackSpline& main = m_track->Main();
         AZStd::vector<double> cuts = {0.0, main.Length()};
@@ -1083,6 +1071,63 @@ namespace IronHorizon
             LayTrack(m_track->SidingTrack(i), 0, m_track->SidingTrack(i).Length(), m_plan.SidingSpec(i), m_trackPieces);
         }
         if (m_geometry) PostSpeedBoards();
+    }
+
+    void TestLineComponent::ClearTrack()
+    {
+        if (m_trackFP)
+        {
+            for (auto& h : m_trackHandles) m_trackFP->ReleaseMesh(h);
+        }
+        m_trackHandles.clear();
+        m_trackQueue.clear();
+    }
+
+    void TestLineComponent::PlaceTrackPieces()
+    {
+        if (m_trackQueue.empty()) return;
+        if (!m_trackFP)
+        {
+            AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId());
+            m_trackFP = scene ? scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>() : nullptr;
+            if (!m_trackFP) return;
+        }
+        // load each model and material once; a piece goes in once both are ready (up to a couple of thousand a frame)
+        AZStd::vector<TrackPiece> waiting;
+        int placed = 0;
+        for (TrackPiece& piece : m_trackQueue)
+        {
+            if (placed >= 2000) { waiting.push_back(AZStd::move(piece)); continue; }
+            auto mit = m_trackModels.find(piece.model);
+            if (mit == m_trackModels.end())
+            {
+                const AZ::Data::AssetId id = Find(piece.model.c_str());
+                mit = m_trackModels.emplace(piece.model, id.IsValid()
+                    ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
+                    : AZ::Data::Asset<AZ::RPI::ModelAsset>()).first;
+            }
+            auto ait = m_trackMaterialAssets.find(piece.material);
+            if (ait == m_trackMaterialAssets.end())
+            {
+                const AZ::Data::AssetId id = Find(piece.material.c_str());
+                ait = m_trackMaterialAssets.emplace(piece.material, id.IsValid()
+                    ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
+                    : AZ::Data::Asset<AZ::RPI::MaterialAsset>()).first;
+            }
+            if (!mit->second.GetId().IsValid() || !ait->second.GetId().IsValid()) continue;   // not built: dropped
+            if (!mit->second.IsReady() || !ait->second.IsReady()) { waiting.push_back(AZStd::move(piece)); continue; }
+            const auto material = AZ::RPI::Material::FindOrCreate(ait->second);
+            if (!material) continue;
+            AZ::Render::MeshHandleDescriptor desc(mit->second, material);
+            desc.m_isRayTracingEnabled = false;
+            auto handle = m_trackFP->AcquireMesh(desc);
+            m_trackFP->SetTransform(handle, piece.tm);
+            m_trackHandles.push_back(AZStd::move(handle));
+            ++placed;
+        }
+        m_trackQueue.swap(waiting);
+        if (placed > 0 && m_trackQueue.empty())
+            AZ_Printf("IronHorizon", "Track: %zu pieces drawn", m_trackHandles.size());
     }
 
     void TestLineComponent::PostSpeedBoards()
@@ -1841,6 +1886,7 @@ namespace IronHorizon
         // the frame times of the last 10 s or so, for ih_fps (the real ones, before the clamp below)
         if (m_frameTimes.empty()) m_frameTimes.assign(4000, 0.0f);
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
+        PlaceTrackPieces();
         // ih_gpu: gathering each pass's GPU time (the leaves, and the top-level groups)
         if (m_gpuFrames > 0)
         {
