@@ -61,7 +61,7 @@ namespace IronHorizon
     private:
         struct Tree { uint16_t x, y, z; uint8_t kindVariant, yawSize; };
         struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; uint8_t variant; };
-        struct Cell { int ring = 0; AZStd::vector<Handle> handles; };
+        struct Cell { int ring = 0; int season = 1; AZStd::vector<Handle> handles; };
 
         void Show(int cell, int ring);
         void UpdateFar(const AZ::Vector3& camera);
@@ -90,8 +90,14 @@ namespace IronHorizon
         // smallest a tree may be on screen before it isn't drawn at all; ih_forest lod <decay> [cover px] tunes them
         float m_lodDecay = 0.8f, m_minCoverPx = 3.0f;
         int m_drawn = 0;
+        // Dec 3: moving the camera was building ~2000 meshes a frame (4 fps); now each frame gets a budget of new
+        // meshes (trees and grass) and of season changes, so nothing builds all at once
+        static constexpr int MeshesPerFrame = 200, RestylePerFrame = 300;
+        int m_budget = 0;
+        bool m_restyle = false;
+        void Restyle();
 
-        struct FarCell { bool built = false; bool shown = false; AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; };
+        struct FarCell { bool built = false; bool shown = false; int season = 1; AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; };
         float m_farCellSize = 512.0f, m_farOriginX = 0.0f, m_farOriginY = 0.0f;
         int m_farCellsX = 0, m_farCellsY = 0;
         float m_farSize[Kinds][2] = {};          // each kind's picture: width, height (m)
@@ -111,7 +117,7 @@ namespace IronHorizon
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
-        struct GrassPatch { int band = 0; double day = 0; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
+        struct GrassPatch { int band = 0; double day = 0; int season = 1; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
         Sim::Cover m_cover;
         // Small things on the ground round the camera (Tools/make_litter.py): wildflowers, pebbles, cones and twigs
         static constexpr int LitterModels = 8;   // Flower0-2, Pebbles0-2, Debris0-1

@@ -11,6 +11,8 @@ set(FILES
     Source/Game/Content.h
     Source/Game/GroundPatch.cpp
     Source/Game/GroundPatch.h
+    Source/Game/Sound.cpp
+    Source/Game/Sound.h
     Source/Game/TestLineComponent.cpp
     Source/Game/TestLineComponent.h
     Source/Game/WorldAssets.h

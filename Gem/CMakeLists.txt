@@ -35,6 +35,7 @@ ly_add_target(
             AZ::AzGameFramework
             Gem::Atom_AtomBridge.Static
             Gem::AtomLyIntegration_CommonFeatures.Public
+            Gem::MiniAudio.API
 )
 
 ly_add_target(

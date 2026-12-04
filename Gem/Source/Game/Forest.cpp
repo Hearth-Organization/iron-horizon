@@ -295,6 +295,7 @@ namespace IronHorizon
         Hide(cell);
         Cell& c = m_cells[cell];
         c.ring = ring;
+        c.season = m_season;
         const int cx = cell % m_cellsX, cy = cell / m_cellsX;
         const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
         for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
@@ -328,6 +329,7 @@ namespace IronHorizon
                 m_meshes->SetTransform(h.mesh, tm);
                 c.handles.push_back(AZStd::move(h));
                 ++m_drawn;
+                --m_budget;
             }
         }
     }
@@ -352,6 +354,11 @@ namespace IronHorizon
         if (!m_meshes || !MaterialsReady())
         {
             return;
+        }
+        m_budget = MeshesPerFrame;
+        if (m_restyle)
+        {
+            Restyle();
         }
         UpdateFar(camera);
         UpdateGrass(camera);
@@ -406,7 +413,7 @@ namespace IronHorizon
         int done = 0;
         for (const Want& w : changes)
         {
-            if (done++ >= ForestCellsPerFrame && w.d >= 0)
+            if ((done++ >= ForestCellsPerFrame || m_budget <= 0) && w.d >= 0)
             {
                 break;
             }
@@ -423,23 +430,30 @@ namespace IronHorizon
 
     void Forest::SetSeason(int season)
     {
+        // the new season's materials go on a little at a time (Restyle, each frame): all at once stalled for seconds
         m_season = AZStd::clamp(season, 0, Seasons - 1);
+        m_restyle = true;
+    }
+
+    void Forest::Restyle()
+    {
+        int left = RestylePerFrame;
+        // nearest things first would be nicer; grass first (it's all near), then trees, then the far stand-ins
         for (auto& [id, patch] : m_grassCells)
         {
+            if (patch.season == m_season) continue;
+            if (left <= 0) return;
             for (auto& h : patch.handles)
             {
                 if (m_grassMaterial[m_season]) m_meshes->SetCustomMaterials(h, m_grassMaterial[m_season]);
             }
-        }
-        for (auto& [id, far] : m_farCells)
-        {
-            if (far.built && m_farMaterial[m_season])
-            {
-                m_meshes->SetCustomMaterials(far.mesh, m_farMaterial[m_season]);
-            }
+            left -= int(patch.handles.size());
+            patch.season = m_season;
         }
         for (auto& [id, cell] : m_cells)
         {
+            if (cell.season == m_season) continue;
+            if (left <= 0) return;
             for (Handle& h : cell.handles)
             {
                 if (h.foliage && m_leaves[h.kind][m_season])
@@ -447,7 +461,21 @@ namespace IronHorizon
                     m_meshes->SetCustomMaterials(h.mesh, AllLevels(m_foliage[h.kind][h.variant], m_leaves[h.kind][m_season]));
                 }
             }
+            left -= int(cell.handles.size());
+            cell.season = m_season;
         }
+        for (auto& [id, far] : m_farCells)
+        {
+            if (far.season == m_season) continue;
+            if (left <= 0) return;
+            if (far.built && m_farMaterial[m_season])
+            {
+                m_meshes->SetCustomMaterials(far.mesh, m_farMaterial[m_season]);
+            }
+            left -= 50;
+            far.season = m_season;
+        }
+        m_restyle = false;
     }
 
     AZ::RPI::Cullable::LodConfiguration Forest::TreeLod() const
@@ -635,6 +663,7 @@ namespace IronHorizon
         far.mesh = m_meshes->AcquireMesh(desc);
         m_meshes->SetTransform(far.mesh, AZ::Transform::CreateIdentity());
         far.shown = true;
+        far.season = m_season;
     }
 
     void Forest::UpdateFar(const AZ::Vector3& camera)
@@ -739,6 +768,7 @@ namespace IronHorizon
         GrassPatch& patch = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
         patch.band = band;
         patch.day = m_cover.Day();
+        patch.season = m_season;
         // full near the camera, then fewer clumps, each wider so the meadow stays as thick, fading out by GrassReach so
         // there's no edge to see (the ground's own grass picture carries on past it)
         const float thin = AZStd::clamp(1.0f - band * 10.0f / (GrassReach - GrassFull), 0.0f, 1.0f);
@@ -809,6 +839,7 @@ namespace IronHorizon
                             auto lh = m_meshes->AcquireMesh(ldesc);
                             m_meshes->SetTransform(lh, AZ::Transform(AZ::Vector3(x, y, lz), AZ::Quaternion::CreateRotationZ(yaw), 0.8f + random() * 0.5f));
                             patch.handles.push_back(AZStd::move(lh));
+                            --m_budget;
                         }
                         continue;
                     }
@@ -831,6 +862,7 @@ namespace IronHorizon
                 m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size),
                     AZ::Vector3(widen, widen, mow));
                 patch.handles.push_back(AZStd::move(h));
+                --m_budget;
             }
         }
     }
@@ -953,7 +985,6 @@ namespace IronHorizon
             for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
             patch.handles.clear();
         };
-        int built = 0;
         // where the cover changed (dug, poured, trampled) the grass is drawn again at once
         for (const Sim::Cover::Change& c : m_cover.TakeChanges())
         {
@@ -982,12 +1013,11 @@ namespace IronHorizon
             const int gx = int(int32_t(uint32_t(it->first))), gy = int(int32_t(it->first >> 32));
             const int band = GrassBand(gx, gy, camera);
             // grass coming back where it was dug or trampled: drawn again each game day or so as it grows
-            if (built < 12 && std::fabs(m_cover.Day() - it->second.day) > 0.5 &&
+            if (m_budget > 0 && std::fabs(m_cover.Day() - it->second.day) > 0.5 &&
                 m_cover.AnyPatchIn(gx * GrassCell, gy * GrassCell, (gx + 1) * GrassCell, (gy + 1) * GrassCell))
             {
                 release(it->second);
                 ShowGrass(gx, gy, band);
-                ++built;
             }
             if (band * 10.0f >= GrassReach - GrassFull)
             {
@@ -995,19 +1025,20 @@ namespace IronHorizon
                 it = m_grassCells.erase(it);
                 continue;
             }
-            if (band != it->second.band && built < 12)   // the camera moved: thicken or thin it
+            // the camera moved: only rebuild a patch that should be thicker now (one left thicker than it needs as
+            // the camera moves away costs little; rebuilding every patch each 10 m was most of the frame)
+            if ((band == 0 ? it->second.band > 0 : it->second.band - band >= 3) && m_budget > 0)
             {
                 release(it->second);
                 ShowGrass(gx, gy, band);
-                ++built;
             }
             ++it;
         }
-        for (int r = 0; r <= reach && built < 12; ++r)   // new patches, nearest first, a few a frame
+        for (int r = 0; r <= reach && m_budget > 0; ++r)   // new patches, nearest first, a few a frame
         {
-            for (int gy = cy - r; gy <= cy + r && built < 12; ++gy)
+            for (int gy = cy - r; gy <= cy + r && m_budget > 0; ++gy)
             {
-                for (int gx = cx - r; gx <= cx + r && built < 12; ++gx)
+                for (int gx = cx - r; gx <= cx + r && m_budget > 0; ++gx)
                 {
                     if (AZStd::max(std::abs(gx - cx), std::abs(gy - cy)) != r)
                     {
@@ -1021,7 +1052,6 @@ namespace IronHorizon
                     if (m_grassCells.find((int64_t(gy) << 32) | uint32_t(gx)) == m_grassCells.end())
                     {
                         ShowGrass(gx, gy, band);
-                        ++built;
                     }
                 }
             }

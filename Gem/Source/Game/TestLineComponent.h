@@ -26,6 +26,7 @@
 #include "../Debug/GameBridge.h"
 #include "Content.h"
 #include "GroundPatch.h"
+#include "Sound.h"
 
 namespace AZ
 {
@@ -105,6 +106,7 @@ namespace IronHorizon
         void CheckWork();
         Sim::TrackNetwork::Place PlaceOn(const Sim::TrackNetwork& route, double distance) const { return route.Locate(distance); }
         void UpdateCamera(float dt);
+        void UpdateSound(float dt);
         void DrawHud();
         void PlaceLights(const AZ::Transform& loco);
         AZ::Transform OnTrack(double distance, double up) const;
@@ -133,6 +135,8 @@ namespace IronHorizon
 
         AZStd::unique_ptr<Sim::TrackNetwork> m_track;
         AZStd::unique_ptr<Sim::Train> m_train;
+        Sound m_sound;                           // the train's sound and the country's (Sound.h; ih_sound)
+        Sim::Controls m_drive;                   // what the train was last driven with (for the sound)
         AZStd::unique_ptr<Forest> m_forest;      // the mountain line's forests, streamed round the camera
         AZStd::unique_ptr<GroundPatch> m_patch;  // the real-ground test patch (ih_ground), when it's out
         // the railway: both directions' signals, the single-track stretches, meets at the sidings
@@ -183,6 +187,9 @@ namespace IronHorizon
         // held steam keys
         bool m_regUp = false, m_regDown = false, m_cutFwd = false, m_cutBack = false, m_fireUp = false, m_fireDown = false;
         double m_linesideAt = -1;   // where the lineside camera stands, m along the line
+        // ih_tour <seconds>: the camera moves on by itself (cab, chase, lineside low, chase, lineside high), 0 stops it
+        float m_tourSeconds = 0, m_tourLeft = 0;
+        int m_tourStep = 0;
         float m_linesideSide = 11.0f;   // and how far to the side and how high (ih_lineside)
         float m_linesideHeight = 2.2f;
         double m_time = 0;

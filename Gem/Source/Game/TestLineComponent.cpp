@@ -44,6 +44,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 
 // the terrain's shared material (its season settings, ihSnow and ihAutumn); kept here, not in the header, as the
 // header is also built where Atom's RPI isn't linked
@@ -105,6 +106,8 @@ namespace IronHorizon
         void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
         void FpsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_fps", a); }
         void AaCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_aa", a); }
+        void TourCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_tour", a); }
+        void SoundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_sound", a); }
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
@@ -121,6 +124,9 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin] [stand-ins from m]: every tree out to near, one in thin out to far (crowns only), flat stand-ins beyond");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_sound", SoundCmd, AZ::ConsoleFunctorFlags::Null, "ih_sound <0..1>: how loud the game is (0 silent)");
+        AZ_CONSOLEFREEFUNC("ih_tour", TourCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_tour <seconds per shot>: the camera moves on by itself (cab, chase, lineside low, chase, lineside high); 0 stops it");
         AZ_CONSOLEFREEFUNC("ih_aa", AaCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_aa <TAA|SMAA|MSAA>: how edges are smoothed (TAA, the default, also smooths leaves, grass and thin wires)");
         AZ_CONSOLEFREEFUNC("ih_fps", FpsCmd, AZ::ConsoleFunctorFlags::Null,
@@ -436,6 +442,18 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_sound")
+        {
+            m_sound.SetVolume(float(AZ::GetClamp(value, 0.0, 1.0)));
+            AZ_Printf("IronHorizon", "ih_sound: %.2f", AZ::GetClamp(value, 0.0, 1.0));
+        }
+        else if (name == "ih_tour")
+        {
+            m_tourSeconds = float(AZ::GetMax(0.0, value));
+            m_tourLeft = 0;
+            m_tourStep = 0;
+            AZ_Printf("IronHorizon", "ih_tour: %s", m_tourSeconds > 0 ? AZStd::string::format("a new shot every %.0f s", m_tourSeconds).c_str() : "off");
+        }
         else if (name == "ih_time")
         {
             if (!args.empty()) m_hours = AZ::GetClamp(value, 0.0, 24.0);
@@ -543,6 +561,7 @@ namespace IronHorizon
         if (LineCommands::s_running == this) LineCommands::s_running = nullptr;
         AzFramework::InputChannelEventListener::Disconnect();
         AZ::TickBus::Handler::BusDisconnect();
+        m_sound.Stop();
         auto destroy = [](AZ::Entity* e)
         {
             if (e)
@@ -1427,7 +1446,8 @@ namespace IronHorizon
             const auto ramp = [](double x, double a, double b) { return AZ::GetClamp((x - a) / (b - a), 0.0, 1.0); };
             const float straw = float(d < 120 ? 1.0 - ramp(d, 80, 120) : ramp(d, 245, 300));
             const float snow = float(d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358));
-            if (std::abs(straw - m_groundAutumn) > 0.01f || std::abs(snow - m_groundSnow) > 0.01f)
+            if (std::abs(straw - m_groundAutumn) > 0.05f || std::abs(snow - m_groundSnow) > 0.05f ||
+                ((straw == 0 || straw == 1 || snow == 0 || snow == 1) && (straw != m_groundAutumn || snow != m_groundSnow)))
             {
                 if (!s_terrainMaterial)
                 {
@@ -1453,8 +1473,10 @@ namespace IronHorizon
                     {
                         s_terrainMaterial->SetPropertyValue(snowIndex, snow);
                         s_terrainMaterial->SetPropertyValue(strawIndex, straw);
+                        const auto t0 = std::chrono::steady_clock::now();
                         s_terrainMaterial->Compile();
-                        AZ_Printf("IronHorizon", "ground: straw %.2f, snow %.2f", straw, snow);
+                        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                        AZ_Printf("IronHorizon", "ground: straw %.2f, snow %.2f (%.1f ms)", straw, snow, ms);
                     }
                 }
                 m_groundAutumn = straw;
@@ -1479,6 +1501,7 @@ namespace IronHorizon
         }
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
+        m_drive = drive;
         m_railway->Update();
         if (m_ai)
         {
@@ -1495,6 +1518,7 @@ namespace IronHorizon
         PlaceTrain();
         ShowSignals();
         UpdateCamera(float(dt));
+        UpdateSound(float(dt));
         if (m_forest && m_camera.IsValid())
         {
             AZ::Transform cam = AZ::Transform::CreateIdentity();
@@ -1511,11 +1535,75 @@ namespace IronHorizon
         m_bridge.Tick(deltaTime);
     }
 
+    void TestLineComponent::UpdateSound(float dt)
+    {
+        if (!m_train || !m_camera.IsValid() || m_cars.empty() || m_cars.front().body.empty() || !m_cars.front().body.front().entity)
+        {
+            return;
+        }
+        if (!m_sound.Running())
+        {
+            m_sound.Start();
+        }
+        AZ::Transform cam = AZ::Transform::CreateIdentity(), loco = AZ::Transform::CreateIdentity();
+        AZ::TransformBus::EventResult(cam, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+        AZ::TransformBus::EventResult(loco, m_cars.front().body.front().entity->GetId(), &AZ::TransformBus::Events::GetWorldTM);
+        Sound::State s;
+        s.speed = m_train->Speed();
+        s.travelled = m_odometer;
+        s.steam = m_train->Steam() != nullptr;
+        s.work = s.steam ? m_drive.steam.regulator : m_drive.throttle / 8.0;
+        s.whistle = m_drive.horn || m_drive.steam.whistle;
+        s.bell = m_drive.bell;
+        s.braking = AZ::GetMax(m_drive.trainBrake, m_drive.independentBrake);
+        if (m_power == Power::Content)
+        {
+            const auto it = m_content.find(m_contentId);
+            if (it != m_content.end())
+            {
+                if (it->second.wheelRadius > 0.3) s.driver = it->second.wheelRadius * 2.0;
+                s.engines = it->second.hasPivots ? 2 : 1;
+            }
+        }
+        else if (m_power == Power::Steam)
+        {
+            s.engines = 2;   // our own 4-8-8-4
+        }
+        // the stack is near the front of a steam engine, the prime mover in the middle of a diesel: near enough
+        s.distance = cam.GetTranslation().GetDistance(loco.GetTranslation());
+        s.inCab = m_view == View::Cab;
+        m_sound.Update(dt, s);
+    }
+
     void TestLineComponent::UpdateCamera(float dt)
     {
         if (!m_camera.IsValid() || m_cars.empty() || m_cars.front().body.empty() || !m_cars.front().body.front().entity)
         {
             return;
+        }
+        if (m_tourSeconds > 0)
+        {
+            m_tourLeft -= dt;
+            if (m_tourLeft <= 0)
+            {
+                // cab, chase, low beside the line (the train runs past), chase, high on the bank looking down
+                struct Shot { View view; float side, height; };
+                static const Shot shots[] = {{View::Cab, 0, 0}, {View::Chase, 0, 0}, {View::Lineside, 6.5f, 1.6f},
+                                             {View::Chase, 0, 0}, {View::Lineside, 28.0f, 14.0f}};
+                const Shot& shot = shots[m_tourStep++ % 5];
+                m_view = shot.view;
+                m_lookYaw = 0;
+                m_lookPitch = 0;
+                if (shot.view == View::Lineside)
+                {
+                    // far enough ahead that the train comes up to it and past during the shot
+                    const double ahead = AZ::GetMax(120.0, m_train->Speed() * m_tourSeconds * 0.6);
+                    m_linesideAt = AZ::GetMin(m_train->HeadPosition() + ahead, m_track->Length() - 1.0);
+                    m_linesideSide = (m_tourStep / 5) % 2 ? -shot.side : shot.side;
+                    m_linesideHeight = shot.height;
+                }
+                m_tourLeft = m_tourSeconds;
+            }
         }
         AZ::Transform loco = AZ::Transform::CreateIdentity();
         AZ::TransformBus::EventResult(loco, m_cars.front().body.front().entity->GetId(), &AZ::TransformBus::Events::GetWorldTM);
@@ -1523,8 +1611,17 @@ namespace IronHorizon
         AZ::Transform view = loco;
         if (m_view == View::Cab)
         {
-            // The engineer's seat: the right-hand side of the cab, looking ahead through the windshield.
-            const AZ::Vector3 seat = m_train->Steam() ? AZ::Vector3(-11.2f, -0.95f, 4.05f) : AZ::Vector3(7.55f, -0.72f, 3.55f);
+            // The engineer's seat: the right-hand side of the cab, looking ahead through the windshield. An imported
+            // steam engine's cab is at its back end (the Big Boy: the last 4 m of its 25.7 m), its eye about 3.9 m up.
+            AZ::Vector3 seat = m_train->Steam() ? AZ::Vector3(-11.2f, -0.95f, 4.05f) : AZ::Vector3(7.55f, -0.72f, 3.55f);
+            if (m_power == Power::Content && m_train->Steam())
+            {
+                const auto it = m_content.find(m_contentId);
+                if (it != m_content.end() && it->second.length > 0)
+                {
+                    seat = AZ::Vector3(float(-it->second.length * 0.5 + 2.6), -0.85f, 3.9f);
+                }
+            }
             view.SetTranslation(loco.TransformPoint(seat));
             const AZ::Quaternion look = AZ::Quaternion::CreateRotationZ(m_lookYaw) * AZ::Quaternion::CreateRotationY(-m_lookPitch);
             // the camera looks along its +Y; the loco faces +X
