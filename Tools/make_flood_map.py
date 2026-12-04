@@ -149,3 +149,34 @@ with open(dst, "wb") as f:
 print(dst, w, h, dst.stat().st_size // 1024, "KB",
       "share under water at 1 ft / 3 ft / 10 ft of stage:",
       [round(float((E < s * (1.0 + 5.0 * G)).mean()), 3) for s in (0.3, 0.9, 3.0)])   # the shader's stage: level x (1 + 5 x drainage)
+
+# ---- the line itself (Dec 4: water over the rail stops a train): every 5 m along the main line and the sidings, what
+# the water there would stand at, for the game to check against the rail head (Sim::Weather::waterOverRail):
+#   x, y; the level of the stream or hollow the spot drains to (m); how big a valley it is (0..1); 1 if the lake's
+#   level rules there instead; and the closed hollow it's in (0 none)
+drain_z = dem - height                                   # the drainage's own level (round the lake: the lake's)
+samples = [track]
+for name, a, b, off in re.findall(r'\{"([^"]+)", ([\d.]+), ([\d.]+), (-?[\d.]+)\}', text):
+    a, b, off = float(a), float(b), float(off)
+    sx = np.arange(a, b, 5.0)
+    x = np.interp(sx, along, pts[:, 0]); y = np.interp(sx, along, pts[:, 1])
+    dx = np.gradient(x); dy = np.gradient(y); l = np.hypot(dx, dy) + 1e-9
+    samples.append(np.stack([x - dy / l * off, y + dx / l * off], 1))
+# in the tunnels the ground above is the mountain, not the line's: no flood water there (their portals' approaches
+# are open-air and stay in)
+in_tunnel = np.zeros(len(track), bool)
+for a, b in meta.get("tunnels", []):
+    in_tunnel |= (ds >= a) & (ds <= b)
+samples[0] = track[~in_tunnel]
+T = np.concatenate(samples)
+ti = np.clip(((T[:, 0] - ox) / cell).astype(int), 0, N - 1); tj = np.clip(((T[:, 1] - oy) / cell).astype(int), 0, N - 1)
+# the lowest drainage level within ~15 m either side (the line crosses gullies on culverts and bridges)
+low = ndimage.minimum_filter(np.where(lake, 1e9, drain_z), size=7)
+with open(ROOT / "Assets/World/track_water.bin", "wb") as f:
+    f.write(b"IHTW"); f.write(struct.pack("<ii", 1, len(T)))
+    for k in range(len(T)):
+        j_, i_ = tj[k], ti[k]
+        f.write(struct.pack("<fffffi", T[k, 0], T[k, 1], float(low[j_, i_]), float(gain[j_, i_]),
+                            1.0 if near_lake[j_, i_] else 0.0, int(B[j_, i_])))
+print("track water samples:", len(T), "lowest drainage under the line", round(float(low[tj, ti].min()), 1), "m")
+

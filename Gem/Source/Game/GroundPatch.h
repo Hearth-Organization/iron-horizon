@@ -32,14 +32,18 @@ namespace IronHorizon
         // Rebuilds the meshes when the ground has moved (no more than a few times a second while it's moving).
         void Update(float dt);
         void Changed() { m_dirty = true; m_resting = false; }
+        //! The weather on the patch (Dec 4): rain falls on it (m/s), runs over it, soaks in and carries the ground
+        //! away (Sim::Ground's water and erosion), a few steps a second
+        void Weather(float rain, float dt);
         bool Resting() const { return m_resting; }
 
         // Console: ih_pour <material> <m3> [x y in m from the corner], ih_dig [x y] [radius], ih_wet <0..1>,
-        // ih_press <kPa> [x y half-size]. Returns a line saying what happened.
+        // ih_press <kPa> [x y half-size], ih_stream <gallons a second> [x y]. Returns a line saying what happened.
         AZStd::string Command(const AZStd::string& name, const AZStd::vector<AZStd::string>& args);
 
-        // one mesh each: rock (and bedrock), gravel, dirt, sand, mud, snow, packed snow, slush, wet dirt, wet sand
-        static constexpr int Kinds = 10;
+        // one mesh each: rock (and bedrock), gravel, dirt, sand, mud, snow, packed snow, slush, wet dirt, wet sand,
+        // and the water standing or running on it
+        static constexpr int Kinds = 11;
 
     private:
         struct MeshData
@@ -57,5 +61,8 @@ namespace IronHorizon
         float m_sinceBuild = 1.0f;
         AZ::EntityId m_entities[Kinds];
         int m_builds = 0;
+        float m_flowDue = 0.0f, m_sinceWaterBuild = 0.0f;
+        double m_spring = 0.0;   // m^3/s of stream running onto the patch (ih_stream)
+        int m_springI = 0, m_springJ = 0;
     };
 }

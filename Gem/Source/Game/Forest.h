@@ -48,6 +48,11 @@ namespace IronHorizon
             if (m_pondDue >= 0.25) { m_ponds.Step(m_pondDue, runoff, rain, loss); m_pondDue = 0.0; }
         }
         Sim::Ponds& Ponds() { return m_ponds; }
+        //! where the water would stand under the line (Tools/make_flood_map.py: Assets/World/track_water.bin)
+        bool LoadTrackWater(const char* path);
+        //! the water's level at a spot on the line now (m; very low where there's none): the stream or hollow it drains
+        //! to plus the run-off standing there, the lake's level beside the lake, or the pond it's in
+        float WaterLevelOnLine(float x, float y) const;
         // Streams cells in and out round the camera (a few cells a frame, nearest first).
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
@@ -175,7 +180,7 @@ namespace IronHorizon
     public:
         //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level
         //! against its usual shore.
-        void SetWater(float flood, float lake) { m_flood = flood; m_lakeRise = lake; }
+        void SetWater(float flood, float river, float lake) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; }
     private:
         // the flood water: 76.8 m tiles of grid the wind type's flood branch raises to the water's level where the
         // ground is lower (Tools/make_flood_map.py), laid out to 350 m while there's run-off or the lake is up
@@ -185,13 +190,16 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_floodMaterial;
         AZStd::unordered_map<int64_t, MeshHandle> m_floodTiles;
         AZStd::vector<MeshHandle> m_floodPool;
-        float m_flood = 0.0f, m_lakeRise = 0.0f, m_floodSent = -1.0f, m_lakeSent = -1e9f, m_floodReach = 350.0f;
+        float m_flood = 0.0f, m_floodRiver = 0.0f, m_riverSent = -1.0f, m_lakeRise = 0.0f, m_floodSent = -1.0f, m_lakeSent = -1e9f, m_floodReach = 350.0f;
         // the ponds: each hollow's water level, sent to the flood water as a small float texture (texel = hollow number)
         Sim::Ponds m_ponds;
         AZ::Data::Instance<AZ::RPI::StreamingImage> m_pondImage;
         AZ::u32 m_pondVersionSent = ~0u;
         double m_pondSentAt = -1e9, m_pondClock = 0.0, m_pondDue = 0.0;
         void UpdatePondImage();
+        struct LineWater { float x, y, drainZ, gain, lakeSide; int basin; };
+        AZStd::vector<LineWater> m_lineWater;
+        AZStd::unordered_map<int64_t, AZStd::vector<int>> m_lineWaterCells;   // 16 m squares to the samples in them
         void UpdateFlood(const AZ::Vector3& camera);
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget

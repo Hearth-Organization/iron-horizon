@@ -111,6 +111,7 @@ namespace IronHorizon
         void SeasonCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_season", a); }
         void Dig(const AZ::ConsoleCommandContainer& a) { Run("ih_dig", a); }
         void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
+        void StreamCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_stream", a); }
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
         void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
         void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
@@ -126,7 +127,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
         AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes]: the weather");
         AZ_CONSOLEFREEFUNC("ih_snowdepth", SnowDepthCmd, AZ::ConsoleFunctorFlags::Null, "ih_snowdepth <inches>: lay that much snow at once");
-        AZ_CONSOLEFREEFUNC("ih_flood", FloodCmd, AZ::ConsoleFunctorFlags::Null, "ih_flood <feet>: run-off standing in the gullies at once (up to 6x that in the big valleys)");
+        AZ_CONSOLEFREEFUNC("ih_flood", FloodCmd, AZ::ConsoleFunctorFlags::Null, "ih_flood <feet>: the streams up at once, in feet a small gully stands (the big valleys rise up to ~36x that)");
         AZ_CONSOLEFREEFUNC("ih_lake", LakeCmd, AZ::ConsoleFunctorFlags::Null, "ih_lake <feet>: the lake's level against its usual shore at once (down to -79, empty)");
         AZ_CONSOLEFREEFUNC("ih_ponds", PondsCmd, AZ::ConsoleFunctorFlags::Null, "ih_ponds [0-1]: fill every hollow to that share of brim-full at once; no number: how many hold water");
         AZ_CONSOLEFREEFUNC("ih_lakedraw", LakeDrawCmd, AZ::ConsoleFunctorFlags::Null, "ih_lakedraw <million gallons a day>: water taken from the lake (towns, industry)");
@@ -163,6 +164,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
             "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
         AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
+        AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
@@ -420,7 +422,7 @@ namespace IronHorizon
             if (m_forest) m_forest->Cover().Clear(x, y, AZ::GetClamp(value, 0.5, 50.0));
             AZ_Printf("IronHorizon", "ih_clear: bare ground %.1f m across at %.0f, %.0f", value * 2, x, y);
         }
-        else if (name == "ih_pour" || name == "ih_dig" || name == "ih_wet" || name == "ih_press")
+        else if (name == "ih_pour" || name == "ih_dig" || name == "ih_wet" || name == "ih_press" || name == "ih_stream")
         {
             // digging or pouring onto the test patch leaves bare ground there (the grass grows back over the days)
             if (m_patch && m_forest && (name == "ih_dig" || name == "ih_pour"))
@@ -702,6 +704,7 @@ namespace IronHorizon
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
         m_lake = nullptr;
+        m_weather.waterOverRail = nullptr;   // it looks into the forest's water
         m_forest.reset();
         for (SignalView& view : m_signalViews)
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
@@ -798,12 +801,14 @@ namespace IronHorizon
                 {
                     console->PerformCommand("r_meshInstancingEnabled true");
                 }
+                m_weather.waterOverRail = nullptr;
                 m_forest = AZStd::make_unique<Forest>(meshes);
                 m_forest->SetDecals(scene->GetFeatureProcessor<AZ::Render::DecalFeatureProcessorInterface>());
                 const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
                 const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
                 m_forest->LoadGrass("@projectroot@/Assets/World/grass.bin");
                 m_forest->LoadPonds("@projectroot@/Assets/World/ponds.bin");
+                m_forest->LoadTrackWater("@projectroot@/Assets/World/track_water.bin");
                 m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
                 {
                     // the right-of-way along every track: mown short, the shoulder worn
@@ -818,6 +823,7 @@ namespace IronHorizon
                 }
                 if (!near && !far)
                 {
+                    m_weather.waterOverRail = nullptr;   // it looks into the forest's water
                     m_forest.reset();
                 }
             }
@@ -1713,6 +1719,7 @@ namespace IronHorizon
         if (m_patch)
         {
             m_patch->Step(3);   // a few passes a frame: you see it slide and slump
+            m_patch->Weather(m_sky.RainFall(), float(dt));   // rain on it runs off, soaks in and carries the ground away
             m_patch->Update(float(dt));
         }
         // the weather: the sky follows it, the rails get wet, the rain or snow falls round the camera
@@ -1727,7 +1734,7 @@ namespace IronHorizon
         }
         if (m_forest)
         {
-            m_forest->SetWater(m_sky.Flood(), m_sky.Lake());
+            m_forest->SetWater(m_sky.Flood(), m_sky.FloodRiver(), m_sky.Lake());
             m_forest->StepPonds(dt, m_sky.Runoff(), m_sky.RainFall(), m_sky.PondLoss());
         }
         if (m_lake && std::fabs(m_sky.Lake() - m_lakeShown) > 0.005f)
@@ -1738,6 +1745,12 @@ namespace IronHorizon
             AZ::TransformBus::Event(m_lake->GetId(), &AZ::TransformBus::Events::SetWorldTranslation, AZ::Vector3(0.0f, 0.0f, m_lakeShown));
         }
         m_weather.wetRail = m_sky.WetRail();
+        // floods and ponds over the line: the train feels the water where each car stands (Sim::Train)
+        if (m_forest)
+        {
+            Forest* forest = m_forest.get();
+            m_weather.waterOverRail = [forest](const Sim::Vec3& rail) { return double(forest->WaterLevelOnLine(float(rail.x), float(rail.y))) - rail.z; };
+        }
         {
             AZ::Transform eye = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(eye, m_camera, &AZ::TransformBus::Events::GetWorldTM);
@@ -2093,7 +2106,30 @@ namespace IronHorizon
         case 0:   // Drive to
         case 3:   // Drive via: on along the line, to the speed limits and the signals, not stopping
         {
-            const double limit = SpeedLimitMph() / Mph;
+            double limit = SpeedLimitMph() / Mph;
+            // water over the line (Dec 4; railroads' rule): through water near the rail head at 5 mph at most; water over
+            // it, stop short and wait for it to go down
+            if (m_forest)
+            {
+                const double dir = m_train->Speed() < -0.1 ? -1.0 : 1.0;
+                for (double ahead = 0.0; ahead <= 800.0; ahead += 20.0)
+                {
+                    const double at = m_train->HeadPosition() + ahead * dir;
+                    if (at < 0.0 || at > m_track->Length()) break;
+                    const AZ::Vector3 rail = OnTrack(at, 0).GetTranslation();
+                    const float over = m_forest->WaterLevelOnLine(rail.GetX(), rail.GetY()) - rail.GetZ();
+                    if (over > 0.0f)
+                    {
+                        limit = AZ::GetMin(limit, std::sqrt(2.0 * 0.11 * AZ::GetMax(0.0, ahead - 60.0)));
+                        if (ahead < 80.0) m_driverStatus = "Waiting: water over the line ahead";
+                        break;
+                    }
+                    if (over > -0.15f)
+                    {
+                        limit = AZ::GetMin(limit, AZ::GetMax(5.0 / Mph, std::sqrt(2.0 * 0.11 * AZ::GetMax(0.0, ahead - 30.0)) + 5.0 / Mph));
+                    }
+                }
+            }
             double allowed = limit;
             if (m_driverCommand == 0)
             {
@@ -2279,12 +2315,47 @@ namespace IronHorizon
                     jobColour = job.done ? green : white;
                     if (!job.done) break;
                 }
-                const bool message = m_time < m_messageUntil;
+                // water over the line (Dec 4): where the train stands, or the first spot ahead within a quarter mile
+                AZStd::string waterText;
+                AZ::Color waterColour = amber;
+                if (m_forest)
+                {
+                    bool drowned = false;
+                    double deepest = -1.0;
+                    for (const auto& car : m_train->Cars()) { drowned = drowned || car.drowned; deepest = AZStd::max(deepest, car.water); }
+                    if (drowned)
+                    {
+                        waterText = AZStd::string::format("Water %.0f in over the rail: the motors are cut out", deepest * 39.37);
+                        waterColour = red;
+                    }
+                    else if (deepest > -0.02)
+                    {
+                        waterText = AZStd::string::format("Wading: water %.0f in %s the rail head", std::fabs(deepest) * 39.37, deepest > 0 ? "over" : "under");
+                    }
+                    else
+                    {
+                        for (double ahead = 20.0; ahead <= 400.0; ahead += 20.0)
+                        {
+                            const double at = m_train->HeadPosition() + ahead * (m_train->Speed() < -0.1 ? -1.0 : 1.0);
+                            if (at < 0.0 || at > m_track->Length()) break;
+                            const AZ::Vector3 rail = OnTrack(at, 0).GetTranslation();
+                            const float over = m_forest->WaterLevelOnLine(rail.GetX(), rail.GetY()) - rail.GetZ();
+                            if (over > -0.05f)
+                            {
+                                waterText = AZStd::string::format("Water over the line ahead: %.0f in %s the rail, %.0f ft on", std::fabs(over) * 39.37f,
+                                    over > 0 ? "over" : "just under", ahead * 3.281);
+                                break;
+                            }
+                        }
+                    }
+                }
+                const bool message = m_time < m_messageUntil || !waterText.empty();
                 card(24, 24, 560, message ? 98 : 70, grey, 10);
                 text(44, 48, 17, jobColour, Align::Left, jobText);
                 text(44, 74, 15, dim, Align::Left, AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.0f tons, %zu cars", here.grade * 100,
                     m_train->HeadPosition() / MetresPerMile, m_train->TotalMass() / 907.2, m_train->Cars().size()));
-                if (message) text(44, 100, 15, amber, Align::Left, m_message);
+                if (!waterText.empty()) text(44, 100, 15, waterColour, Align::Left, waterText);
+                else if (message) text(44, 100, 15, amber, Align::Left, m_message);
             }
             // the column: speed limit sign, signal head, junction
             {

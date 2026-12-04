@@ -352,6 +352,19 @@
                         }
                     },
                     {
+                        "name": "floodRiver",
+                        "displayName": "Rivers",
+                        "description": "Set by the game: the slow (river) stream level, in metres a small gully would stand",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_floodRiver"
+                        }
+                    },
+                    {
                         "name": "floodLevel",
                         "displayName": "Run-off",
                         "description": "Set by the game: metres the run-off stands in the smallest gullies",

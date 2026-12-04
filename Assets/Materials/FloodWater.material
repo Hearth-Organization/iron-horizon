@@ -25,6 +25,7 @@
         "detailUV.rotateDegrees": 37.0,
         "wind.floodShell": 1.0,
         "wind.floodLevel": 0.0,
+        "wind.floodRiver": 0.0,
         "wind.lakeRise": 0.0,
         "wind.pondsOn": 0.0,
         "wind.pondMap": "../Textures/Grass/pond_map_lutrgba8.png",

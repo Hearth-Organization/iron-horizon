@@ -2022,6 +2022,57 @@ namespace IronHorizon
         return ok;
     }
 
+    bool Forest::LoadTrackWater(const char* path)
+    {
+        AZStd::vector<char> data;
+        if (!ReadForestFile(path, "IHTW", data)) return false;
+        int32_t version = 0, count = 0;
+        memcpy(&version, &data[4], 4);
+        memcpy(&count, &data[8], 4);
+        const size_t each = 6 * 4;
+        if (version != 1 || count <= 0 || data.size() < 12 + each * size_t(count)) return false;
+        m_lineWater.resize(size_t(count));
+        m_lineWaterCells.clear();
+        for (int k = 0; k < count; ++k)
+        {
+            const char* p = &data[12 + each * size_t(k)];
+            LineWater& w = m_lineWater[size_t(k)];
+            memcpy(&w.x, p, 4); memcpy(&w.y, p + 4, 4); memcpy(&w.drainZ, p + 8, 4);
+            memcpy(&w.gain, p + 12, 4); memcpy(&w.lakeSide, p + 16, 4); memcpy(&w.basin, p + 20, 4);
+            const int64_t key = (int64_t(std::floor(w.y / 16.0f)) << 32) | uint32_t(int32_t(std::floor(w.x / 16.0f)));
+            m_lineWaterCells[key].push_back(k);
+        }
+        AZ_Printf("IronHorizon", "track water: %d spots along the line", count);
+        return true;
+    }
+
+    float Forest::WaterLevelOnLine(float x, float y) const
+    {
+        constexpr float LakeLevel = -2.5f;   // Tools/make_world.py LAKE_LEVEL
+        const int cx = int(std::floor(x / 16.0f)), cy = int(std::floor(y / 16.0f));
+        const LineWater* best = nullptr;
+        float bestD = 1e9f;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                auto it = m_lineWaterCells.find((int64_t(cy + dy) << 32) | uint32_t(int32_t(cx + dx)));
+                if (it == m_lineWaterCells.end()) continue;
+                for (int k : it->second)
+                {
+                    const LineWater& w = m_lineWater[size_t(k)];
+                    const float d = (w.x - x) * (w.x - x) + (w.y - y) * (w.y - y);
+                    if (d < bestD) { bestD = d; best = &w; }
+                }
+            }
+        if (!best) return -1.0e6f;
+        float level = best->lakeSide > 0.5f ? LakeLevel + m_lakeRise
+                                            : (m_flood + m_floodRiver > 0.0f
+                                                ? best->drainZ + (m_flood + (m_floodRiver - m_flood) * best->gain) * (1.0f + 35.0f * best->gain * std::sqrt(best->gain))
+                                                : -1.0e6f);
+        if (best->basin > 0 && best->basin <= m_ponds.Count()) level = AZStd::max(level, m_ponds.Level(best->basin - 1));
+        return level;
+    }
+
     void Forest::UpdatePondImage()
     {
         // at most twice a second, and only when a level has moved a quarter inch
@@ -2050,8 +2101,11 @@ namespace IronHorizon
         if (!m_floodMaterial || !m_floodModel.IsReady()) return;
         // the water's level, when it's changed by more than a quarter inch
         UpdatePondImage();
-        if (std::fabs(m_flood - m_floodSent) > 0.006f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f)
+        if (std::fabs(m_flood - m_floodSent) > 0.003f || std::fabs(m_floodRiver - m_riverSent) > 0.0005f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f)
         {
+            const auto river = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.floodRiver"));
+            if (river.IsValid()) m_floodMaterial->SetPropertyValue(river, m_floodRiver);
+            m_riverSent = m_floodRiver;
             const auto flood = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.floodLevel"));
             const auto lake = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.lakeRise"));
             if (flood.IsValid()) m_floodMaterial->SetPropertyValue(flood, m_flood);
@@ -2062,7 +2116,7 @@ namespace IronHorizon
         }
         // any water out of its usual bounds: run-off standing in the gullies, ponds in the hollows, or the lake over its shore (when it's
         // down, its own mesh shows that)
-        const bool water = m_flood > 0.01f || m_lakeRise > 0.05f || m_ponds.Wet() > 0;
+        const bool water = m_flood > 0.005f || m_floodRiver > 0.001f || m_lakeRise > 0.05f || m_ponds.Wet() > 0;
         const float stretch = AZStd::min(AZStd::max(m_grassAhead.GetZ(), 1.0f), 2.0f);
         const int cx = int(std::floor(camera.GetX() / FloodTile)), cy = int(std::floor(camera.GetY() / FloodTile));
         const int r = int(std::ceil(m_floodReach * stretch / FloodTile)) + 1;

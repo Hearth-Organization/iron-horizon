@@ -44,7 +44,9 @@ namespace IronHorizon
             "assets/materials/grounddirt.azmaterial", "assets/materials/groundsand.azmaterial",
             "assets/materials/groundmud.azmaterial", "assets/materials/terrainsnow.azmaterial",
             "assets/materials/terrainsnowpacked.azmaterial", "assets/materials/terrainslush.azmaterial",
-            "assets/materials/grounddirtwet.azmaterial", "assets/materials/groundsandwet.azmaterial"};
+            "assets/materials/grounddirtwet.azmaterial", "assets/materials/groundsandwet.azmaterial",
+            "assets/materials/lakewater.azmaterial"};
+        constexpr int WaterKind = 10;
 
         AZ::Data::AssetId FindAsset(const char* path)
         {
@@ -264,6 +266,28 @@ namespace IronHorizon
         for (AZ::Vector3& n : vnormal) n.NormalizeSafe();
 
         MeshData meshes[Kinds];
+        // the water: a flat top over each column it stands more than ~1/8 in deep on, at its level
+        {
+            MeshData& m = meshes[WaterKind];
+            for (int j = 0; j < ny; ++j)
+                for (int i = 0; i < nx; ++i)
+                {
+                    const double w = m_ground.SurfaceWater(i, j);
+                    if (w < 0.003) continue;
+                    const float z = float(m_ground.Surface(i, j) + w);
+                    const uint32_t base = uint32_t(m.positions.size() / 3);
+                    for (const auto& c : {AZStd::pair<int, int>{0, 0}, {1, 0}, {1, 1}, {0, 1}})
+                    {
+                        const float x = (i + c.first) * cell, y = (j + c.second) * cell;
+                        m.positions.insert(m.positions.end(), {x, y, z});
+                        m.normals.insert(m.normals.end(), {0.0f, 0.0f, 1.0f});
+                        m.tangents.insert(m.tangents.end(), {1.0f, 0.0f, 0.0f, 1.0f});
+                        m.bitangents.insert(m.bitangents.end(), {0.0f, 1.0f, 0.0f});
+                        m.uvs.insert(m.uvs.end(), {x / 8.0f, y / 8.0f});
+                    }
+                    m.indices.insert(m.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                }
+        }
         for (const Quad& q : quads)
         {
             MeshData& m = meshes[q.kind];
@@ -374,6 +398,25 @@ namespace IronHorizon
         AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, true);
     }
 
+    void GroundPatch::Weather(float rain, float dt)
+    {
+        if (rain > 0.0f) m_ground.Rain(double(rain) * dt);
+        if (m_spring > 0.0)
+        {
+            const double cell = m_ground.CellSize();
+            m_ground.AddWater(m_springI, m_springJ, m_spring * dt / (cell * cell));
+        }
+        m_flowDue += dt;
+        if (m_flowDue < 0.25f) return;
+        const double mass = m_ground.Mass();
+        m_ground.FlowStep(m_flowDue);
+        m_flowDue = 0.0f;
+        // redraw when the ground moved, or a couple of times a second while there's water on it
+        if (std::fabs(m_ground.Mass() - mass) > 0.5) { m_dirty = true; m_resting = false; }
+        m_sinceWaterBuild += 0.25f;
+        if (m_ground.WaterVolume() > 0.01 && m_sinceWaterBuild >= 0.5f) { m_dirty = true; m_sinceWaterBuild = 0.0f; }
+    }
+
     void GroundPatch::Update(float dt)
     {
         m_sinceBuild += dt;
@@ -425,6 +468,13 @@ namespace IronHorizon
             }
             m_ground.Wet(i0, i1, j0, j1, arg(0, 1.0), false);
             said = AZStd::string::format("wetted to %.0f%%", arg(0, 1.0) * 100);
+        }
+        else if (name == "ih_stream")
+        {
+            // ih_stream <gallons a second> [x y]: a stream running onto the patch there (0 stops it), to watch it cut
+            m_spring = arg(0, 2.5) * 0.003785;   // US gallons to m^3
+            m_springI = ix(arg(1, nx * cell - cell)); m_springJ = jy(arg(2, mid));
+            said = AZStd::string::format("a stream of %.1f gallons a second runs in", arg(0, 2.5));
         }
         else if (name == "ih_press")
         {

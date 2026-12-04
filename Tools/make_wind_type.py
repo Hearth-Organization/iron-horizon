@@ -64,6 +64,8 @@ WIND_GROUP = {
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_floodShell"}},
         {"name": "floodMap", "displayName": "Flood map", "description": "Tools/make_flood_map.py: R,G height above its stream, B drainage, A 0 round the lake",
          "type": "Image", "connection": {"type": "ShaderInput", "name": "m_floodMap"}},
+        {"name": "floodRiver", "displayName": "Rivers", "description": "Set by the game: the slow (river) stream level, in metres a small gully would stand",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_floodRiver"}},
         {"name": "floodLevel", "displayName": "Run-off", "description": "Set by the game: metres the run-off stands in the smallest gullies",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_floodLevel"}},
         {"name": "pondMap", "displayName": "Pond map", "description": "Tools/make_flood_map.py: R,G which closed hollow a spot lies in (0 none)",
@@ -270,7 +272,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     // standing water (Dec 4, the owner: rain builds up into flooded rivers and low ground, the lake rises and falls; "make
     // it realistic"): a flat grid stood on the ground and raised to the water's level there. The flood map says how
     // high each spot stands above the stream its water runs to; the water in that stream stands at the run-off the
-    // game says, more in the bigger valleys (up to 6x), or round the lake at the lake's own level. Where that's higher
+    // game says, more in the bigger valleys (up to ~36x, as a river draining the map rises ~18 ft), or round the lake at the lake's own level. Where that's higher
     // than the spot, it's under water, and the surface lies flat at the stream's level, so it fills the hollows and
     // spreads up the valley floors the way real floods do. Elsewhere the grid sits just under the ground, unseen.
     if (params.m_floodShell > 0.0)
@@ -280,7 +282,8 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         bool onMap = IH_GrassMap(root, params, ground, grow, mown);
         float above, drain, notLake;
         IH_FloodMap(root, params, above, drain, notLake);
-        float stage = lerp(params.m_lakeRise, params.m_floodLevel * (1.0 + 5.0 * drain), notLake);
+        // gullies answer the rain fast, big valleys slowly and much higher (Weather::Flood, FloodRiver)
+        float stage = lerp(params.m_lakeRise, lerp(params.m_floodLevel, params.m_floodRiver, drain) * (1.0 + 35.0 * drain * sqrt(drain)), notLake);
         // run-off in the streams, or water trapped in a hollow (a pond: deeper hollows keep theirs longer)
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);
         float dist = IH_Oval(root, params);

@@ -608,6 +608,27 @@ int main()
         Check(trodden.AnyPatchIn(20, 20, 40, 40) && !trodden.AnyPatchIn(100, 100, 120, 120), "patches only where something happened");
     }
 
+    // ---- Floods over the line (Dec 4) ----
+    {
+        // a flooded valley floor from 1,500 m to 3,500 m (over a mile); a 20-car train coming at it in notch 8
+        auto through = [&](double overRail)
+        {
+            Train train = MakeTrain(level, 20, true, 1000);
+            Weather w;
+            w.waterOverRail = [overRail](const Vec3& p) { return p.x > 1500 && p.x < 3500 ? overRail : -1.0; };
+            Controls c;
+            c.reverser = Reverser::Forward;
+            c.throttle = 8;
+            train.SetSpeed(8.0);
+            Run(train, [&](double) { return c; }, [&] { return train.TailPosition() > 3550; }, 1800, w);
+            return train;
+        };
+        const Train shallow = through(-0.05), deep = through(0.15);
+        Check(shallow.TailPosition() > 3550, "water just under the rail head: the train wades through", shallow.TailPosition());
+        Check(deep.HeadPosition() < 3500 && deep.Speed() < 0.1, "6 in over the rail: the diesel's motors cut out and it coasts to a stand in the water",
+              deep.HeadPosition());
+    }
+
     // ---- Erosion: running water carries the ground away (Dec 4) ----
     {
         // a 10 m ramp at 1 in 5 of the given material on bedrock, open at its foot, in an inch-an-hour storm for a

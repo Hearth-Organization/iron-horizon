@@ -45,13 +45,17 @@ namespace IronHorizon
         float Wetness() const { return m_wet; }
         void SetSnowDepth(float metres) { m_snowDepth = metres; }
 
-        //! Standing water (the owner, Dec 4: "the longer it rains the more water builds up and makes rivers, flooded
-        //! areas", "everything has to be based off of realism"). Metres the run-off stands in the smallest gullies; the
-        //! flood map (Tools/make_flood_map.py) multiplies it up to 6x in the big valleys and lays it over every spot
-        //! lower than that above its stream. Rain soaks in first and runs off once the ground is wet; the water drains
-        //! away downstream over about an hour after the rain stops, so a long storm keeps raising it.
+        //! Standing water in the streams (the owner, Dec 4: "the longer it rains the more water builds up and makes
+        //! rivers, flooded areas", "everything has to be based off of realism"). Real streams rise with the run-off
+        //! from the ground draining to them: a small gully in a downpour runs ~6 in deep and answers within the hour;
+        //! a river draining the whole map rises ~18 ft and takes a day or two to crest and as long again to fall.
+        //! Kept as two levels, in metres the smallest gullies would stand at: Flood() answers fast (about an hour on
+        //! the weather's clock), FloodRiver() slowly (about a day). The flood map (Tools/make_flood_map.py) blends them
+        //! by how big a valley a spot drains to and multiplies up to ~36x for the biggest, and lays the water over
+        //! every spot lower than that above its stream. Rain soaks in first and runs off once the ground's wet.
         float Flood() const { return m_flood; }
-        void SetFlood(float metres) { m_flood = AZStd::max(0.0f, metres); }
+        float FloodRiver() const { return m_floodRiver; }
+        void SetFlood(float metres) { m_flood = m_floodRiver = AZStd::max(0.0f, metres); }
         //! What the water's doing now, for the ponds (Sim::Ponds, Dec 4: water trapped in hollows makes ponds, and
         //! lakes if it lasts): m/s running off the ground, m/s of rain falling, and m/s the sun and soil take from water
         //! standing in a hollow. On the weather's clock (about 60x life).
@@ -82,7 +86,7 @@ namespace IronHorizon
         float m_sentCloud = -1.0f, m_sentFog = -1.0f;
         float m_frost = 0.0f;
         float m_snowDepth = 0.0f, m_wet = 0.0f;   // builds up while it snows, thaws slowly after
-        float m_flood = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
+        float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
     };
 }

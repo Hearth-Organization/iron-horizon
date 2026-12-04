@@ -305,6 +305,15 @@ namespace IronHorizon::Sim
                 const double degreeOfCurve = 1746.4 / at.radius;  // degrees per 100 ft chord
                 resist += 0.0004 * weight * degreeOfCurve;
             }
+            // Water over the line: it pushes on the wheels, trucks and underframe standing in it (drag, 1/2 rho Cd A v^2,
+            // A = about 10 ft wide by the depth from the ballast's top, the rail standing ~7 in above it); the car ahead
+            // breaks it for the ones behind
+            car.water = weather.waterOverRail ? weather.waterOverRail(at.position) : -1.0;
+            if (car.water > -0.18)
+            {
+                const double wetted = car.water + 0.18;
+                resist += 0.5 * 1000.0 * 1.2 * 3.0 * wetted * v * v * (i == 0 ? 1.0 : 0.25) + 400.0 * wetted * car.spec.axles;
+            }
 
             // Brakes: the train brake, and on locomotives the independent too.
             double cylinder = car.cylinder;
@@ -326,7 +335,12 @@ namespace IronHorizon::Sim
             // The locomotive: tractive effort or dynamic brake.
             car.tractiveEffort = 0;
             car.slipping = false;
-            if (car.isLocomotive && car.steam)
+            car.drowned = car.isLocomotive && car.water > (car.steam ? SteamWaterLimit : DieselWaterLimit);
+            if (car.drowned)
+            {
+                // in too deep: no power (the motors are cut out, or the fire's drowned), only the brakes
+            }
+            else if (car.isLocomotive && car.steam)
             {
                 // Steam: the boiler and cylinders give the effort; only the drivers grip, and a steam engine's
                 // pulses (two pushes a stroke on each side) make it slip sooner than a diesel.

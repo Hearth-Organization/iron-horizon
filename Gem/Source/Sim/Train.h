@@ -11,9 +11,11 @@
 // SI units inside (metres, kilograms, newtons, seconds); pressures in psi because that's what the gauges show.
 
 #include "Steam.h"
+#include "Track.h"
 
 #include <memory>
 #include <string>
+#include <functional>
 #include <vector>
 
 namespace IronHorizon::Sim
@@ -63,7 +65,15 @@ namespace IronHorizon::Sim
     {
         bool wetRail = false;
         double windAlong = 0;        // m/s, head wind positive
+        //! Water standing over the top of the rail at a spot on the line, given the rail head's position there (m;
+        //! negative: the rail head's that far clear),
+        //! from the floods and ponds (Dec 4). Empty: none anywhere. Water pushes back on every car standing in it, and
+        //! a diesel's traction motors sit low: railroads stop trains once water's over ~3 in above the rail head (the
+        //! motors flash over); a steam engine's ash pan and fire go out somewhat deeper.
+        std::function<double(const Vec3& railHead)> waterOverRail;
     };
+    //! water over the rail head that stops a diesel's traction motors (about 3 in), and a steam engine's fire (about 8 in)
+    constexpr double DieselWaterLimit = 0.076, SteamWaterLimit = 0.20;
 
     class Train
     {
@@ -72,6 +82,8 @@ namespace IronHorizon::Sim
         {
             CarSpec spec;
             bool isLocomotive = false;
+            double water = -1;        // m of water over the rail head where it stands (negative: clear)
+            bool drowned = false;     // a locomotive in too deep: its motors (or fire) are out
             LocomotiveSpec loco;
             std::shared_ptr<SteamEngine> steam;  // a steam locomotive's boiler and cylinders (null on a diesel)
             bool isTender = false;
