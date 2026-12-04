@@ -124,7 +124,7 @@ namespace IronHorizon
             m_grassAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/grass%s.azmaterial", ForestSeasons[s]));
         }
         {
-            static const char* lods[GpuLods] = {"near", "mid", "far"};
+            static const char* lods[GpuLods] = {"near", "mid", "far", "flowers"};
             for (int l = 0; l < GpuLods; ++l)
             {
                 const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/grass/grasstile%s/grasstile%s.fbx.azmodel", lods[l], lods[l]));
@@ -1423,8 +1423,8 @@ namespace IronHorizon
     void Forest::ScaleGrassMaterials()
     {
         // the near, middle and far tiles' handover bands (Tools/make_grass.py: near 0-60, mid 45-110, far 95-160 m)
-        static const float ends[GpuLods] = {60.0f, 110.0f, 160.0f}, lengths[GpuLods] = {15.0f, 15.0f, 30.0f};
-        static const float ins[GpuLods] = {0.0f, 45.0f, 95.0f}, inLengths[GpuLods] = {15.0f, 15.0f, 15.0f};
+        static const float ends[GpuLods] = {60.0f, 110.0f, 160.0f, 60.0f}, lengths[GpuLods] = {15.0f, 15.0f, 30.0f, 15.0f};
+        static const float ins[GpuLods] = {0.0f, 45.0f, 95.0f, 0.0f}, inLengths[GpuLods] = {15.0f, 15.0f, 15.0f, 15.0f};
         for (int s = 0; s < Seasons; ++s)
             for (int l = 0; l < GpuLods; ++l)
             {
@@ -1470,8 +1470,13 @@ namespace IronHorizon
             if (args.size() > 4) { m_gpuNear = float(atof(args[2].c_str())); m_gpuMid = float(atof(args[3].c_str())); m_gpuFar = float(atof(args[4].c_str())); }
             size_t pooled = 0;
             for (const auto& p : m_tilePool) pooled += p.size();
-            return AZStd::string::format("GPU grass %s (%s): %zu tiles, %zu put by, %d made; near %.0f mid %.0f far %.0f m",
-                m_gpuGrass ? "on" : "off", GpuGrassReady() ? "ready" : "not loaded", m_tiles.size(), pooled, m_tilesMade, m_gpuNear, m_gpuMid, m_gpuFar);
+            size_t flowerTiles = 0;
+            for (const auto& [key, t] : m_tiles) if (t.lod == FlowerLod) ++flowerTiles;
+            return AZStd::string::format("GPU grass %s (%s): %zu tiles, %zu put by, %d made; near %.0f mid %.0f far %.0f m; "
+                "flowers: %zu tiles (model %s, material %s)",
+                m_gpuGrass ? "on" : "off", GpuGrassReady() ? "ready" : "not loaded", m_tiles.size(), pooled, m_tilesMade, m_gpuNear, m_gpuMid, m_gpuFar,
+                flowerTiles, m_tileModel[FlowerLod].IsReady() ? "ready" : (m_tileModel[FlowerLod].GetId().IsValid() ? "loading" : "not found"),
+                m_tileMaterial[m_season][FlowerLod] ? "ready" : "missing");
         }
         if (!args.empty() && args[0] == "mem")
         {
@@ -1947,6 +1952,7 @@ namespace IronHorizon
     {
         for (int l = 0; l < GpuLods; ++l)
         {
+            if (l == FlowerLod) continue;   // the grass doesn't wait on the flowers
             if (!m_tileModel[l].IsReady()) return false;
             for (int s = 0; s < Seasons; ++s) if (!m_tileMaterial[s][l]) return false;
         }
@@ -2352,9 +2358,11 @@ namespace IronHorizon
         // m_gpuNear to m_gpuMid + 15, far from m_gpuMid to m_gpuFar + 30. A tile is laid for every level whose band it
         // touches, so through the handover both stand (a key per level and place)
         const float band = 15.0f;
-        const float from[GpuLods] = {-1.0f, m_gpuNear, m_gpuMid};
-        const float to[GpuLods] = {m_gpuNear + band, m_gpuMid + band, m_gpuFar + 2.0f * band};
-        const int r = int(std::ceil(to[GpuLods - 1] * stretch / GpuTileSize)) + 1;
+        const float from[GpuLods] = {-1.0f, m_gpuNear, m_gpuMid, -1.0f};
+        const float to[GpuLods] = {m_gpuNear + band, m_gpuMid + band, m_gpuFar + 2.0f * band, m_gpuNear + band};
+        const int r = int(std::ceil(to[2] * stretch / GpuTileSize)) + 1;   // the far grass reaches farthest
+        // the flowers only once their tile and this season's material are in (the grass never waits on them)
+        const bool flowers = m_tileModel[FlowerLod].IsReady() && m_tileMaterial[m_season][FlowerLod];
         const float halfDiagonal = GpuTileSize * 0.7072f;
         struct Want { float d; int64_t key; int tx, ty, lod; bool add; };
         AZStd::vector<Want> changes;
@@ -2372,7 +2380,7 @@ namespace IronHorizon
                     auto it = m_tiles.find(key);
                     const bool have = it != m_tiles.end();
                     const float slack = have ? 6.0f : 0.0f;
-                    const bool want = m_season != 3 && dmin < to[lod] + slack && dmax > from[lod] - slack;
+                    const bool want = m_season != 3 && (lod != FlowerLod || flowers) && dmin < to[lod] + slack && dmax > from[lod] - slack;
                     if (want != have) changes.push_back({want ? dmin : -1.0f, key, tx, ty, lod, want});
                     else if (have && it->second.season != m_season) changes.push_back({dmin, key, tx, ty, lod, true});
                 }

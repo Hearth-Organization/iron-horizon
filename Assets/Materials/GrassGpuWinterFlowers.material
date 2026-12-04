@@ -1,0 +1,38 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+        ],
+        "roughness.factor": 0.7,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/flower_chart_winter.png",
+        "general.doubleSided": true,
+        "specularF0.factor": 0.25,
+        "wind.bend": 0.35,
+        "wind.flutter": 0.02,
+        "wind.fadeEnd": 60.0,
+        "wind.fadeLength": 15.0,
+        "wind.grassCell": 1.2,
+        "wind.flowers": 1.0,
+        "wind.grassFadeIn": 0.0,
+        "wind.grassFadeInLength": 15.0,
+        "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+        "wind.grassMapMin": [
+            -8301.09375,
+            -4212.1875
+        ],
+        "wind.grassMapSize": [
+            10947.65625,
+            11407.5
+        ],
+        "wind.grassHeights": [
+            -27.5,
+            1067.48828125
+        ]
+    }
+}

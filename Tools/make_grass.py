@@ -189,6 +189,118 @@ def gpu_materials():
                         material_type="IHTypes/IHWind.materialtype", version=6)
 
 
+# ---- wildflowers (Dec 4: realism) ----
+# A fourth GPU tile, laid with the near grass (same 1.2 m squares, same band, same handover), so the shader stands
+# each flower on the ground and keeps it only where grass grows (none on the mown track bed, few under the trees).
+# About two squares in five have a patch of 3-9: a thin stem 14-24 in tall and a head an inch or two across, its petals real little
+# quads (no see-through texture). What's in bloom goes with the season, like a North American meadow: spring
+# dandelions and buttercups (yellow) with white clover and fleabane; summer oxeye daisies, black-eyed Susans and purple
+# clover/bergamot; autumn asters and goldenrod with heads gone to seed. A small colour chart holds the colours: the
+# stem, then three flower kinds (each season's material has its own chart).
+FLOWER_COLOURS = {   # stem, kind A, kind B, kind C (linear-ish sRGB, before the material's own tint)
+    "Spring": [(0.20, 0.42, 0.10), (0.95, 0.80, 0.08), (0.93, 0.93, 0.88), (0.98, 0.86, 0.15)],
+    "Summer": [(0.18, 0.36, 0.09), (0.95, 0.95, 0.90), (0.96, 0.70, 0.06), (0.62, 0.36, 0.72)],
+    "Autumn": [(0.36, 0.34, 0.14), (0.55, 0.42, 0.78), (0.90, 0.72, 0.10), (0.48, 0.38, 0.24)],
+    "Winter": [(0.36, 0.30, 0.20), (0.45, 0.38, 0.28), (0.45, 0.38, 0.28), (0.45, 0.38, 0.28)],
+}
+FLOWER_SHARE = {"A": 0.45, "B": 0.35, "C": 0.20}
+
+
+def flower_texture(season):
+    from PIL import Image
+    cols = FLOWER_COLOURS[season]
+    img = np.zeros((16, 64, 3))
+    for k, c in enumerate(cols):
+        img[:, k * 16:(k + 1) * 16] = c
+    img[:, 0:16] *= np.linspace(0.55, 1.0, 16)[:, None, None][::-1]   # the stem darker at its foot (row 15 = v 1)
+    name = f"flower_chart_{season.lower()}.png"
+    Image.fromarray(np.clip(img * 255, 0, 255).astype(np.uint8)).save(mw.ROOT / "Assets" / "Textures" / name)
+    return name
+
+
+def flower_tile():
+    cell = TILE_LODS["Near"][0]
+    rng = np.random.default_rng(4711)
+    v, f, uv, nrm = [], [], [], []
+    n = int(round(TILE / cell))
+
+    def quad(a, b, c, d, u, normal):
+        s0 = len(v)
+        normal = np.asarray(normal, float); normal = normal / max(np.linalg.norm(normal), 1e-9)
+        # a small real rectangle of UVs inside the colour's own patch (all four on one point leaves the engine's
+        # tangents undefined)
+        for q, (du, dv) in zip((a, b, c, d), ((-0.08, 0.9), (0.08, 0.9), (0.08, 0.1), (-0.08, 0.1))):
+            v.append(tuple(q))
+            uv.append((u + du, dv))
+            nrm.append(tuple(normal))
+        f.append((s0, s0 + 1, s0 + 2, s0 + 3))
+
+    for j in range(n):
+        for i in range(n):
+            if rng.random() > 0.4:   # patches: about two squares in five bloom
+                continue
+            cx, cy = (i + 0.5) * cell, (j + 0.5) * cell
+            kind = rng.choice(["A", "B", "C"], p=list(FLOWER_SHARE.values()))
+            u_head = {"A": 0.375, "B": 0.625, "C": 0.875}[kind]
+            for _ in range(int(rng.integers(3, 10))):   # a patch of one kind together, as they seed (a meadow in bloom: dozens of heads a square yard where they grow)
+                r = math.sqrt(rng.random()) * cell * 0.38
+                a = rng.uniform(0, 2 * math.pi)
+                root = np.array([cx + math.cos(a) * r, cy + math.sin(a) * r, -0.02])
+                tall = rng.uniform(0.35, 0.6)   # above the grass round them, as meadow flowers stand
+                lean = np.array([rng.normal(0, 0.06), rng.normal(0, 0.06), 1.0])
+                top = root + lean / np.linalg.norm(lean) * tall
+                # the stem: a thin ribbon facing a random way (5 mm wide)
+                side = np.array([math.cos(a + 1.3), math.sin(a + 1.3), 0.0]) * 0.0025
+                quad(root - side, root + side, top + side, top - side, 0.125, (side[1], -side[0], 0.0001))
+                # the head: petals round a centre, tilted a little to the sky
+                head = rng.uniform(0.02, 0.032)   # petal length: heads 1.6-2.5 in across (daisies, black-eyed Susans; asters a little less)
+                petals = int(rng.integers(5, 9))
+                turn = rng.uniform(0, 2 * math.pi)
+                up = np.array([rng.normal(0, 0.25), rng.normal(0, 0.25), 1.0]); up /= np.linalg.norm(up)
+                e1 = np.cross(up, [0.0, 0.0, 1.0] if abs(up[2]) < 0.99 else [1.0, 0.0, 0.0])
+                if np.linalg.norm(e1) < 1e-6: e1 = np.array([1.0, 0.0, 0.0])
+                e1 /= np.linalg.norm(e1); e2 = np.cross(up, e1)
+                for k in range(petals):
+                    t = turn + 2 * math.pi * k / petals
+                    out = e1 * math.cos(t) + e2 * math.sin(t)
+                    across = e1 * -math.sin(t) + e2 * math.cos(t)
+                    w = head * 0.32
+                    tip = top + out * head - up * head * 0.15
+                    quad(top - across * w * 0.4, top + across * w * 0.4, tip + across * w, tip - across * w, u_head, up)
+                # the eye: a small dark-gold disc (the stem's colour darkened reads as the seed centre)
+                e = head * 0.3
+                quad(top - e1 * e - e2 * e + up * 0.002, top + e1 * e - e2 * e + up * 0.002,
+                     top + e1 * e + e2 * e + up * 0.002, top - e1 * e + e2 * e + up * 0.002, 0.125, up)
+    for k in range(len(v)):
+        x, y, z = v[k]
+        ci, cj = math.floor(x / cell), math.floor(y / cell)
+        v[k] = (min(max(x, ci * cell + 0.01), ci * cell + cell - 0.01), min(max(y, cj * cell + 0.01), cj * cell + cell - 0.01), z)
+    # the same tall sliver as the grass tiles, so the renderer never culls a tile stood well off its own height
+    c0 = cell * 0.5
+    s0 = len(v)
+    v += [(c0, c0, -20.0), (c0 + 0.0005, c0, -20.0), (c0, c0, 20.0)]
+    uv += [(0.125, 0.5)] * 3
+    nrm += [(0.0, 0.0, 1.0)] * 3
+    f.append((s0, s0 + 1, s0 + 2))
+    mw.export("Grass", "GrassTileFlowers", v, f, uv, normals=nrm)
+    print("flowers:", len(f), "quads a tile")
+
+
+def flower_materials():
+    info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
+    cell = TILE_LODS["Near"][0]
+    for season in SEASON_COLOURS:
+        chart = flower_texture(season)
+        mw.material(f"GrassGpu{season}Flowers", chart, (1.0, 1.0, 1.0), rough=0.7,
+                    extra={"general.doubleSided": True, "specularF0.factor": 0.25, "wind.bend": 0.35, "wind.flutter": 0.02,
+                           "wind.fadeEnd": 60.0, "wind.fadeLength": 15.0, "wind.grassCell": cell, "wind.flowers": 1.0,
+                           "wind.grassFadeIn": 0.0, "wind.grassFadeInLength": 15.0,
+                           "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+                           "wind.grassMapMin": info["min"], "wind.grassMapSize": info["size"],
+                           "wind.grassHeights": [info["height_min"], info["height_max"]]},
+                    material_type="IHTypes/IHWind.materialtype", version=6)
+
+
 # ---- snow (Dec 4, the owner: thick snow that builds up the longer it snows, on the track too) ----
 # A flat 19.2 m tile of fine grid (40 cm) that the wind type's snow branch stands on the ground and lifts by the depth
 # of snow lying (Forest sets it); the scanned snow texture, tiled in world-ish metres (the tile's own UVs).
@@ -278,10 +390,15 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["gpu"]:   # only the GPU grass tiles and their materials, and the snow
         tiles()
         gpu_materials()
+        flower_tile()
+        flower_materials()
         snow_tile()
         snow_material()
         flood_tile()
         flood_material()
+    elif sys.argv[1:] == ["flowers"]:
+        flower_tile()
+        flower_materials()
     else:
         density_map()
         materials()

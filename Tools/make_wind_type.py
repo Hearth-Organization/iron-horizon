@@ -42,6 +42,8 @@ WIND_GROUP = {
          "type": "Vector3", "defaultValue": [0.0, 0.0, 0.0], "connection": {"type": "ShaderInput", "name": "m_windCamera"}},
         {"name": "grassCell", "displayName": "GPU grass cell", "description": "GPU grass: the size of each tuft's square in the tile mesh, m (0: not GPU grass)",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 20.0, "connection": {"type": "ShaderInput", "name": "m_grassCell"}},
+        {"name": "flowers", "displayName": "Wildflowers", "description": "GPU grass tile of wildflowers (1): full size, only where the grass is left wild (mown off elsewhere)",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_flowers"}},
         {"name": "grassFadeIn", "displayName": "GPU grass fade in", "description": "GPU grass: oval metres where this detail level starts coming in (0: from the camera)",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_grassFadeIn"}},
         {"name": "grassFadeInLength", "displayName": "GPU grass fade in length", "description": "GPU grass: metres over which it comes in",
@@ -398,6 +400,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         if (params.m_windFadeEnd > 0.0 && dist > params.m_windFadeEnd - params.m_windFadeLength * t) keep = 0.0;
         if (params.m_grassFadeIn > 0.0 && dist < params.m_grassFadeIn + params.m_grassFadeInLength * t) keep = 0.0;
         float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
+        // wildflowers (Dec 4): a flower isn't shrunk by mowing, it's cut off; they stand full size where the grass is
+        // left long, thin out where it's sparse, and none on the mown right-of-way
+        if (params.m_flowers > 0.0)
+            size = (mown > 0.6 && grow > 0.25 ? 1.0 : 0.0) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
         foot = rootW;

@@ -152,7 +152,8 @@ namespace IronHorizon
         // the ground itself (Tools/make_grass.py, make_grass_map.py). Near tiles (full tufts), mid, far; the game only
         // lays whole tiles round the camera, a few a frame. ih_forest gpu <0|1> switches back to the old clumps.
         static constexpr float GpuTileSize = 19.2f;
-        static constexpr int GpuLods = 3;
+        // near, mid, far grass, and the wildflowers (laid with the near grass, Tools/make_grass.py flower_tile)
+        static constexpr int GpuLods = 4, FlowerLod = 3;
         float m_grassScale = 1.0f;
         void ScaleGrassMaterials();
         float m_gpuNear = 45.0f, m_gpuMid = 95.0f, m_gpuFar = 130.0f;   // oval metres (farther ahead), see GrassBand

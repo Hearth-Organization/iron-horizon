@@ -217,6 +217,19 @@
                         }
                     },
                     {
+                        "name": "flowers",
+                        "displayName": "Wildflowers",
+                        "description": "GPU grass tile of wildflowers (1): full size, only where the grass is left wild (mown off elsewhere)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_flowers"
+                        }
+                    },
+                    {
                         "name": "grassFadeIn",
                         "displayName": "GPU grass fade in",
                         "description": "GPU grass: oval metres where this detail level starts coming in (0: from the camera)",
