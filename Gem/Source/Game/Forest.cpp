@@ -419,7 +419,7 @@ namespace IronHorizon
         {
             return;
         }
-        if (m_hold)
+        if (m_hold == 7)
         {
             return;
         }
@@ -429,9 +429,12 @@ namespace IronHorizon
         {
             Restyle();
         }
-        UpdateFar(camera);
-        UpdateGrass(camera);
-        if (m_trees.empty())
+        if (!(m_hold & 4)) UpdateFar(camera);
+        if (!(m_hold & 2)) UpdateGrass(camera);
+        // the trees have their own, smaller budget: a tree moved into place costs the renderer ~1 ms, a grass
+        // clump ~0.05 (Dec 3, measured)
+        if (m_updates > 240) m_budget = AZStd::min(m_budget, m_treesPerFrame);
+        if (m_trees.empty() || (m_hold & 1))
         {
             return;
         }
@@ -526,8 +529,30 @@ namespace IronHorizon
     void Forest::SetSeason(int season)
     {
         // the new season's materials go on a little at a time (Restyle, each frame): all at once stalled for seconds
+        const int was = m_season;
         m_season = AZStd::clamp(season, 0, Seasons - 1);
         m_restyle = true;
+        if ((was == 3) != (m_season == 3))
+        {
+            // into or out of winter: the grass goes, or comes back. Every patch is built again (a few clumps a frame;
+            // the old clumps are put by a few a frame too)
+            for (auto& [key, patch] : m_grassCells)
+            {
+                for (size_t i = 0; i < patch.handles.size(); ++i)
+                {
+                    m_putQueue.push_back({i < patch.keys.size() ? patch.keys[i] : GrassKey(0), AZStd::move(patch.handles[i]), patch.season});
+                }
+                patch.handles.clear();
+                patch.keys.clear();
+                patch.cursor = 0;
+                patch.season = m_season;
+                if (!patch.busy)
+                {
+                    patch.busy = true;
+                    m_grassBusy.push_back(key);
+                }
+            }
+        }
     }
 
     void Forest::Restyle()
@@ -590,7 +615,8 @@ namespace IronHorizon
         {
             m_meshesPerFrame = AZStd::clamp(atoi(args[1].c_str()), 1, 5000);
             if (args.size() > 2) m_restylePerFrame = AZStd::clamp(atoi(args[2].c_str()), 1, 100000);
-            return AZStd::string::format("up to %d new meshes and %d season changes a frame", m_meshesPerFrame, m_restylePerFrame);
+            if (args.size() > 3) m_treesPerFrame = AZStd::clamp(atoi(args[3].c_str()), 1, 5000);
+            return AZStd::string::format("up to %d meshes a frame (%d of them trees) and %d season changes", m_meshesPerFrame, m_treesPerFrame, m_restylePerFrame);
         }
         if (!args.empty() && args[0] == "stats")
         {
@@ -603,8 +629,11 @@ namespace IronHorizon
         }
         if (args.size() > 1 && args[0] == "hold")
         {
-            m_hold = atoi(args[1].c_str()) != 0;
-            return m_hold ? "held: nothing streams in or out" : "streaming again";
+            // 1 holds everything; or add up 1 trees, 2 grass, 4 far stand-ins (8: just the trees, 9 none... see below)
+            const int v = atoi(args[1].c_str());
+            m_hold = v == 1 ? 7 : (v & 7);
+            if (v == 8) m_hold = 1;
+            return AZStd::string::format("held:%s%s%s", (m_hold & 1) ? " trees" : "", (m_hold & 2) ? " grass" : "", (m_hold & 4) ? " far" : "");
         }
         if (args.size() > 1 && args[0] == "lod" && atof(args[1].c_str()) > 0.0)
         {
@@ -987,7 +1016,9 @@ namespace IronHorizon
                         continue;
                     }
                 }
-                if (pick >= AZStd::min(grass * 1.15f, 1.0f) * keepFar || !m_grassModels[clump].GetId().IsValid())
+                // under snow there's no grass standing at all (the owner, Dec 3: "When it snows the Grass needs to be
+                // completly gone"); pebbles and twigs still lie about
+                if (m_season == 3 || pick >= AZStd::min(grass * 1.15f, 1.0f) * keepFar || !m_grassModels[clump].GetId().IsValid())
                 {
                     continue;
                 }

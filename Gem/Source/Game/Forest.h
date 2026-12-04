@@ -89,7 +89,7 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
         bool m_ready = false;
         int m_season = 1;
-        float m_near = 400.0f, m_far = 900.0f;   // Dec 3: was 550 / 1500 (60 fps minimum)
+        float m_near = 200.0f, m_far = 450.0f;   // Dec 3: was 550 / 1500, then 400 / 900 (60 fps minimum: each tree streamed in costs ~1 ms)
         int m_thin = 4;
         // how soon trees step down to their simpler models (Atom's LOD quality decay, 0-1: higher is sooner) and the
         // smallest a tree may be on screen before it isn't drawn at all; ih_forest lod <decay> [cover px] tunes them
@@ -97,8 +97,8 @@ namespace IronHorizon
         int m_drawn = 0;
         // Dec 3: moving the camera was building ~2000 meshes a frame (4 fps); now each frame gets a budget of new
         // meshes (trees and grass) and of season changes, so nothing builds all at once
-        int m_meshesPerFrame = 40, m_restylePerFrame = 30;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
-        bool m_hold = false;                                    // ih_forest hold <0|1>: nothing streams (testing)
+        int m_meshesPerFrame = 40, m_restylePerFrame = 30, m_treesPerFrame = 6;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
+        int m_hold = 0;   // ih_forest hold <0|1|mask>: 1 everything; else 2 grass + 4 far stand-ins, 8 trees only (testing)
         // Dec 3: making or freeing a mesh costs the renderer far more than moving one (a moving camera streamed the
         // forest at 7 fps; held still, 94). So nothing is freed while the game runs: a tree or a clump of grass going
         // out of reach is put by, out of sight, and the next one of its kind coming into reach takes it over.
@@ -158,6 +158,6 @@ namespace IronHorizon
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         AZStd::unordered_map<int64_t, float> m_lineDistance;   // 2 m cells near the track: distance to its centre
-        float m_farStart = 700.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
+        float m_farStart = 400.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
     };
 }
