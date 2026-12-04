@@ -216,7 +216,8 @@ def snow_tile():
 def snow_material():
     info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
     g = "Scanned/snow_02/snow_02"
-    mw.material("SnowShell", f"{g}_fine_diff.png", (0.92, 0.93, 0.96), rough=0.75, normal=f"{g}_nor.png",
+    # (Dec 4: plain snow white, ~85% like real fresh snow; the scanned colour map read grey beside the terrain's own snow)
+    mw.material("SnowShell", None, (0.86, 0.88, 0.92), rough=0.75, normal=f"{g}_nor.png",
                 extra={"roughness.textureMap": f"../Textures/{g}_rough.png",
                        "occlusion.diffuseTextureMap": f"../Textures/{g}_ao.png",
                        "wind.snowShell": 1.0, "wind.snowDepth": 0.0, "wind.snowTrack": 1.0,

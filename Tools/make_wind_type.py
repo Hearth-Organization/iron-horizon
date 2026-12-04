@@ -330,7 +330,8 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float dist = IH_Oval(root, params);
         depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
-        float z = depth > 0.005 ? ground + depth : ground - 0.15;
+        // (a few inches over the map's ground: the terrain's close-up displacement lifts its bumps above the smooth map)
+        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 0.15;
         if (!onMap || abs(position.z) > 5.0) z = ground - 0.5;
         return float3(root, z);
     }

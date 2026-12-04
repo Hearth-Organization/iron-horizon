@@ -3,14 +3,13 @@
     "materialTypeVersion": 6,
     "propertyValues": {
         "baseColor.color": [
+            0.86,
+            0.88,
             0.92,
-            0.93,
-            0.96,
             1.0
         ],
         "roughness.factor": 0.75,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/Scanned/snow_02/snow_02_fine_diff.png",
         "normal.textureMap": "../Textures/Scanned/snow_02/snow_02_nor.png",
         "roughness.textureMap": "../Textures/Scanned/snow_02/snow_02_rough.png",
         "occlusion.diffuseTextureMap": "../Textures/Scanned/snow_02/snow_02_ao.png",
