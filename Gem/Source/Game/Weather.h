@@ -32,6 +32,8 @@ namespace IronHorizon
         //! In screen space over the picture (under the HUD). speed: m/s the camera moves.
         void DrawScreen(AZ::RPI::Scene* scene, float aspect, double time, float speed);
 
+        //! graphics settings: how much of the falling rain and snow is drawn (0-1), and the drops and frost on the lens
+        void SetDetail(float amount, bool lens) { m_amount = amount; m_lens = lens; }
         float Cloud() const { return m_cloud; }
         float Fog() const { return m_fog; }
         float Rain() const { return m_rain; }
@@ -88,5 +90,7 @@ namespace IronHorizon
         float m_snowDepth = 0.0f, m_wet = 0.0f;   // builds up while it snows, thaws slowly after
         float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
+        float m_amount = 1.0f;
+        bool m_lens = true;
     };
 }

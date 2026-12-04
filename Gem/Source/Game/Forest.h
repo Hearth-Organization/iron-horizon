@@ -149,6 +149,8 @@ namespace IronHorizon
         // lays whole tiles round the camera, a few a frame. ih_forest gpu <0|1> switches back to the old clumps.
         static constexpr float GpuTileSize = 19.2f;
         static constexpr int GpuLods = 3;
+        float m_grassScale = 1.0f;
+        void ScaleGrassMaterials();
         float m_gpuNear = 45.0f, m_gpuMid = 95.0f, m_gpuFar = 130.0f;   // oval metres (farther ahead), see GrassBand
         bool m_gpuGrass = true, m_gpuOn = false;
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_tileModel[GpuLods];
@@ -190,6 +192,10 @@ namespace IronHorizon
     public:
         //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level
         //! against its usual shore.
+        //! Graphics settings (Dec 4): how far the GPU grass reaches (x its usual 160 m oval), trees in full detail (m),
+        //! the impostor forest (m), the flood water and snow layers (m)
+        void SetDistances(float grassScale, float treesNear, float forestFar, float waterReach);
+        bool GrassReady() const { return GpuGrassReady(); }   // (the GPU grass materials are in: settings can be applied)
         //! the train for the grass to blow aside (its head and tail on the ground, m/s)
         void SetTrain(const AZ::Vector4& line, float speed) { m_trainLine = line; m_trainSpeed = speed; }
         void SetWater(float flood, float river, float lake) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; }

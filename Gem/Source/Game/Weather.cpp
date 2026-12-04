@@ -140,7 +140,7 @@ namespace IronHorizon
             y = camera.GetY() - size * 0.5f + std::fmod(std::fmod(hy - camera.GetY(), size) + size, size);
             z = camera.GetZ() + height * 0.6f - std::fmod(hz + float(time) * speed, height);
         };
-        const int rain = int(m_rain * 5000.0f);
+        const int rain = int(m_rain * 5000.0f * m_amount);
         for (int i = 0; i < rain; ++i)
         {
             float x, y, z;
@@ -149,7 +149,7 @@ namespace IronHorizon
             lines.push_back(AZ::Vector3(x, y, z));
             lines.push_back(AZ::Vector3(x + 0.05f, y + 0.03f, z - 0.55f));
         }
-        const int snow = int(m_snow * 6000.0f);
+        const int snow = int(m_snow * 6000.0f * m_amount);
         for (int i = 0; i < snow; ++i)
         {
             float x, y, z;
@@ -181,7 +181,7 @@ namespace IronHorizon
         m_lastScreen = time;
         // frost grows over a couple of minutes of snow, and thaws over a few once it stops
         m_frost = m_snow > 0.2f ? AZStd::min(1.0f, m_frost + dt * m_snow / 120.0f) : AZStd::max(0.0f, m_frost - dt / 240.0f);
-        if (!scene || (m_rain < 0.02f && m_frost < 0.02f)) return;
+        if (!scene || !m_lens || (m_rain < 0.02f && m_frost < 0.02f)) return;
         AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(scene);
         if (!draw) return;
         AZStd::vector<AZ::Vector3> verts;

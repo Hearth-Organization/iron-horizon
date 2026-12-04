@@ -30,6 +30,7 @@
 #include "GroundPatch.h"
 #include "Sound.h"
 #include "Weather.h"
+#include "GraphicsSettings.h"
 
 namespace AZ
 {
@@ -182,6 +183,9 @@ namespace IronHorizon
         AZStd::vector<SignalView> m_signalViews;
         Sim::Controls m_controls;
         Sim::Weather m_weather;
+        GraphicsSettings m_graphics;          // Dec 4: presets and settings, kept in @user@/IronHorizon/graphics.cfg
+        bool m_graphicsLoaded = false, m_graphicsApplied = false;
+        void ApplyGraphics();
         AZStd::vector<float> m_trackSnow;    // m of snow on the track bed, every 10 m along the line (ploughed by trains)
         float m_trackSnowWas = 0.0f;
         Weather m_sky;

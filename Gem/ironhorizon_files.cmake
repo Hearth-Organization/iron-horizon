@@ -14,6 +14,8 @@ set(FILES
     Source/Game/Sound.cpp
     Source/Game/Weather.h
     Source/Game/Weather.cpp
+    Source/Game/GraphicsSettings.cpp
+    Source/Game/GraphicsSettings.h
     Source/Game/Sound.h
     Source/Game/TestLineComponent.cpp
     Source/Game/TestLineComponent.h

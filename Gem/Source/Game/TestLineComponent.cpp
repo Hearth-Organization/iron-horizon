@@ -112,6 +112,7 @@ namespace IronHorizon
         void Dig(const AZ::ConsoleCommandContainer& a) { Run("ih_dig", a); }
         void Wet(const AZ::ConsoleCommandContainer& a) { Run("ih_wet", a); }
         void StreamCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_stream", a); }
+        void GraphicsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_graphics", a); }
         void Press(const AZ::ConsoleCommandContainer& a) { Run("ih_press", a); }
         void Grow(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
         void SeasonsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_seasons", a); }
@@ -164,6 +165,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_pour", Pour, AZ::ConsoleFunctorFlags::Null,
             "ih_pour <gravel|dirt|sand|mud|snow> <m3> [x y]: pour onto the test patch (m from its corner)");
         AZ_CONSOLEFREEFUNC("ih_dig", Dig, AZ::ConsoleFunctorFlags::Null, "ih_dig [x y] [radius m]: dig a bucketful out of the test patch");
+        AZ_CONSOLEFREEFUNC("ih_graphics", GraphicsCmd, AZ::ConsoleFunctorFlags::Null, "ih_graphics [low|medium|high|ultra] | set <name> <value>: the graphics settings (saved as they change)");
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
@@ -580,6 +582,28 @@ namespace IronHorizon
             // ih_snowdepth <inches>: lay that much snow at once (to look at it without waiting for it to fall)
             m_sky.SetSnowDepth(float(value) / 39.37f);
             AZ_Printf("IronHorizon", "ih_snowdepth: %.1f in", value);
+        }
+        else if (name == "ih_graphics")
+        {
+            const double miles = m_track ? m_track->Length() / MetresPerMile : 0.0;
+            if (!args.empty() && args[0] != "set")
+            {
+                for (int p = 0; p < 4; ++p)
+                {
+                    static const char* names[] = {"low", "medium", "high", "ultra"};
+                    if (args[0] == names[p]) m_graphics = GraphicsSettings::Make(p, miles, m_graphics.fitRoute);
+                }
+            }
+            else if (args.size() > 2)
+            {
+                m_graphics.Set(args[1], args[2]);
+            }
+            if (!args.empty())
+            {
+                ApplyGraphics();
+                m_graphics.Save("@user@/IronHorizon/graphics.cfg");
+            }
+            AZ_Printf("IronHorizon", "ih_graphics: %s", m_graphics.Describe().c_str());
         }
         else if (name == "ih_flood")
         {
@@ -1828,6 +1852,19 @@ namespace IronHorizon
             const float sun = AZ::GetClamp(float(Sky::SunElevation(m_hours)) / 50.0f, 0.0f, 1.0f);
             m_sky.SetSun(sun * (0.25f + 0.75f * summer));
         }
+        // the graphics settings: read once (a first run gets the High preset fitted to this route, and saves it), applied
+        // once the forest's materials are in
+        if (!m_graphicsLoaded)
+        {
+            bool existed = false;
+            if (!m_graphics.Load("@user@/IronHorizon/graphics.cfg", existed) && !existed)
+            {
+                m_graphics = GraphicsSettings::Make(GraphicsSettings::High, m_track->Length() / MetresPerMile);
+                m_graphics.Save("@user@/IronHorizon/graphics.cfg");
+            }
+            m_graphicsLoaded = true;
+        }
+        if (!m_graphicsApplied && m_forest && m_forest->GrassReady()) ApplyGraphics();
         if (m_forest)
         {
             // the front 80 m (the engines and first cars, where the blast is; a straight line stays on the track that short)
@@ -2312,6 +2349,28 @@ namespace IronHorizon
             if (stopped) finish("Stopped", 0.0);
             return stopHere(0.6);
         }
+    }
+
+    void TestLineComponent::ApplyGraphics()
+    {
+        const GraphicsSettings& g = m_graphics;
+        if (m_forest) m_forest->SetDistances(g.grass, g.trees, g.forest, g.water);
+        m_sky.SetDetail(g.weather, g.lens);
+        if (auto* console = AZ::Interface<AZ::IConsole>::Get())
+        {
+            console->PerformCommand(AZStd::string::format("gfx_set Ssr %d", g.reflections == 1 ? 1 : 0).c_str());
+            console->PerformCommand(AZStd::string::format("gfx_set RtReflections %d", g.reflections == 2 ? 1 : 0).c_str());
+            console->PerformCommand(AZStd::string::format("gfx_set Gtao %d", g.occlusion ? 1 : 0).c_str());
+            console->PerformCommand(AZStd::string::format("gfx_set EyeAdaptation %d", g.eye ? 1 : 0).c_str());
+            console->PerformCommand(AZStd::string::format("gfx_set MotionBlur %d", g.motionBlur ? 1 : 0).c_str());
+            console->PerformCommand(AZStd::string::format("sys_MaxFPS %d", g.fpsLimit).c_str());
+        }
+        if (AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()))
+        {
+            if (auto pipeline = scene->GetDefaultRenderPipeline()) pipeline->SetActiveAAMethod(g.taa ? "TAA" : "None");
+        }
+        m_graphicsApplied = true;
+        AZ_Printf("IronHorizon", "graphics: %s", g.Describe().c_str());
     }
 
     double TestLineComponent::IndustrySpot(const IndustrySite& site) const

@@ -1378,6 +1378,55 @@ namespace IronHorizon
         return config;
     }
 
+    void Forest::SetDistances(float grassScale, float treesNear, float forestFar, float waterReach)
+    {
+        const float scale = AZStd::clamp(grassScale, 0.3f, 3.0f);
+        if (std::fabs(scale - m_grassScale) > 0.01f)
+        {
+            m_grassScale = scale;
+            m_gpuNear = 45.0f * scale;
+            m_gpuMid = 95.0f * scale;
+            m_gpuFar = 130.0f * scale;
+            ScaleGrassMaterials();
+        }
+        m_near = AZStd::clamp(treesNear, 40.0f, 600.0f);
+        m_far = AZStd::max(m_far, m_near);
+        m_impFar = AZStd::clamp(forestFar, m_near, 9000.0f);
+        m_farStart = AZStd::max(m_near, m_impFar - 100.0f);
+        m_snowReach = AZStd::clamp(waterReach * 0.4f, 60.0f, 600.0f);
+        m_floodReach = AZStd::clamp(waterReach, 120.0f, 1500.0f);
+        const float waterFade = m_floodReach;
+        if (m_floodMaterial)
+        {
+            const auto end = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.fadeEnd"));
+            if (end.IsValid()) { m_floodMaterial->SetPropertyValue(end, waterFade); m_floodMaterial->Compile(); }
+        }
+        if (m_snowMaterial)
+        {
+            const auto end = m_snowMaterial->FindPropertyIndex(AZ::Name("wind.fadeEnd"));
+            if (end.IsValid()) { m_snowMaterial->SetPropertyValue(end, m_snowReach); m_snowMaterial->Compile(); }
+        }
+    }
+
+    void Forest::ScaleGrassMaterials()
+    {
+        // the near, middle and far tiles' handover bands (Tools/make_grass.py: near 0-60, mid 45-110, far 95-160 m)
+        static const float ends[GpuLods] = {60.0f, 110.0f, 160.0f}, lengths[GpuLods] = {15.0f, 15.0f, 30.0f};
+        static const float ins[GpuLods] = {0.0f, 45.0f, 95.0f}, inLengths[GpuLods] = {15.0f, 15.0f, 15.0f};
+        for (int s = 0; s < Seasons; ++s)
+            for (int l = 0; l < GpuLods; ++l)
+            {
+                const auto& mat = m_tileMaterial[s][l];
+                if (!mat) continue;
+                auto set = [&](const char* name, float v) { const auto i = mat->FindPropertyIndex(AZ::Name(name)); if (i.IsValid()) mat->SetPropertyValue(i, v); };
+                set("wind.fadeEnd", ends[l] * m_grassScale);
+                set("wind.fadeLength", lengths[l] * m_grassScale);
+                set("wind.grassFadeIn", ins[l] * m_grassScale);
+                set("wind.grassFadeInLength", inLengths[l] * m_grassScale);
+                mat->Compile();
+            }
+    }
+
     AZStd::string Forest::Command(const AZStd::vector<AZStd::string>& args)
     {
         if (args.size() > 1 && args[0] == "budget")
