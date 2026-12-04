@@ -13,6 +13,9 @@
 #include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
+#include <Atom/RPI.Public/Pass/PassSystemInterface.h>
+#include <Atom/RPI.Public/Pass/ParentPass.h>
+#include <Atom/RPI.Public/GpuQuery/GpuQueryTypes.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Asset/AssetManagerBus.h>
 #include <AzCore/std/sort.h>
@@ -105,6 +108,7 @@ namespace IronHorizon
         void LeavesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_leaves", a); }
         void TrackCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_track", a); }
         void SpikesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_spikes", a); }
+        void GpuCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_gpu", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
@@ -175,6 +179,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
+        AZ_CONSOLEFREEFUNC("ih_gpu", GpuCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_gpu [frames]: time every render pass on the GPU over that many frames (60) and list where the frame goes");
         AZ_CONSOLEFREEFUNC("ih_spikes", SpikesCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_spikes <ms, 0 off>: log every frame slower than that, with what the game did just before it");
         AZ_CONSOLEFREEFUNC("ih_track", TrackCmd, AZ::ConsoleFunctorFlags::Null,
@@ -559,6 +565,18 @@ namespace IronHorizon
             Sky::TuneHaze(float(value), args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f);
             m_skyDirty = true;
             m_skyWait = 0;
+        }
+        else if (name == "ih_gpu")
+        {
+            // the GPU's time pass by pass (Dec 4, the FPS hunt): timestamps on every pass for a while, then the list
+            if (auto* passes = AZ::RPI::PassSystemInterface::Get())
+            {
+                passes->GetRootPass()->SetTimestampQueryEnabled(true);
+                m_gpuFrames = AZ::GetMax(10, int(value > 0 ? value : 60));
+                m_gpuSeen = -8;   // a few frames for the queries to come back
+                m_gpuTotals.clear();
+                AZ_Printf("IronHorizon", "ih_gpu: timing every pass over %d frames", m_gpuFrames);
+            }
         }
         else if (name == "ih_spikes")
         {
@@ -1806,6 +1824,45 @@ namespace IronHorizon
         // the frame times of the last 10 s or so, for ih_fps (the real ones, before the clamp below)
         if (m_frameTimes.empty()) m_frameTimes.assign(4000, 0.0f);
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
+        // ih_gpu: gathering each pass's GPU time (the leaves, and the top-level groups)
+        if (m_gpuFrames > 0)
+        {
+            if (auto* passes = AZ::RPI::PassSystemInterface::Get(); passes && ++m_gpuSeen > 0)
+            {
+                AZStd::function<void(AZ::RPI::Pass*, int, const AZStd::string&)> walk = [&](AZ::RPI::Pass* pass, int depth, const AZStd::string& group)
+                {
+                    const AZ::RPI::ParentPass* parent = pass->AsParent();
+                    const AZStd::string name(pass->GetName().GetStringView());
+                    const AZStd::string g = depth == 2 ? name : group;
+                    if (!parent || parent->GetChildren().empty())
+                    {
+                        const double ms = double(pass->GetLatestTimestampResult().GetDurationInNanoseconds()) / 1.0e6;
+                        m_gpuTotals[AZStd::string::format("%s / %s", g.c_str(), name.c_str())] += ms;
+                        m_gpuTotals[AZStd::string::format("[group] %s", g.c_str())] += ms;
+                        return;
+                    }
+                    for (const auto& child : parent->GetChildren()) walk(child.get(), depth + 1, g);
+                };
+                walk(passes->GetRootPass().get(), 0, "");
+                if (m_gpuSeen >= m_gpuFrames)
+                {
+                    passes->GetRootPass()->SetTimestampQueryEnabled(false);
+                    AZStd::vector<AZStd::pair<double, AZStd::string>> list;
+                    for (const auto& [k, v] : m_gpuTotals) list.push_back({v / m_gpuFrames, k});
+                    AZStd::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                    double total = 0;
+                    for (const auto& [ms, k] : list) if (k.starts_with("[group]")) total += ms;
+                    AZ_Printf("IronHorizon", "ih_gpu: %.2f ms of GPU work a frame (%d frames); the biggest:", total, m_gpuFrames);
+                    int shown = 0;
+                    for (const auto& [ms, k] : list)
+                    {
+                        if (ms < 0.05 || ++shown > 40) break;
+                        AZ_Printf("IronHorizon", "ih_gpu: %6.2f ms  %s", ms, k.c_str());
+                    }
+                    m_gpuFrames = 0;
+                }
+            }
+        }
         // ih_spikes: a slow frame, and what the game did in it and the frame before (the renderer's work for what the game
         // does in a frame lands in the next one)
         {

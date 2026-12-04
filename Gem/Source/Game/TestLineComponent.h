@@ -214,6 +214,8 @@ namespace IronHorizon
         std::vector<Sim::SpeedZone> m_zones;
         AZStd::vector<AZ::Entity*> m_trackPieces, m_speedBoards;
         float m_spikeMs = 0.0f;                                  // ih_spikes
+        int m_gpuFrames = 0, m_gpuSeen = 0;                      // ih_gpu
+        AZStd::unordered_map<AZStd::string, double> m_gpuTotals;
         AZStd::string m_eventsBefore, m_eventsTwoBefore;
         AZ::Entity* m_lake = nullptr;   // the lake's water (its level follows Weather::Lake)
         float m_lakeShown = 0.0f;
