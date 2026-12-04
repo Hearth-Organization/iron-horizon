@@ -86,9 +86,9 @@
                     },
                     "ClipmapConfiguration": {
                         "ClipmapEnabled": true,
-                        "ClipmapSize": 2048,
+                        "ClipmapSize": 1024,
                         "MacroClipmapMaxResolution": 2.0,
-                        "DetailClipmapMaxResolution": 2048.0,
+                        "DetailClipmapMaxResolution": 512.0,
                         "MacroClipmapScaleBase": 2.0,
                         "DetailClipmapScaleBase": 2.0,
                         "MacroClipmapMarginSize": 4,

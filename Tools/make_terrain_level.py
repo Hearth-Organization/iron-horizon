@@ -147,8 +147,10 @@ def main():
         # virtual texturing for the ground (the owner's OK, Dec 2): the engine's clipmaps bake the ground's layers
         # into a stack of textures around the camera once, sharp up close (up to 2048 texels a metre) and cheaper to
         # read than blending every material in every pixel, every frame
-        "ClipmapConfiguration": {"ClipmapEnabled": True, "ClipmapSize": 2048, "MacroClipmapMaxResolution": 2.0,
-                                 "DetailClipmapMaxResolution": 2048.0, "MacroClipmapScaleBase": 2.0,
+        # Dec 3: 2048 texels a metre on a 2048 clipmap redrew huge strips of ground every time the camera moved
+        # (8 fps on a moving train, 67 with the camera held still); 1024 at 512 a metre (2 mm) is still sharp
+        "ClipmapConfiguration": {"ClipmapEnabled": True, "ClipmapSize": 1024, "MacroClipmapMaxResolution": 2.0,
+                                 "DetailClipmapMaxResolution": 512.0, "MacroClipmapScaleBase": 2.0,
                                  "DetailClipmapScaleBase": 2.0, "MacroClipmapMarginSize": 4, "DetailClipmapMarginSize": 4}})
     for c in (world, renderer):
         level_comps["Component_[%d]" % c["Id"]] = c

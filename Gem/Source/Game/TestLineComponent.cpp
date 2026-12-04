@@ -108,6 +108,8 @@ namespace IronHorizon
         void AaCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_aa", a); }
         void TourCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_tour", a); }
         void SoundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_sound", a); }
+        void RtCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_rt", a); }
+        void FreezeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_freeze", a); }
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
@@ -124,6 +126,10 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_forest", ForestCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_forest [near m] [far m] [thin] [stand-ins from m]: every tree out to near, one in thin out to far (crowns only), flat stand-ins beyond");
         AZ_CONSOLEFREEFUNC("ih_season", SeasonCmd, AZ::ConsoleFunctorFlags::Null, "ih_season <spring|summer|autumn|winter|0-3>: the trees' season");
+        AZ_CONSOLEFREEFUNC("ih_freeze", FreezeCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_freeze <0|1> [degrees a second]: hold the camera where it is (and, with a speed, only turn it in place); for testing");
+        AZ_CONSOLEFREEFUNC("ih_rt", RtCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_rt <trains|world> <0|1>: the trains' or the lineside's meshes in the ray-traced scene, or out of it");
         AZ_CONSOLEFREEFUNC("ih_sound", SoundCmd, AZ::ConsoleFunctorFlags::Null, "ih_sound <0..1>: how loud the game is (0 silent)");
         AZ_CONSOLEFREEFUNC("ih_tour", TourCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_tour <seconds per shot>: the camera moves on by itself (cab, chase, lineside low, chase, lineside high); 0 stops it");
@@ -349,8 +355,16 @@ namespace IronHorizon
         }
         else if (name == "ih_fps")
         {
+            // the last 10 s of frames, newest back (a slow spell long ago doesn't hide how it runs now)
             AZStd::vector<float> t;
-            for (float f : m_frameTimes) if (f > 0) t.push_back(f);
+            double span = 0;
+            for (size_t k = 1; k <= m_frameTimes.size() && span < 10.0; ++k)
+            {
+                const float f = m_frameTimes[(m_frameAt + m_frameTimes.size() * 4 - k) % m_frameTimes.size()];
+                if (f <= 0) break;
+                t.push_back(f);
+                span += f;
+            }
             if (t.empty())
             {
                 AZ_Printf("IronHorizon", "ih_fps: no frames yet");
@@ -363,6 +377,9 @@ namespace IronHorizon
                 const float slow1 = t[size_t(t.size() * 0.99)], slowest = t.back();
                 AZ_Printf("IronHorizon", "ih_fps: average %.1f fps, slowest 1%% %.1f fps, slowest frame %.1f ms (%zu frames)",
                     t.size() / sum, 1.0 / slow1, slowest * 1000.0, t.size());
+                AZ_Printf("IronHorizon", "ih_fps: game ms a frame: setup %.2f, controls/sky %.2f, physics %.2f, place train %.2f, "
+                    "signals/camera %.2f, sound %.2f, forest %.2f, ground/hud/bridge %.2f",
+                    m_partMs[0], m_partMs[1], m_partMs[2], m_partMs[3], m_partMs[4], m_partMs[5], m_partMs[6], m_partMs[7]);
             }
         }
         else if (name == "ih_seasons")
@@ -442,6 +459,45 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_freeze")
+        {
+            m_freeze = value != 0;
+            m_freezeSpin = args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f;
+            AZ_Printf("IronHorizon", "ih_freeze: %s, turning %.1f degrees a second", m_freeze ? "on" : "off", m_freezeSpin);
+        }
+        else if (name == "ih_rt")
+        {
+            const bool on = args.size() > 1 && std::atoi(args[1].c_str()) != 0;
+            int n = 0;
+            const auto set = [on, &n](AZ::Entity* e)
+            {
+                if (!e) return;
+                AZ::Render::MeshComponentRequestBus::Event(e->GetId(), &AZ::Render::MeshComponentRequests::SetRayTracingEnabled, on);
+                ++n;
+            };
+            const auto consist = [&set](AZStd::vector<CarView>& cars)
+            {
+                for (CarView& v : cars)
+                {
+                    for (Piece& p : v.body) set(p.entity);
+                    for (Piece& p : v.front) set(p.entity);
+                    for (Piece& p : v.rear) set(p.entity);
+                    set(v.frontTruck.entity);
+                    set(v.rearTruck.entity);
+                }
+            };
+            if (!args.empty() && args[0] == "world")
+            {
+                for (AZ::Entity* e : m_world) set(e);
+            }
+            else
+            {
+                consist(m_cars);
+                consist(m_aiCars);
+                for (auto& cut : m_cuts) consist(cut->views);
+            }
+            AZ_Printf("IronHorizon", "ih_rt: %d %s meshes %s the ray-traced scene", n, args.empty() ? "train" : args[0].c_str(), on ? "in" : "out of");
+        }
         else if (name == "ih_sound")
         {
             m_sound.SetVolume(float(AZ::GetClamp(value, 0.0, 1.0)));
@@ -1380,10 +1436,20 @@ namespace IronHorizon
     void TestLineComponent::OnTick(float deltaTime, [[maybe_unused]] AZ::ScriptTimePoint time)
     {
         // the frame times of the last 10 s or so, for ih_fps (the real ones, before the clamp below)
-        if (m_frameTimes.empty()) m_frameTimes.assign(1200, 0.0f);
+        if (m_frameTimes.empty()) m_frameTimes.assign(4000, 0.0f);
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
         const double dt = AZ::GetClamp(double(deltaTime), 0.0, 0.1);
         m_time += dt;
+        // where the game's own frame time goes (ih_fps prints it): a running average of each part, in ms
+        auto clock = std::chrono::steady_clock::now();
+        const auto lap = [this, &clock](int part)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const float ms = float(std::chrono::duration<double, std::milli>(now - clock).count());
+            m_partMs[part] += (ms - m_partMs[part]) * 0.05f;
+            clock = now;
+        };
+        lap(0);
         auto& c = m_controls;
         auto move = [dt](double& v, bool up, bool down, double rate)
         {
@@ -1446,8 +1512,10 @@ namespace IronHorizon
             const auto ramp = [](double x, double a, double b) { return AZ::GetClamp((x - a) / (b - a), 0.0, 1.0); };
             const float straw = float(d < 120 ? 1.0 - ramp(d, 80, 120) : ramp(d, 245, 300));
             const float snow = float(d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358));
-            if (std::abs(straw - m_groundAutumn) > 0.05f || std::abs(snow - m_groundSnow) > 0.05f ||
-                ((straw == 0 || straw == 1 || snow == 0 || snow == 1) && (straw != m_groundAutumn || snow != m_groundSnow)))
+            // in steps of 0.1 (each change has the terrain draw its ground again), and once more on reaching all or nothing (so the end of a change isn't left short)
+            const auto ends = [](float now, float was) { return (now == 0.0f || now == 1.0f) && now != was; };
+            if (std::abs(straw - m_groundAutumn) > 0.1f || std::abs(snow - m_groundSnow) > 0.1f ||
+                ends(straw, m_groundAutumn) || ends(snow, m_groundSnow))
             {
                 if (!s_terrainMaterial)
                 {
@@ -1499,6 +1567,7 @@ namespace IronHorizon
                 m_skyWait = 0.2f;
             }
         }
+        lap(1);   // controls, seasons, sky
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
         m_drive = drive;
@@ -1515,10 +1584,14 @@ namespace IronHorizon
         CheckCollision();
         CheckWork();
         m_odometer += std::fabs(m_train->HeadPosition() - before);
+        lap(2);   // the physics, the railway, the other trains
         PlaceTrain();
+        lap(3);
         ShowSignals();
         UpdateCamera(float(dt));
+        lap(4);
         UpdateSound(float(dt));
+        lap(5);
         if (m_forest && m_camera.IsValid())
         {
             AZ::Transform cam = AZ::Transform::CreateIdentity();
@@ -1526,6 +1599,7 @@ namespace IronHorizon
             m_forest->SetDay(m_day);
             m_forest->Update(cam.GetTranslation());
         }
+        lap(6);
         if (m_patch)
         {
             m_patch->Step(3);   // a few passes a frame: you see it slide and slump
@@ -1533,6 +1607,7 @@ namespace IronHorizon
         }
         if (m_hud) DrawHud();
         m_bridge.Tick(deltaTime);
+        lap(7);
     }
 
     void TestLineComponent::UpdateSound(float dt)
@@ -1659,6 +1734,17 @@ namespace IronHorizon
                 if (exists) eye.SetZ(AZ::GetMax(eye.GetZ(), h + m_linesideHeight));
             }
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
+        }
+        if (m_freeze)
+        {
+            AZ::Transform held = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(held, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+            if (m_freezeSpin != 0)
+            {
+                held.SetRotation(AZ::Quaternion::CreateRotationZ(AZ::DegToRad(m_freezeSpin) * dt) * held.GetRotation());
+                AZ::TransformBus::Event(m_camera, &AZ::TransformBus::Events::SetWorldTM, held);
+            }
+            return;
         }
         if (m_portrait)
         {
