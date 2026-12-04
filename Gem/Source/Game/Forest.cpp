@@ -1055,6 +1055,23 @@ namespace IronHorizon
                 m_grassAheadSent = m_grassAhead.GetZ();
             }
         }
+        // the passing train for the GPU grass to blow aside
+        if ((m_trainLine - m_trainLineSent).GetLength() > 0.2f || std::fabs(m_trainSpeed - m_trainSpeedSent) > 0.5f)
+        {
+            for (int l = 0; l < GpuLods; ++l)
+            {
+                const auto& g = m_tileMaterial[m_season][l];
+                if (!g) continue;
+                const auto line = g->FindPropertyIndex(AZ::Name("wind.trainLine"));
+                const auto speed = g->FindPropertyIndex(AZ::Name("wind.trainSpeed"));
+                if (!line.IsValid() || !speed.IsValid()) continue;
+                g->SetPropertyValue(line, m_trainLine);
+                g->SetPropertyValue(speed, m_trainSpeed);
+                g->Compile();
+            }
+            m_trainLineSent = m_trainLine;
+            m_trainSpeedSent = m_trainSpeed;
+        }
         const bool hurry = m_updates++ < 240 || m_catchUp > 0;
         if (m_catchUp > 0) --m_catchUp;
         m_budget = hurry ? 3000 : m_meshesPerFrame;

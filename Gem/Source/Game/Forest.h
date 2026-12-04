@@ -11,6 +11,7 @@
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <AzCore/Math/Vector3.h>
+#include <AzCore/Math/Vector4.h>
 #include "../Sim/Cover.h"
 #include "../Sim/Ponds.h"
 #include <AzCore/std/containers/unordered_map.h>
@@ -175,11 +176,15 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_snowMaterial;
         AZStd::unordered_map<int64_t, MeshHandle> m_snowTiles;
         AZStd::vector<MeshHandle> m_snowPool;
+        AZ::Vector4 m_trainLine = AZ::Vector4::CreateZero(), m_trainLineSent = AZ::Vector4::CreateZero();
+        float m_trainSpeed = 0.0f, m_trainSpeedSent = -1.0f;
         float m_coverSent = 0.0f, m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
         void UpdateSnow(const AZ::Vector3& camera);
     public:
         //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level
         //! against its usual shore.
+        //! the train for the grass to blow aside (its head and tail on the ground, m/s)
+        void SetTrain(const AZ::Vector4& line, float speed) { m_trainLine = line; m_trainSpeed = speed; }
         void SetWater(float flood, float river, float lake) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; }
     private:
         // the flood water: 76.8 m tiles of grid the wind type's flood branch raises to the water's level where the

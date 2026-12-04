@@ -249,7 +249,27 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    return wp + IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
+    // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
+    // it falls off over ~15 ft from the train's side
+    if (params.m_grassCell > 0.0 && params.m_trainSpeed > 1.0)
+    {
+        float2 a = params.m_trainLine.xy, b = params.m_trainLine.zw;
+        float2 ab = b - a;
+        float t = saturate(dot(foot.xy - a, ab) / max(dot(ab, ab), 1e-3));
+        float2 away = foot.xy - (a + ab * t);
+        float d = length(away);
+        float near = exp(-max(d - 1.6, 0.0) / 4.5) * (d > 1.7 ? 1.0 : 0.0);   // not on the ballast under it
+        float nose = 1.0 + 1.5 * exp(-t * 12.0);   // strongest at the head, where the air's pushed aside first
+        float blast = saturate(params.m_trainSpeed / 30.0);
+        blast *= blast * near * nose;
+        float h = max(wp.z - foot.z, 0.0);
+        float lay = min(blast * h * 1.6, h * 0.85);
+        float flutter = 0.25 * blast * sin(time * 19.0 + dot(foot.xy, float2(3.1, 2.7)));
+        offset += float3(away / max(d, 1e-3) * (lay + flutter * h), -0.4 * lay * lay / max(h, 0.05));
+    }
+    return wp + offset;
 }
 
 void IH_ApplyWind(inout VsOutput OUT, float3 position, VsSystemValues SV, const MaterialParameters params)
@@ -569,7 +589,27 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    return wp + IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
+    // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
+    // it falls off over ~15 ft from the train's side
+    if (params.m_grassCell > 0.0 && params.m_trainSpeed > 1.0)
+    {
+        float2 a = params.m_trainLine.xy, b = params.m_trainLine.zw;
+        float2 ab = b - a;
+        float t = saturate(dot(foot.xy - a, ab) / max(dot(ab, ab), 1e-3));
+        float2 away = foot.xy - (a + ab * t);
+        float d = length(away);
+        float near = exp(-max(d - 1.6, 0.0) / 4.5) * (d > 1.7 ? 1.0 : 0.0);   // not on the ballast under it
+        float nose = 1.0 + 1.5 * exp(-t * 12.0);   // strongest at the head, where the air's pushed aside first
+        float blast = saturate(params.m_trainSpeed / 30.0);
+        blast *= blast * near * nose;
+        float h = max(wp.z - foot.z, 0.0);
+        float lay = min(blast * h * 1.6, h * 0.85);
+        float flutter = 0.25 * blast * sin(time * 19.0 + dot(foot.xy, float2(3.1, 2.7)));
+        offset += float3(away / max(d, 1e-3) * (lay + flutter * h), -0.4 * lay * lay / max(h, 0.05));
+    }
+    return wp + offset;
 }
 
 void IH_ApplyWind(inout VsOutput OUT, float3 position, VsSystemValues SV, const MaterialParameters params)
@@ -808,7 +848,27 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    return wp + IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
+    // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
+    // it falls off over ~15 ft from the train's side
+    if (params.m_grassCell > 0.0 && params.m_trainSpeed > 1.0)
+    {
+        float2 a = params.m_trainLine.xy, b = params.m_trainLine.zw;
+        float2 ab = b - a;
+        float t = saturate(dot(foot.xy - a, ab) / max(dot(ab, ab), 1e-3));
+        float2 away = foot.xy - (a + ab * t);
+        float d = length(away);
+        float near = exp(-max(d - 1.6, 0.0) / 4.5) * (d > 1.7 ? 1.0 : 0.0);   // not on the ballast under it
+        float nose = 1.0 + 1.5 * exp(-t * 12.0);   // strongest at the head, where the air's pushed aside first
+        float blast = saturate(params.m_trainSpeed / 30.0);
+        blast *= blast * near * nose;
+        float h = max(wp.z - foot.z, 0.0);
+        float lay = min(blast * h * 1.6, h * 0.85);
+        float flutter = 0.25 * blast * sin(time * 19.0 + dot(foot.xy, float2(3.1, 2.7)));
+        offset += float3(away / max(d, 1e-3) * (lay + flutter * h), -0.4 * lay * lay / max(h, 0.05));
+    }
+    return wp + offset;
 }
 
 void IH_ApplyWind(inout VsOutput OUT, float3 position, VsSystemValues SV, const MaterialParameters params)

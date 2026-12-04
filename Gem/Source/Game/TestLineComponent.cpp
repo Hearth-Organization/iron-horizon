@@ -1767,6 +1767,10 @@ namespace IronHorizon
         }
         if (m_forest)
         {
+            // the front 80 m (the engines and first cars, where the blast is; a straight line stays on the track that short)
+            const double back = m_train->HeadPosition() > m_train->TailPosition() ? -80.0 : 80.0;
+            const AZ::Vector3 head = OnTrack(m_train->HeadPosition(), 0).GetTranslation(), tail = OnTrack(AZ::GetMax(0.0, m_train->HeadPosition() + back), 0).GetTranslation();
+            m_forest->SetTrain(AZ::Vector4(head.GetX(), head.GetY(), tail.GetX(), tail.GetY()), float(std::fabs(m_train->Speed())));
             m_forest->SetWater(m_sky.Flood(), m_sky.FloodRiver(), m_sky.Lake());
             m_forest->StepPonds(dt, m_sky.Runoff(), m_sky.RainFall(), m_sky.PondLoss());
         }

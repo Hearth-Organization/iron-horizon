@@ -487,6 +487,35 @@
                         }
                     },
                     {
+                        "name": "trainLine",
+                        "displayName": "Train",
+                        "description": "Set by the game each frame: the train from its head (x, y) to its tail (z, w)",
+                        "type": "Vector4",
+                        "defaultValue": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_trainLine"
+                        }
+                    },
+                    {
+                        "name": "trainSpeed",
+                        "displayName": "Train speed",
+                        "description": "Set by the game each frame: m/s",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 200.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_trainSpeed"
+                        }
+                    },
+                    {
                         "name": "ahead",
                         "displayName": "Ahead",
                         "description": "Set by the game each frame: the way the camera is heading (x, y) and how many times farther the grass reaches that way (z)",
