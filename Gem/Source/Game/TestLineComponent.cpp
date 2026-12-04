@@ -104,6 +104,7 @@ namespace IronHorizon
         void IblCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ibl", a); }
         void LeavesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_leaves", a); }
         void TrackCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_track", a); }
+        void SpikesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_spikes", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
@@ -174,6 +175,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
+        AZ_CONSOLEFREEFUNC("ih_spikes", SpikesCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_spikes <ms, 0 off>: log every frame slower than that, with what the game did just before it");
         AZ_CONSOLEFREEFUNC("ih_track", TrackCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_track [kind] [from mi] [to mi]: the track under the train and the kinds there are; with a kind, re-lay the main line (or those miles) with it");
         AZ_CONSOLEFREEFUNC("ih_leaves", LeavesCmd, AZ::ConsoleFunctorFlags::Null,
@@ -556,6 +559,11 @@ namespace IronHorizon
             Sky::TuneHaze(float(value), args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f);
             m_skyDirty = true;
             m_skyWait = 0;
+        }
+        else if (name == "ih_spikes")
+        {
+            m_spikeMs = float(value);
+            AZ_Printf("IronHorizon", "ih_spikes: %s", m_spikeMs > 0 ? AZStd::string::format("frames over %.0f ms", m_spikeMs).c_str() : "off");
         }
         else if (name == "ih_track")
         {
@@ -1798,6 +1806,15 @@ namespace IronHorizon
         // the frame times of the last 10 s or so, for ih_fps (the real ones, before the clamp below)
         if (m_frameTimes.empty()) m_frameTimes.assign(4000, 0.0f);
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
+        // ih_spikes: a slow frame, and what the game did in it and the frame before (the renderer's work for what the game
+        // does in a frame lands in the next one)
+        {
+            const AZStd::string now = m_forest ? m_forest->FrameEvents() : AZStd::string("no forest");
+            if (m_spikeMs > 0.0f && deltaTime * 1000.0f > m_spikeMs)
+                AZ_Printf("IronHorizon", "spike %.0f ms: the frame before: %s; two before: %s", deltaTime * 1000.0f, m_eventsBefore.c_str(), m_eventsTwoBefore.c_str());
+            m_eventsTwoBefore = m_eventsBefore;
+            m_eventsBefore = now;
+        }
         const double dt = AZ::GetClamp(double(deltaTime), 0.0, 0.1);
         m_time += dt;
         // where the game's own frame time goes (ih_fps prints it): a running average of each part, in ms

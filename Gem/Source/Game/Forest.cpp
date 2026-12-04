@@ -1094,6 +1094,7 @@ namespace IronHorizon
                 for (const auto& g : m_grassMaterial) feed(g);
                 // the GPU grass: only this season's (the others are fed when the season changes to them)
                 for (int l = 0; l < GpuLods; ++l) feed(m_tileMaterial[m_season][l]);
+                m_frameFlags |= 1;   // (ih_spikes) the grass told of the camera
                 feed(m_snowMaterial);
                 feed(m_floodMaterial);
                 m_grassCameraAt = camera;
@@ -1119,6 +1120,7 @@ namespace IronHorizon
                 g->Compile();
             }
             m_trainLineSent = m_trainLine;
+            m_frameFlags |= 2;
             m_trainSpeedSent = m_trainSpeed;
         }
         const bool hurry = m_updates++ < 240 || m_catchUp > 0;
@@ -1257,6 +1259,24 @@ namespace IronHorizon
         }
         // a spare frame (nothing streaming in): make a tree mesh ahead of time
         if (!hurry && m_busy.empty() && changes.empty() && m_budget > 0) Prewarm();
+    }
+
+    AZStd::string Forest::FrameEvents()
+    {
+        // what the forest did since last asked, for ih_spikes: the parts that change materials or upload pictures, and
+        // how many meshes it made or moved (each costs the renderer)
+        static const char* names[] = {"grass camera", "grass train", "live grass map", "wind/snow", "flood", "pond map", "far stand-ins"};
+        AZStd::string out;
+        for (int b = 0; b < 7; ++b)
+            if (m_frameFlags & (1 << b)) out += AZStd::string(out.empty() ? "" : ", ") + names[b];
+        const int made = m_made - m_madeSeen, moved = m_reused - m_reusedSeen, imp = m_impMade - m_impSeen, mid = m_midMade - m_midSeen;
+        if (made > 0) out += AZStd::string::format("%s%d trees made", out.empty() ? "" : ", ", made);
+        if (moved > 0) out += AZStd::string::format("%s%d moved", out.empty() ? "" : ", ", moved);
+        if (imp > 0) out += AZStd::string::format("%s%d impostor blocks", out.empty() ? "" : ", ", imp);
+        if (mid > 0) out += AZStd::string::format("%s%d merged cells", out.empty() ? "" : ", ", mid);
+        m_madeSeen = m_made; m_reusedSeen = m_reused; m_impSeen = m_impMade; m_midSeen = m_midMade;
+        m_frameFlags = 0;
+        return out.empty() ? AZStd::string("nothing") : out;
     }
 
     void Forest::Memory()
@@ -1505,6 +1525,7 @@ namespace IronHorizon
             const AZStd::string out = AZStd::string::format("%d trees drawn, %zu merged cells, %zu impostor blocks, %zu grass patches; since last asked %d meshes made, %d taken over, %d merged cells, %d impostor blocks built; %zu put by",
                 m_drawn, midCells, m_imp.size(), m_grassCells.size(), m_made, m_reused, m_midMade, m_impMade, pooled);
             m_made = m_reused = m_midMade = m_impMade = 0;
+            m_madeSeen = m_reusedSeen = m_impSeen = m_midSeen = 0;
             return out;
         }
         if (!args.empty() && args[0] == "feed")
@@ -1604,6 +1625,7 @@ namespace IronHorizon
 
     void Forest::BuildFar(int cell)
     {
+        m_frameFlags |= 64;
         FarCell& far = m_farCells[cell];
         far.built = true;
         const uint32_t first = m_farOffsets[cell], last = m_farOffsets[cell + 1];
@@ -2038,6 +2060,7 @@ namespace IronHorizon
         if (!m_liveImage) return;
         m_liveCentre = camera;
         m_liveDirty = false;
+        m_frameFlags |= 4;
         m_liveDay = m_cover.Day();
         for (int s = 0; s < Seasons; ++s)
         {
@@ -2096,6 +2119,7 @@ namespace IronHorizon
                 if (direction.IsValid()) mat->SetPropertyValue(direction, m_windDirection);
             };
             for (const auto& g : m_grassMaterial) { wind(g); if (g) g->Compile(); }
+            m_frameFlags |= 8;
             for (int ss = 0; ss < Seasons; ++ss) for (int l = 0; l < GpuLods; ++l) { wind(m_tileMaterial[ss][l]); if (m_tileMaterial[ss][l]) m_tileMaterial[ss][l]->Compile(); }
             m_windStrengthSent = m_windStrength;
             auto send = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
@@ -2261,6 +2285,7 @@ namespace IronHorizon
         for (int i = 0; i < m_ponds.Count(); ++i) levels[size_t(i) + 1] = m_ponds.Level(i) + 10000.0f;   // hollow numbers start at 1
         auto* images = AZ::RPI::ImageSystemInterface::Get();
         if (!images) return;
+        m_frameFlags |= 32;
         m_pondImage = AZ::RPI::StreamingImage::CreateFromCpuData(*images->GetSystemStreamingPool(), AZ::RHI::ImageDimension::Image2D,
             AZ::RHI::Size(Width, rows, 1), AZ::RHI::Format::R32_FLOAT, levels.data(), levels.size() * sizeof(float));
         if (!m_pondImage) return;
@@ -2293,6 +2318,7 @@ namespace IronHorizon
             if (lake.IsValid()) m_floodMaterial->SetPropertyValue(lake, m_lakeRise);
             m_floodMaterial->Compile();
             m_floodSent = m_flood;
+            m_frameFlags |= 16;
             m_lakeSent = m_lakeRise;
         }
         // any water out of its usual bounds: run-off standing in the gullies, ponds in the hollows, or the lake over its shore (when it's

@@ -212,6 +212,8 @@ namespace IronHorizon
         void SetDistances(float grassScale, float treesNear, float forestFar, float waterReach);
         bool GrassReady() const { return GpuGrassReady(); }   // (the GPU grass materials are in: settings can be applied)
         //! the train for the grass to blow aside (its head and tail on the ground, m/s)
+        //! what it did since last asked (ih_spikes: what was going on in a slow frame)
+        AZStd::string FrameEvents();
         void SetTrain(const AZ::Vector4& line, float speed) { m_trainLine = line; m_trainSpeed = speed; }
         void SetWater(float flood, float river, float lake, float baseflow) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; m_baseflow = baseflow; }
     private:
@@ -239,6 +241,7 @@ namespace IronHorizon
         AZ::Vector3 m_grassAheadDirSent = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
+        int m_madeSeen = 0, m_reusedSeen = 0, m_impSeen = 0, m_midSeen = 0, m_frameFlags = 0;   // for FrameEvents
         // Memory (the owner, Dec 3: "use up to 16 GB of ram out of my 32"): spare frames make tree meshes ahead of
         // time and put them by, so a tree coming into reach is taken over (cheap) instead of made (costly). The
         // game's memory is read every second; near the cap nothing more is made, and over it the oldest put-by
