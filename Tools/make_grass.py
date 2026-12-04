@@ -189,13 +189,103 @@ def gpu_materials():
                         material_type="IHTypes/IHWind.materialtype", version=6)
 
 
+# ---- snow (Dec 4, the owner: thick snow that builds up the longer it snows, on the track too) ----
+# A flat 19.2 m tile of fine grid (40 cm) that the wind type's snow branch stands on the ground and lifts by the depth
+# of snow lying (Forest sets it); the scanned snow texture, tiled in world-ish metres (the tile's own UVs).
+def snow_tile():
+    n = 48
+    step = TILE / n
+    v, f, uv, nrm = [], [], [], []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            v.append((i * step, j * step, 0.0))
+            uv.append((i * step / 2.0, j * step / 2.0))   # the texture every 2 m
+            nrm.append((0.0, 0.0, 1.0))
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i
+            f.append((a, a + 1, a + n + 2, a + n + 1))
+    s0 = len(v)   # the bounds sliver, as on the grass tiles
+    v += [(0.2, 0.2, -20.0), (0.2005, 0.2, -20.0), (0.2, 0.2, 60.0)]   # up to 60 m of snow stays in the bounds
+    uv += [(0.0, 0.0)] * 3
+    nrm += [(0.0, 0.0, 1.0)] * 3
+    f.append((s0, s0 + 1, s0 + 2))
+    mw.export("Grass", "SnowTile", v, f, uv, normals=nrm)
+
+
+def snow_material():
+    info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
+    g = "Scanned/snow_02/snow_02"
+    mw.material("SnowShell", f"{g}_fine_diff.png", (0.92, 0.93, 0.96), rough=0.75, normal=f"{g}_nor.png",
+                extra={"roughness.textureMap": f"../Textures/{g}_rough.png",
+                       "occlusion.diffuseTextureMap": f"../Textures/{g}_ao.png",
+                       "wind.snowShell": 1.0, "wind.snowDepth": 0.0, "wind.snowTrack": 1.0,
+                       "wind.fadeEnd": 130.0, "wind.fadeLength": 40.0,
+                       "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+                       "wind.grassMapMin": info["min"], "wind.grassMapSize": info["size"],
+                       "wind.grassHeights": [info["height_min"], info["height_max"]]},
+                material_type="IHTypes/IHWind.materialtype", version=6)
+
+
+FLOOD_TILE = 76.8
+
+
+def flood_tile():
+    """The flood water's tile (Dec 4, the owner: rain builds into flooded rivers and low ground): a flat 76.8 m grid,
+    a vertex every 0.6 m, that the wind type's flood branch raises to the water's level where the ground's lower."""
+    n = 128
+    step = FLOOD_TILE / n
+    v, f, uv, nrm = [], [], [], []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            v.append((i * step, j * step, 0.0))
+            uv.append((i * step / 4.8, j * step / 4.8))   # the ripples every 4.8 m (16 to a tile: no seams)
+            nrm.append((0.0, 0.0, 1.0))
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i
+            f.append((a, a + 1, a + n + 2, a + n + 1))
+    s0 = len(v)   # the bounds sliver: valleys under a hilltop tile's middle, and water standing up to 80 m
+    v += [(0.3, 0.3, -90.0), (0.3005, 0.3, -90.0), (0.3, 0.3, 90.0)]
+    uv += [(0.0, 0.0)] * 3
+    nrm += [(0.0, 0.0, 1.0)] * 3
+    f.append((s0, s0 + 1, s0 + 2))
+    mw.export("Grass", "FloodTile", v, f, uv, normals=nrm)
+
+
+def flood_material():
+    """Flood water: brown with the soil it carries, glassy, with the lake's ripples."""
+    info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
+    mw.material("FloodWater", None, (0.085, 0.068, 0.045), rough=0.06, normal="water_normal.png",
+                extra={"opacity.mode": "Blended", "opacity.factor": 0.9, "opacity.alphaSource": "None",
+                       "opacity.alphaAffectsSpecular": 1.0, "normal.factor": 0.35,
+                       "detailLayerGroup.enableDetailLayer": True, "detailLayerGroup.enableNormals": True,
+                       "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
+                       "detailLayerGroup.normalDetailStrength": 0.6,
+                       "detailUV.tileU": 4.0, "detailUV.tileV": 4.0, "detailUV.rotateDegrees": 37.0,
+                       "wind.floodShell": 1.0, "wind.floodLevel": 0.0, "wind.lakeRise": 0.0, "wind.pondsOn": 0.0,
+                       "wind.pondMap": "../Textures/Grass/pond_map_lutrgba8.png",
+                       "wind.fadeEnd": 350.0, "wind.fadeLength": 60.0,
+                       "wind.floodMap": "../Textures/Grass/flood_map_lutrgba8.png",
+                       "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+                       "wind.grassMapMin": info["min"], "wind.grassMapSize": info["size"],
+                       "wind.grassHeights": [info["height_min"], info["height_max"]]},
+                material_type="IHTypes/IHWind.materialtype", version=6)
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["gpu"]:   # only the GPU grass tiles and their materials
+    if sys.argv[1:] == ["gpu"]:   # only the GPU grass tiles and their materials, and the snow
         tiles()
         gpu_materials()
+        snow_tile()
+        snow_material()
+        flood_tile()
+        flood_material()
     else:
         density_map()
         materials()
         clumps()
         tiles()
         gpu_materials()
+        snow_tile()
+        snow_material()

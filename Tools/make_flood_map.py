@@ -1,0 +1,151 @@
+"""The map the flood water reads (Dec 4, the owner: "the longer it rains the more water builds up and makes rivers,
+flooded areas etc, make it realistic").
+
+Rain that falls runs downhill, gathers in the hollows first, then in the gullies and valleys, and the bigger the
+ground draining into a valley, the higher its water rises. This is the way real flood maps are drawn (HAND, height
+above nearest drainage): every spot is given how high it stands above the stream or hollow its water runs to; when
+the water in that stream stands higher than that, the spot is under water.
+
+Writes Assets/Textures/Grass/flood_map_lutrgba8.png over exactly the same ground as the grass map (same texels, so
+the shader finds a spot in both with the same numbers):
+  R, G  height above the stream its water runs to, 16 bits over -16..+48 m
+  B     how much ground drains there (0 a hilltop, 1 the biggest valley on the map): the water rises faster there
+  A     0 on and round the lake (its water there stands at the lake's own level, which the game moves: rain fills it,
+        long dry spells and towns drawing water empty it), 255 elsewhere
+and Assets/Textures/Grass/pond_map_lutrgba8.png (R, G: which closed hollow a spot lies in, 0 none) with
+Assets/World/ponds.bin (each hollow's brim, bottom, the ground draining into it, and its water's area and volume at 17
+levels), for Sim/Ponds.
+Run from the repo root: python3 Tools/make_flood_map.py   (needs pysheds: pip install pysheds)
+"""
+import json
+from pathlib import Path
+import numpy as np
+import png
+from PIL import Image
+from scipy.ndimage import maximum_filter, gaussian_filter
+if not hasattr(np, "in1d"):
+    np.in1d = np.isin   # pysheds still calls it (gone from numpy 2.4)
+from pysheds.grid import Grid
+from pysheds.sview import Raster, ViewFinder
+from affine import Affine
+
+ROOT = Path(__file__).resolve().parent.parent
+TER = ROOT / "Assets/Terrain/mountainline"
+meta = json.load(open(next(TER.glob("*.json"))))
+ox, oy = meta["min"]; cell = meta["cell"]; N = meta["pixels"][0]
+zmin, zmax = meta["height_min"], meta["height_max"]
+gm = json.load(open(ROOT / "Assets/World/grass_map.json"))
+
+q = np.array(Image.open(TER / "height_gsi16.tif"))[::-1].astype(np.float64)   # rows south to north
+dem = zmin + q / 65535.0 * (zmax - zmin)
+# the lake (Tools/make_world.py): its water counts as the ground here (the game draws and moves the lake itself), and
+# the ground round it that drains into it follows the lake's level
+LAKE_LEVEL = -2.5
+X, Y = np.meshgrid(ox + (np.arange(N) + 0.5) * cell, oy + (np.arange(N) + 0.5) * cell)
+import sys; sys.path.insert(0, str(ROOT / "Tools"))
+from make_world import lake_shore
+inside = lake_shore(np.stack([X.ravel(), Y.ravel()], 1)).reshape(N, N)
+lake = (inside > -80) & (dem < LAKE_LEVEL + 0.6)   # where the lake's own water mesh lies
+dem = np.where(lake, LAKE_LEVEL, dem)
+near_lake = (inside > -400) & (dem < LAKE_LEVEL + 20)
+# pysheds wants rows north to south
+vf = ViewFinder(affine=Affine(cell, 0, ox, 0, -cell, oy + N * cell), shape=dem.shape, nodata=np.nan)
+r = Raster(dem[::-1].copy(), viewfinder=vf)
+grid = Grid(viewfinder=vf)
+pits = grid.fill_pits(r)
+filled = grid.fill_depressions(pits)
+flat = grid.resolve_flats(filled)
+fdir = grid.flowdir(flat)
+acc = grid.accumulation(fdir)
+streams = acc > 1500          # about 6.6 acres draining to it: a gully that runs in rain
+hand = np.asarray(grid.compute_hand(fdir, r, streams), dtype=np.float64)
+hand = np.nan_to_num(hand, nan=48.0)
+height = np.clip(hand, 0.0, 48.0)
+acc = np.asarray(acc, dtype=np.float64)
+# the water's rise along a valley follows the size of the ground draining to it, spread over its floodplain
+big = maximum_filter(np.log10(acc + 1.0), size=31)
+big = gaussian_filter(big, 6.0)
+gain = np.clip((big - np.log10(1500)) / (np.log10(acc.max()) - np.log10(1500)), 0.0, 1.0)
+filled = np.asarray(filled, dtype=np.float64)
+
+height = height[::-1]; gain = gain[::-1]; acc = acc[::-1]; filled = filled[::-1]   # back to south to north
+height = np.where(near_lake, dem - LAKE_LEVEL, height)    # round the lake: how high above the lake's water
+height = np.where(lake, 48.0, height)                     # the lake itself: its own mesh draws that water
+i0 = int(round((gm["min"][0] - ox) / cell)); j0 = int(round((gm["min"][1] - oy) / cell))
+w, h = gm["pixels"]
+E = height[j0:j0 + h, i0:i0 + w]; G = gain[j0:j0 + h, i0:i0 + w]
+e16 = np.clip(np.round((E + 16.0) / 64.0 * 65535.0), 0, 65535).astype(np.uint32)
+out = np.zeros((h, w, 4), np.uint8)
+out[..., 0] = e16 >> 8
+out[..., 1] = e16 & 255
+out[..., 2] = np.round(G * 255)
+out[..., 3] = np.where(near_lake[j0:j0 + h, i0:i0 + w], 0, 255)
+
+# ---- the hollows (Dec 4, the owner: "water that gets trapped in areas makes new ponds, possibly eventually a lake if
+# it lasts long enough"). Each closed hollow is a basin of its own: the game keeps the water in each one (Sim/Ponds):
+# the run-off from the ground draining into it fills it, the sun and the soil take it back, and once it's full to
+# its brim the rest spills on downstream. A small hollow with a big slope above it fills in one storm; a big basin
+# with little ground round it takes many storms, and keeps its water as a lake.
+from scipy import ndimage
+from scipy.spatial import cKDTree
+import re
+depth = filled - dem
+mask = (depth > 0.02) & ~lake & ~near_lake
+labels, n = ndimage.label(mask)
+idx = np.arange(1, n + 1)
+area = ndimage.sum(mask, labels, idx)
+deepest = ndimage.maximum(depth, labels, idx)
+keep = (area >= 4) & (deepest >= 0.3)      # a puddle of under ~70 sq ft or 1 ft deep isn't a pond
+# culverts (real railroads put one under the line at every gully, so water dammed by the embankment drains through):
+# hollows the line runs along are not ponds
+text = open(ROOT / "Gem/Source/Sim/TestLineData.h").read()
+pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(r"\{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}", text)])
+seg = np.diff(pts, axis=0); along = np.concatenate([[0], np.cumsum(np.hypot(*seg.T))])
+ds = np.arange(0, along[-1], 2.0)
+track = np.stack([np.interp(ds, along, pts[:, 0]), np.interp(ds, along, pts[:, 1])], 1)
+jj, ii = np.nonzero(mask)
+lab = labels[jj, ii]
+near, _ = cKDTree(track).query(np.stack([ox + (ii + 0.5) * cell, oy + (jj + 0.5) * cell], 1), distance_upper_bound=15.0)
+by_track = np.unique(lab[np.isfinite(near)])
+keep[by_track - 1] = False
+ids = np.zeros(n + 1, np.int32)
+kept = idx[keep]
+ids[kept] = np.arange(1, len(kept) + 1)
+B = ids[labels]                                         # 0: no pond; else the basin's number
+# per basin: its brim, its bottom, how much ground drains into it, and its water's area and volume at 17 levels
+order = np.argsort(B[B > 0], kind="stable")
+cells_b = B[B > 0][order]; dem_b = dem[B > 0][order]; acc_b = acc[B > 0][order]; brim_b = filled[B > 0][order]
+starts = np.searchsorted(cells_b, np.arange(1, len(kept) + 1))
+ends = np.searchsorted(cells_b, np.arange(1, len(kept) + 1), side="right")
+LEVELS = 17
+rec = []
+A = cell * cell
+for k in range(len(kept)):
+    z = dem_b[starts[k]:ends[k]]
+    brim = float(brim_b[starts[k]:ends[k]].max()); bottom = float(z.min())
+    catch = float(acc_b[starts[k]:ends[k]].max()) * A
+    lv = np.linspace(bottom, brim, LEVELS)
+    under = np.clip(lv[:, None] - z[None, :], 0, None)
+    vol = under.sum(1) * A
+    ar = (under > 0).sum(1) * A
+    rec.append((brim, bottom, max(catch, ar[-1]), ar, vol))
+import struct
+with open(ROOT / "Assets/World/ponds.bin", "wb") as f:
+    f.write(b"IHPD"); f.write(struct.pack("<ii", 1, len(rec)))
+    for brim, bottom, catch, ar, vol in rec:
+        f.write(struct.pack("<fff", brim, bottom, catch))
+        f.write(struct.pack(f"<{LEVELS}f", *ar)); f.write(struct.pack(f"<{LEVELS}f", *vol))
+Bw = B[j0:j0 + h, i0:i0 + w].astype(np.uint32)
+bmap = np.zeros((h, w, 4), np.uint8)
+bmap[..., 0] = Bw >> 8; bmap[..., 1] = Bw & 255; bmap[..., 3] = 255
+with open(ROOT / "Assets/Textures/Grass/pond_map_lutrgba8.png", "wb") as f:
+    png.Writer(w, h, bitdepth=8, greyscale=False, alpha=True, compression=9).write(f, bmap.reshape(h, w * 4))
+vols = np.array([r[4][-1] for r in rec])
+print("ponds:", len(rec), "hollows (", len(by_track), "by the line drained by culverts); total brim-full volume",
+      round(vols.sum() / 1233.5), "acre-ft; biggest", round(vols.max() / 1233.5), "acre-ft; ids up to 65535:", len(rec) < 65536)
+dst = ROOT / "Assets/Textures/Grass/flood_map_lutrgba8.png"
+with open(dst, "wb") as f:
+    png.Writer(w, h, bitdepth=8, greyscale=False, alpha=True, compression=9).write(f, out.reshape(h, w * 4))
+print(dst, w, h, dst.stat().st_size // 1024, "KB",
+      "share under water at 1 ft / 3 ft / 10 ft of stage:",
+      [round(float((E < s * (1.0 + 5.0 * G)).mean()), 3) for s in (0.3, 0.9, 3.0)])   # the shader's stage: level x (1 + 5 x drainage)

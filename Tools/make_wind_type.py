@@ -54,6 +54,26 @@ WIND_GROUP = {
          "connection": {"type": "ShaderInput", "name": "m_grassLiveSize"}},
         {"name": "grassLiveOn", "displayName": "GPU grass live map on", "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0,
          "connection": {"type": "ShaderInput", "name": "m_grassLiveOn"}},
+        {"name": "snowShell", "displayName": "Snow shell", "description": "1: this is the snow layer (a flat grid stood on the ground and lifted by the snow's depth)",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowShell"}},
+        {"name": "snowDepth", "displayName": "Snow depth", "description": "Set by the game: metres of snow lying",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_snowDepth"}},
+        {"name": "snowTrack", "displayName": "Snow on the track", "description": "Set by the game: how much of the snow lies on the track bed (the plow clears it)",
+         "type": "Float", "defaultValue": 1.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowTrack"}},
+        {"name": "floodShell", "displayName": "Flood water", "description": "1: this is the standing water (a flat grid stood on the ground and raised to the water's level)",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_floodShell"}},
+        {"name": "floodMap", "displayName": "Flood map", "description": "Tools/make_flood_map.py: R,G height above its stream, B drainage, A 0 round the lake",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_floodMap"}},
+        {"name": "floodLevel", "displayName": "Run-off", "description": "Set by the game: metres the run-off stands in the smallest gullies",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_floodLevel"}},
+        {"name": "pondMap", "displayName": "Pond map", "description": "Tools/make_flood_map.py: R,G which closed hollow a spot lies in (0 none)",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_pondMap"}},
+        {"name": "pondLevels", "displayName": "Pond levels", "description": "Set by the game (Sim::Ponds): each hollow's water level, m (texel = hollow number)",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_pondLevels"}},
+        {"name": "pondsOn", "displayName": "Ponds on", "description": "Set by the game once the pond levels are there",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_pondsOn"}},
+        {"name": "lakeRise", "displayName": "Lake level", "description": "Set by the game: metres the lake stands over (or under) its usual shore",
+         "type": "Float", "defaultValue": 0.0, "min": -100.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_lakeRise"}},
         {"name": "grassMap", "displayName": "GPU grass map", "description": "Tools/make_grass_map.py: R height, G grass, B mowing",
          "type": "Image", "connection": {"type": "ShaderInput", "name": "m_grassMap"}},
         {"name": "grassMapMin", "displayName": "GPU grass map min corner", "type": "Vector2", "defaultValue": [0.0, 0.0],
@@ -158,6 +178,75 @@ float IH_Hash(float2 p)
 }
 
 // how far a spot is from the camera, in an oval reaching m_windAhead.z times farther the way the camera is heading
+// the grass map at a spot (Tools/make_grass_map.py): the ground's height there, how much grass grows, how it's mown.
+// The four texels round the spot are blended here (the height is split over R and G, high and low byte, so the
+// texture's own filtering would mix them wrongly). Returns false off the map.
+bool IH_GrassMap(float2 p, const MaterialParameters params, out float ground, out float grow, out float mown)
+{
+    float2 uv = (p - params.m_grassMapMin) / params.m_grassMapSize;   // rows run south to north
+    uint w, h;
+    GetMaterialTexture(params.m_grassMap).GetDimensions(w, h);
+    float2 t = uv * float2(w, h) - 0.5;
+    int2 i0 = int2(floor(t));
+    float2 fr = t - float2(i0);
+    int2 hi = int2(w, h) - 1;
+    float4 a = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0, 0, hi), 0));
+    float4 b = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
+    float4 c = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
+    float4 d = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
+    float4 ha = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
+    float hgt = lerp(lerp(ha.x, ha.y, fr.x), lerp(ha.z, ha.w, fr.x), fr.y) / 65535.0;
+    float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
+    ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
+    grow = m.b;
+    mown = m.a;
+    return all(uv > 0.0) && all(uv < 1.0);
+}
+
+// the flood map at a spot (Tools/make_flood_map.py, the same texels as the grass map): how high the spot stands above
+// the stream (or hollow) its water runs to, how much ground drains there, and whether that's the lake
+void IH_FloodMap(float2 p, const MaterialParameters params, out float above, out float drain, out float notLake)
+{
+    float2 uv = (p - params.m_grassMapMin) / params.m_grassMapSize;
+    uint w, h;
+    GetMaterialTexture(params.m_floodMap).GetDimensions(w, h);
+    float2 t = uv * float2(w, h) - 0.5;
+    int2 i0 = int2(floor(t));
+    float2 fr = t - float2(i0);
+    int2 hi = int2(w, h) - 1;
+    float4 a = GetMaterialTexture(params.m_floodMap).Load(int3(clamp(i0, 0, hi), 0));
+    float4 b = GetMaterialTexture(params.m_floodMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
+    float4 c = GetMaterialTexture(params.m_floodMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
+    float4 d = GetMaterialTexture(params.m_floodMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
+    float4 ea = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
+    above = lerp(lerp(ea.x, ea.y, fr.x), lerp(ea.z, ea.w, fr.x), fr.y) / 65535.0 * 64.0 - 16.0;
+    float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
+    drain = m.b;
+    notLake = m.a;
+}
+
+// the water standing in the closed hollow at a spot (Sim::Ponds, the game's level for each), m; very low where none.
+// Of the four texels round the spot, the highest pond's level, so a pond's edge follows the ground, not the texels.
+float IH_PondLevel(float2 p, const MaterialParameters params)
+{
+    if (params.m_pondsOn <= 0.0) return -1.0e6;
+    float2 uv = (p - params.m_grassMapMin) / params.m_grassMapSize;
+    uint w, h, lw, lh;
+    GetMaterialTexture(params.m_pondMap).GetDimensions(w, h);
+    GetMaterialTexture(params.m_pondLevels).GetDimensions(lw, lh);
+    int2 i0 = int2(floor(uv * float2(w, h) - 0.5));
+    int2 hi = int2(w, h) - 1;
+    float level = -1.0e6;
+    for (int k = 0; k < 4; ++k)
+    {
+        float4 t = GetMaterialTexture(params.m_pondMap).Load(int3(clamp(i0 + int2(k & 1, k >> 1), 0, hi), 0));
+        uint id = uint(round(t.r * 255.0)) * 256u + uint(round(t.g * 255.0));
+        if (id > 0u && id < lw * lh)
+            level = max(level, GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r);
+    }
+    return level;
+}
+
 float IH_Oval(float2 p, const MaterialParameters params)
 {
     float2 d = p - params.m_windCamera.xy;
@@ -174,6 +263,48 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     // GPU grass (Dec 3, the owner: like Trainz 22's TurfFX): the mesh is a flat tile of tufts, one in each square
     // of m_grassCell metres. Each tuft is stood on the ground here, from the grass map's heights, and kept,
     // thinned or left out by how much grass grows there and how it's mown; nothing is placed by the game.
+    // the snow (Dec 4, the owner: thick snow that builds up, on the track too): a flat tile of fine grid stood on the
+    // ground from the grass map and lifted by the depth the game says has fallen, drifted a little, shallower on the
+    // ballast (the rail heads stay in sight), fading to nothing at the edge of its reach where the ground's own snow
+    // colour carries on
+    // standing water (Dec 4, the owner: rain builds up into flooded rivers and low ground, the lake rises and falls; "make
+    // it realistic"): a flat grid stood on the ground and raised to the water's level there. The flood map says how
+    // high each spot stands above the stream its water runs to; the water in that stream stands at the run-off the
+    // game says, more in the bigger valleys (up to 6x), or round the lake at the lake's own level. Where that's higher
+    // than the spot, it's under water, and the surface lies flat at the stream's level, so it fills the hollows and
+    // spreads up the valley floors the way real floods do. Elsewhere the grid sits just under the ground, unseen.
+    if (params.m_floodShell > 0.0)
+    {
+        float2 root = foot.xy + position.xy;
+        float ground, grow, mown;
+        bool onMap = IH_GrassMap(root, params, ground, grow, mown);
+        float above, drain, notLake;
+        IH_FloodMap(root, params, above, drain, notLake);
+        float stage = lerp(params.m_lakeRise, params.m_floodLevel * (1.0 + 5.0 * drain), notLake);
+        // run-off in the streams, or water trapped in a hollow (a pond: deeper hollows keep theirs longer)
+        float depth = max(stage - above, IH_PondLevel(root, params) - ground);
+        float dist = IH_Oval(root, params);
+        float reach = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
+        float z = depth > 0.0 ? ground + depth : ground - 0.3;
+        z = lerp(ground - 0.3, z, reach);
+        if (!onMap || abs(position.z) > 5.0) z = ground - 1.0;
+        return float3(root, z);
+    }
+    if (params.m_snowShell > 0.0)
+    {
+        float2 root = foot.xy + position.xy;
+        float ground, grow, mown;
+        bool onMap = IH_GrassMap(root, params, ground, grow, mown);
+        float drift = 0.7 + 0.3 * sin(root.x * 0.11 + sin(root.y * 0.07) * 2.0) * cos(root.y * 0.09 - root.x * 0.03);
+        float depth = params.m_snowDepth * drift;
+        if (mown < 0.05) depth = min(depth, 0.09) * params.m_snowTrack;   // the track bed
+        float dist = IH_Oval(root, params);
+        depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
+        // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
+        float z = depth > 0.005 ? ground + depth : ground - 0.15;
+        if (!onMap || abs(position.z) > 5.0) z = ground - 0.5;
+        return float3(root, z);
+    }
     if (params.m_grassCell > 0.0)
     {
         float2 cellLocal = (floor(position.xy / params.m_grassCell) + 0.5) * params.m_grassCell;
@@ -181,24 +312,8 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         // each tuft moved a random way by up to a third of its square, so the tile's grid never shows as rows
         float2 shift = (float2(IH_Hash(cellWorld + 3.1), IH_Hash(cellWorld + 7.7)) - 0.5) * params.m_grassCell * 0.66;
         float2 root = cellWorld + shift;
-        float2 uv = (root - params.m_grassMapMin) / params.m_grassMapSize;   // rows run south to north
-        // the four texels round the root, blended here (the height is split over R and G, high and low byte, so the
-        // texture's own filtering would mix them wrongly)
-        uint w, h;
-        GetMaterialTexture(params.m_grassMap).GetDimensions(w, h);
-        float2 t = uv * float2(w, h) - 0.5;
-        int2 i0 = int2(floor(t));
-        float2 fr = t - float2(i0);
-        int2 hi = int2(w, h) - 1;
-        float4 a = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0, 0, hi), 0));
-        float4 b = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
-        float4 c = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
-        float4 d = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
-        float4 ha = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
-        float hgt = lerp(lerp(ha.x, ha.y, fr.x), lerp(ha.z, ha.w, fr.x), fr.y) / 65535.0;
-        float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
-        float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
-        float grow = m.b, mown = m.a;
+        float ground, grow, mown;
+        bool onMap = IH_GrassMap(root, params, ground, grow, mown);
         // the living ground round the camera (Forest::UpdateLive): dug or trampled spots, grass coming back
         if (params.m_grassLiveOn > 0.0)
         {
@@ -208,8 +323,9 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         }
         float r = IH_Hash(root);
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
-        float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
+        float keep = (r < saturate(grow * 1.6) && mown > 0.02 && onMap) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        keep *= params.m_snowDepth < 0.35 ? 1.0 : 0.0;   // buried under deep snow
         // the handover between the near, middle and far tiles (Dec 4): over each band a tuft at a time drops out of the
         // one and comes into the next (each tuft's own threshold), so there's no line where the grass changes, in
         // every pass, shadows too

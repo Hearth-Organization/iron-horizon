@@ -371,4 +371,263 @@ namespace IronHorizon::Sim
         }
         return pass;
     }
+
+    // ---- water and erosion ----
+    namespace
+    {
+        // the grains running water carries, and what each needs (the Hjulström curve, and fall speeds in still water)
+        struct Grain { Material material; double erode; double settle; double fall; double soak; };
+        //                           erodes above  settles below  falls (m/s)  soaks in (m/s)
+        const Grain kGrains[4] = {
+            {Material::Gravel,       0.90,         0.60,          0.30,        1.0e-4},   // coarse: hard to move, drops first
+            {Material::Sand,         0.25,         0.12,          0.05,        2.0e-5},   // the easiest to pick up
+            {Material::Dirt,         0.45,         0.02,          0.002,       3.0e-6},   // cohesive: needs more, then stays up
+            {Material::Mud,          0.30,         0.01,          0.0005,      1.0e-7},   // clay: sealed, settles only in still water
+        };
+        int GrainOf(Material m)
+        {
+            for (int g = 0; g < 4; ++g) if (kGrains[g].material == m) return g;
+            return -1;
+        }
+        double SoakRate(Material m)
+        {
+            const int g = GrainOf(m);
+            if (g >= 0) return kGrains[g].soak;
+            return m == Material::Snow ? 1.0e-5 : 0.0;   // rock and bedrock shed it all
+        }
+        constexpr double kManning = 0.035;   // a natural channel with stones and weeds
+        constexpr double kPickUp = 1.0e-4;   // m/s of bed taken per m/s the flow runs above what the grain holds against
+    }
+
+    void Ground::EnsureWater()
+    {
+        const size_t n = size_t(m_nx) * m_ny;
+        if (m_water.size() == n) return;
+        m_water.assign(n, 0.0);
+        m_speed.assign(n, 0.0);
+        for (auto& s : m_sed) s.assign(n, 0.0);
+    }
+
+    void Ground::Rain(double metres)
+    {
+        EnsureWater();
+        for (double& w : m_water) w += metres;
+    }
+
+    void Ground::AddWater(int i, int j, double metres)
+    {
+        EnsureWater();
+        if (i >= 0 && j >= 0 && i < m_nx && j < m_ny) m_water[size_t(j * m_nx + i)] += metres;
+    }
+
+    double Ground::WaterVolume() const
+    {
+        double v = 0;
+        for (double w : m_water) v += w;
+        return v * m_cell * m_cell;
+    }
+
+    double Ground::ColumnMass(int i, int j) const
+    {
+        double kg = 0;
+        const double v = m_cell * m_cell * m_cell;
+        for (int k = 0; k < m_nz; ++k)
+        {
+            const Cell& c = At(i, j, k);
+            if (c.material != Material::Air) kg += c.fill * v * c.density;
+        }
+        return kg;
+    }
+
+    double Ground::Sediment() const
+    {
+        double kg = 0;
+        for (const auto& s : m_sed) for (double x : s) kg += x;
+        return kg;
+    }
+
+    double Ground::TakeTop(int i, int j, Material m, double volume)
+    {
+        const double v = m_cell * m_cell * m_cell;
+        double kg = 0;
+        int k = TopCell(i, j);
+        while (volume > 1e-12 && k >= 0)
+        {
+            Cell& c = At(i, j, k);
+            if (c.material != m) break;
+            const double take = std::min(volume / v, double(c.fill));
+            kg += take * v * c.density;
+            c.fill -= static_cast<float>(take);
+            volume -= take * v;
+            if (c.fill <= 1e-6f)
+            {
+                kg += c.fill * v * c.density;   // the crumb left over goes too (mass stays exact)
+                c = Cell{};
+                --k;
+            }
+        }
+        return kg;
+    }
+
+    void Ground::FlowStep(double dt)
+    {
+        EnsureWater();
+        // as many small steps as the fastest water needs (it mustn't run past a whole cell in one)
+        double left = dt;
+        while (left > 1e-9)
+        {
+            double fastest = 0.0;
+            for (size_t c = 0; c < m_water.size(); ++c)
+                fastest = std::max(fastest, m_speed[c] + std::sqrt(kGroundG * std::max(m_water[c], 0.0)));
+            const double step = std::min(left, 0.4 * m_cell / std::max(fastest, 0.05));
+            FlowSubstep(step);
+            left -= step;
+        }
+    }
+
+    void Ground::FlowSubstep(double dt)
+    {
+        const int n = m_nx * m_ny;
+        const double area = m_cell * m_cell;
+        static const int D[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        std::vector<double> ground(size_t(n), 0.0);
+        for (int j = 0; j < m_ny; ++j)
+            for (int i = 0; i < m_nx; ++i) ground[size_t(j * m_nx + i)] = Surface(i, j);
+        // 1. how much runs from each column to each lower neighbour (water level, not ground, decides "lower")
+        std::vector<double> out(size_t(n) * 4, 0.0);
+        for (int j = 0; j < m_ny; ++j)
+            for (int i = 0; i < m_nx; ++i)
+            {
+                const int c = j * m_nx + i;
+                const double w = m_water[size_t(c)];
+                m_speed[size_t(c)] = 0.0;
+                if (w <= 1e-7) continue;
+                const double head = ground[size_t(c)] + w;
+                double drops[4] = {0, 0, 0, 0}, steepest = 0;
+                for (int d = 0; d < 4; ++d)
+                {
+                    const int ni = i + D[d][0], nj = j + D[d][1];
+                    double other;
+                    if (ni < 0 || nj < 0 || ni >= m_nx || nj >= m_ny)
+                    {
+                        if (!m_openEdges) continue;
+                        // off the edge the land carries on the way it goes here (the slope from the cell opposite):
+                        // water leaves only where the ground falls away outward; elsewhere the edge holds it
+                        const int oi = i - D[d][0], oj = j - D[d][1];
+                        const bool inside = oi >= 0 && oj >= 0 && oi < m_nx && oj < m_ny;
+                        const double rise = inside ? ground[size_t(c)] - ground[size_t(oj * m_nx + oi)] : 0.0;
+                        if (rise >= -1e-9) continue;
+                        other = ground[size_t(c)] + rise;
+                    }
+                    else
+                    {
+                        other = ground[size_t(nj * m_nx + ni)] + m_water[size_t(nj * m_nx + ni)];
+                    }
+                    drops[d] = std::max(0.0, head - other);
+                    steepest = std::max(steepest, drops[d]);
+                }
+                if (steepest <= 0) continue;
+                // open-channel speed down the steepest way (Manning): v = h^(2/3) S^(1/2) / n
+                const double slope = steepest / m_cell;
+                const double v = std::pow(w, 2.0 / 3.0) * std::sqrt(slope) / kManning;
+                // it can't run out more than it has, nor more than levels it with the lowest neighbour
+                double total = 0;
+                for (double dd : drops) total += dd;
+                const double want = std::min(w, v * dt * w / m_cell);          // depth leaving this step
+                const double cap = std::min(want, steepest * 0.5);
+                for (int d = 0; d < 4; ++d) out[size_t(c) * 4 + d] = cap * drops[d] / total;
+                // the speed the water really moves at: what leaves, over the depth it leaves through (a deep pond with
+                // a ripple on it is nearly still, whatever Manning would say of the ripple's slope)
+                m_speed[size_t(c)] = std::min(v, cap * m_cell / (dt * w));
+            }
+        // 2. move the water and, with it, the same share of what it carries
+        std::vector<double> water = m_water;
+        std::vector<double> sed[Grains];
+        for (int g = 0; g < Grains; ++g) sed[g] = m_sed[g];
+        for (int j = 0; j < m_ny; ++j)
+            for (int i = 0; i < m_nx; ++i)
+            {
+                const int c = j * m_nx + i;
+                const double w = m_water[size_t(c)];
+                if (w <= 1e-9) continue;
+                for (int d = 0; d < 4; ++d)
+                {
+                    const double o = out[size_t(c) * 4 + d];
+                    if (o <= 0) continue;
+                    const double share = o / w;
+                    water[size_t(c)] -= o;
+                    const int ni = i + D[d][0], nj = j + D[d][1];
+                    const bool off = ni < 0 || nj < 0 || ni >= m_nx || nj >= m_ny;
+                    if (off) m_waterOut += o * area;
+                    else water[size_t(nj * m_nx + ni)] += o;
+                    for (int g = 0; g < Grains; ++g)
+                    {
+                        const double kg = m_sed[g][size_t(c)] * share;
+                        sed[g][size_t(c)] -= kg;
+                        if (off) m_sedOut += kg;
+                        else sed[g][size_t(nj * m_nx + ni)] += kg;
+                    }
+                }
+            }
+        m_water.swap(water);
+        for (int g = 0; g < Grains; ++g) m_sed[g].swap(sed[g]);
+        // 3. at each column: soak in, pick up, drop
+        for (int j = 0; j < m_ny; ++j)
+            for (int i = 0; i < m_nx; ++i)
+            {
+                const int c = j * m_nx + i;
+                double& w = m_water[size_t(c)];
+                const int k = TopCell(i, j);
+                const Material top = k < 0 ? Material::Air : At(i, j, k).material;
+                // soaking in: the water goes into the top material and wets it (soaked dirt turns to mud)
+                if (w > 0 && k >= 0)
+                {
+                    const double soak = std::min(w, SoakRate(top) * dt);
+                    if (soak > 0)
+                    {
+                        w -= soak;
+                        m_soaked += soak * area;
+                        Cell& t = At(i, j, k);
+                        t.water = static_cast<float>(std::min(1.0, t.water + soak / (m_cell * 0.35)));   // ~35% pore space
+                        if (t.material == Material::Dirt && t.water > 0.85f)
+                        {
+                            // same mass: mud is denser, so it takes less room
+                            const double kg = double(t.fill) * t.density;
+                            t.material = Material::Mud;
+                            t.density = static_cast<float>(Info(Material::Mud).density);
+                            t.fill = static_cast<float>(kg / t.density);
+                        }
+                    }
+                }
+                const double v = m_speed[size_t(c)];
+                // picking up: only the top material, only once the water runs faster than it holds against
+                const int g = GrainOf(top);
+                if (g >= 0 && w > 1e-3 && v > kGrains[g].erode)
+                {
+                    double carried = 0;
+                    for (int x = 0; x < Grains; ++x) carried += m_sed[x][size_t(c)] / Info(kGrains[x].material).density;
+                    const double room = std::max(0.0, 0.3 * w * area - carried);   // muddy water carries at most ~30% by volume
+                    // a bed that's bonded in place (roots, packing) holds a good deal better than one just laid
+                    const double hold = 1.0 - 0.6 * At(i, j, k).bond;
+                    const double vol = std::min(room, kPickUp * (v - kGrains[g].erode) * hold * area * dt);
+                    if (vol > 0) m_sed[g][size_t(c)] += TakeTop(i, j, top, vol);
+                }
+                // dropping: each grain settles out as the water slows below what keeps it up, coarsest first (it
+                // falls fastest); a share falls each step, as far as it sinks through the water's depth
+                for (int x = 0; x < Grains; ++x)
+                {
+                    double& kg = m_sed[x][size_t(c)];
+                    if (kg <= 0) continue;
+                    if (v >= kGrains[x].settle) continue;
+                    const double share = std::min(1.0, kGrains[x].fall * dt / std::max(w, 1e-3)) * (1.0 - v / kGrains[x].settle);
+                    const double drop = w <= 1e-6 ? kg : kg * share;   // where the water's gone, it all lies
+                    if (drop <= 0) continue;
+                    const Material m = kGrains[x].material;
+                    const double before = ColumnMass(i, j);
+                    Pour(i, j, m, drop / Info(m).density, false);
+                    const double laid = ColumnMass(i, j) - before;
+                    kg -= laid;
+                }
+            }
+    }
 }

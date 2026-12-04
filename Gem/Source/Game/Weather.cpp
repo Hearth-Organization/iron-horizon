@@ -75,6 +75,41 @@ namespace IronHorizon
         // rain waits for the cloud (and stops before it clears)
         m_rain = Toward(m_rain, m_cloud > 0.6f ? t.rain : 0.0f, fast);
         m_snow = Toward(m_snow, m_cloud > 0.6f ? t.snow : 0.0f, fast);
+        // what lies on the ground
+        float melt = 0.0f;   // m/s of water from melting snow (snow is about a tenth water)
+        if (m_snow > 0.05f) m_snowDepth += m_snow * float(dt) * 0.0009f;   // no limit: it keeps building as long as it snows (the owner, Dec 4)
+        else
+        {
+            const float before = m_snowDepth;
+            m_snowDepth = AZStd::max(0.0f, m_snowDepth - float(dt) * (m_rain > 0.1f ? 0.0004f : 0.00012f));   // rain melts it faster
+            melt = (before - m_snowDepth) * 0.1f / AZStd::max(float(dt), 1e-4f);
+        }
+        if (m_rain > 0.05f) m_wet = AZStd::min(1.0f, m_wet + m_rain * float(dt) / 150.0f);
+        else m_wet = AZStd::max(0.0f, m_wet - float(dt) / 900.0f);
+        // Water. The game runs weather about 60x faster than life (a heavy storm here drops in a minute what a real one
+        // drops in an hour), and the water keeps to the same clock: heavy rain, an inch an hour in life, is 0.4 mm a
+        // second here. On dry ground most of it soaks in; on soaked ground most of it runs off.
+        const float rain = m_rain > 0.05f ? m_rain * 0.0004f : 0.0f;              // m/s falling (storm 1.0)
+        // melt water runs off too (the owner, Dec 4: "when snow melts the water runs down hill from the mountains"): the
+        // ground under snow is cold and soaked, so most of it runs
+        const float runoff = rain * (0.15f + 0.85f * m_wet) + melt * 0.7f;
+        // the gullies: run-off gathers, and drains on downstream over about an hour (so a long storm keeps raising it;
+        // it levels off only when as much runs out as comes in, ~5 ft in the gullies and ~30 ft in the big valleys
+        // after hours of storm)
+        m_flood = AZStd::max(0.0f, m_flood + (runoff - m_flood / 3600.0f) * float(dt));
+        // the hollows (Sim::Ponds keeps each one's water): run-off and rain fill them; they lose it only to the sun
+        // (as the lake) and to the soil under them (~0.1 in a day in life: a pond's bed silts up and seals)
+        m_runoff = runoff;
+        m_rainFall = rain;
+        m_pondLoss = 1.0e-7f * 60.0f * m_drying * (1.0f - m_cloud) + 2.9e-8f * 60.0f;
+        // the lake: rain on it and run-off from the hills round it; what rises over its usual level spills out over
+        // its outlet (more the higher it stands); the sun dries it (a quarter inch a sunny day in life, at the same
+        // 60x); towns draw from it
+        const float in = rain + runoff * LakeCatchment;
+        const float spill = m_lake > 0.0f ? m_lake / 1800.0f : 0.0f;   // ~12 ft over its shore at most after hours of storm
+        const float sun = 1.0e-7f * 60.0f * m_drying * (1.0f - m_cloud);
+        const float draw = m_lakeDraw / LakeArea;
+        SetLake(m_lake + (in - spill - sun - draw) * float(dt));
         if (std::fabs(m_cloud - m_sentCloud) > 0.02f || std::fabs(m_fog - m_sentFog) > 0.02f)
         {
             Sky::SetWeather(m_cloud, m_fog);
@@ -227,7 +262,8 @@ namespace IronHorizon
 
     AZStd::string Weather::Describe() const
     {
-        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%)%s", Name(m_want),
-            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, WetRail() ? ", rails wet" : "");
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, run-off %.1f ft in the gullies, lake %+.1f ft%s", Name(m_want),
+            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_lake * 3.281f,
+            WetRail() ? ", rails wet" : "");
     }
 }

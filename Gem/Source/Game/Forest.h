@@ -12,6 +12,7 @@
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <AzCore/Math/Vector3.h>
 #include "../Sim/Cover.h"
+#include "../Sim/Ponds.h"
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/string/string.h>
@@ -37,6 +38,16 @@ namespace IronHorizon
         // Real grass round the camera (Tools/make_grass.py grass.bin and GrassClump models): clumps of blades on a
         // jittered grid where the map says grass grows, out to GRASS_REACH m.
         bool LoadGrass(const char* path);
+        //! the closed hollows that hold rain as ponds (Tools/make_flood_map.py: Assets/World/ponds.bin)
+        bool LoadPonds(const char* path);
+        //! each hollow's water: run-off and rain in, sun and soil out (Weather's rates, m/s), spilling over when full
+        void StepPonds(double dt, float runoff, float rain, float loss)
+        {
+            // four times a second is plenty (16,700 hollows)
+            m_pondClock += dt; m_pondDue += dt;
+            if (m_pondDue >= 0.25) { m_ponds.Step(m_pondDue, runoff, rain, loss); m_pondDue = 0.0; }
+        }
+        Sim::Ponds& Ponds() { return m_ponds; }
         // Streams cells in and out round the camera (a few cells a frame, nearest first).
         void Update(const AZ::Vector3& camera);
         // Swaps every crown to that season's foliage (0 spring .. 3 winter).
@@ -148,6 +159,40 @@ namespace IronHorizon
         bool m_liveDirty = true;
         double m_liveDay = -1.0;
         void UpdateLive(const AZ::Vector3& camera);
+    public:
+        //! The snow lying (metres; Weather builds it up) and how much of it lies on the track bed (the plow clears it).
+        void SetSnow(float depth, float track) { m_snowDepth = depth; m_snowTrack = track; }
+    private:
+        // the snow layer: 19.2 m tiles of fine grid the wind type's snow branch stands on the ground and lifts by the
+        // depth, laid round the camera out to its reach (an oval, farther ahead), only while snow lies
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_snowModel;
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_snowAsset;
+        AZ::Data::Instance<AZ::RPI::Material> m_snowMaterial;
+        AZStd::unordered_map<int64_t, MeshHandle> m_snowTiles;
+        AZStd::vector<MeshHandle> m_snowPool;
+        float m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
+        void UpdateSnow(const AZ::Vector3& camera);
+    public:
+        //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level
+        //! against its usual shore.
+        void SetWater(float flood, float lake) { m_flood = flood; m_lakeRise = lake; }
+    private:
+        // the flood water: 76.8 m tiles of grid the wind type's flood branch raises to the water's level where the
+        // ground is lower (Tools/make_flood_map.py), laid out to 350 m while there's run-off or the lake is up
+        static constexpr float FloodTile = 76.8f;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_floodModel;
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_floodAsset;
+        AZ::Data::Instance<AZ::RPI::Material> m_floodMaterial;
+        AZStd::unordered_map<int64_t, MeshHandle> m_floodTiles;
+        AZStd::vector<MeshHandle> m_floodPool;
+        float m_flood = 0.0f, m_lakeRise = 0.0f, m_floodSent = -1.0f, m_lakeSent = -1e9f, m_floodReach = 350.0f;
+        // the ponds: each hollow's water level, sent to the flood water as a small float texture (texel = hollow number)
+        Sim::Ponds m_ponds;
+        AZ::Data::Instance<AZ::RPI::StreamingImage> m_pondImage;
+        AZ::u32 m_pondVersionSent = ~0u;
+        double m_pondSentAt = -1e9, m_pondClock = 0.0, m_pondDue = 0.0;
+        void UpdatePondImage();
+        void UpdateFlood(const AZ::Vector3& camera);
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats

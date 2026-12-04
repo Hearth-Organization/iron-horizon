@@ -76,6 +76,28 @@ namespace IronHorizon::Sim
         // The material at the top of a column.
         Material TopMaterial(int i, int j) const;
 
+        // ---- Water over the ground: rain, run-off, soaking in and erosion (Dec 4, the owner: "when it's flooding and
+        // water is rushing down hill or slowly building up and going down hill the water erodes the ground away; when
+        // snow melts the water runs down hill from the mountains and erodes the land little by little") ----
+        // Water stands on each column and runs to lower neighbours at the speed open-channel flow has (Manning's
+        // formula: deeper and steeper is faster). It soaks into the top material at its own rate (gravel and sand
+        // fast, dirt slowly, mud and rock hardly) and wets it (soaked dirt turns to mud). Running water picks up the
+        // top material once it flows faster than that material holds against (the Hjulström curve: sand goes first,
+        // cohesive dirt and mud need more, gravel much more, rock never), carries it with the water, and drops it
+        // where the water slows, the coarsest first (gravel bars, then sand, the fine silt last, in still water). Mass
+        // is kept: what the water carries off the edge of the block is counted (SedimentExported).
+        void Rain(double metres);                       // that much water falls on every column
+        void AddWater(int i, int j, double metres);     // water poured onto one column (a melt, a spring, a burst)
+        void FlowStep(double dt);                       // moves the water and what it carries on by dt seconds
+        void SetOpenEdges(bool open) { m_openEdges = open; }   // water (and its load) runs off the block's edges
+        double SurfaceWater(int i, int j) const { return m_water.empty() ? 0.0 : m_water[size_t(j * m_nx + i)]; }
+        double WaterSpeed(int i, int j) const { return m_speed.empty() ? 0.0 : m_speed[size_t(j * m_nx + i)]; }
+        double WaterVolume() const;                     // m^3 standing or running on the surface
+        double WaterSoaked() const { return m_soaked; } // m^3 soaked into the ground
+        double WaterExported() const { return m_waterOut; }   // m^3 run off the edges
+        double Sediment() const;                        // kg being carried
+        double SedimentExported() const { return m_sedOut; }  // kg carried off the edges
+
         // The steepest slope a material stands at in its state, degrees.
         static double ReposeAngle(const Cell& c);
         // The highest vertical cut a material holds, m (Rankine: 4c / (rho g), with damp sand's apparent cohesion).
@@ -95,5 +117,16 @@ namespace IronHorizon::Sim
         int m_nx, m_ny, m_nz;
         double m_cell;
         std::vector<Cell> m_cells;
+
+        // the water on the surface (m per column), its speed (m/s), and what it carries (kg per column, by grain:
+        // gravel, sand, dirt, mud)
+        static constexpr int Grains = 4;
+        std::vector<double> m_water, m_speed, m_sed[Grains];
+        double m_soaked = 0, m_waterOut = 0, m_sedOut = 0;
+        bool m_openEdges = true;
+        void EnsureWater();
+        double TakeTop(int i, int j, Material m, double volume);   // removes up to that volume (m^3) of the top material; returns kg
+        void FlowSubstep(double dt);
+        double ColumnMass(int i, int j) const;
     };
 }

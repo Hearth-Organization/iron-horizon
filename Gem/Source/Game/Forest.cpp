@@ -133,6 +133,16 @@ namespace IronHorizon
                     m_tileAsset[s][l] = QueueMaterial(AZStd::string::format("assets/materials/grassgpu%s%s.azmaterial", ForestSeasons[s], lods[l]));
             }
         }
+        {
+            const AZ::Data::AssetId id = ForestFind("assets/models/grass/snowtile/snowtile.fbx.azmodel");
+            if (id.IsValid()) m_snowModel = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+            m_snowAsset = QueueMaterial("assets/materials/snowshell.azmaterial");
+        }
+        {
+            const AZ::Data::AssetId id = ForestFind("assets/models/grass/floodtile/floodtile.fbx.azmodel");
+            if (id.IsValid()) m_floodModel = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+            m_floodAsset = QueueMaterial("assets/materials/floodwater.azmaterial");
+        }
         for (int c = 0; c < GrassClumps; ++c)
         {
             const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/grass/grassclump%d/grassclump%d.fbx.azmodel", c, c));
@@ -216,6 +226,10 @@ namespace IronHorizon
         }
         for (auto& [key, t] : m_tiles) m_meshes->ReleaseMesh(t.mesh);
         for (auto& pool : m_tilePool) for (auto& t : pool) m_meshes->ReleaseMesh(t.mesh);
+        for (auto& [key, mesh] : m_snowTiles) m_meshes->ReleaseMesh(mesh);
+        for (auto& mesh : m_snowPool) m_meshes->ReleaseMesh(mesh);
+        for (auto& [key, mesh] : m_floodTiles) m_meshes->ReleaseMesh(mesh);
+        for (auto& mesh : m_floodPool) m_meshes->ReleaseMesh(mesh);
         for (auto& [id, patch] : m_grassCells)
         {
             for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
@@ -791,6 +805,13 @@ namespace IronHorizon
         for (int s = 0; s < Seasons; ++s)
         {
             if (m_grassAsset[s].IsReady()) m_grassMaterial[s] = AZ::RPI::Material::FindOrCreate(m_grassAsset[s]);
+            if (s == 0)
+            {
+                if (!settled(m_snowAsset)) return false;
+                if (m_snowAsset.IsReady()) m_snowMaterial = AZ::RPI::Material::FindOrCreate(m_snowAsset);
+                if (!settled(m_floodAsset)) return false;
+                if (m_floodAsset.IsReady()) m_floodMaterial = AZ::RPI::Material::FindOrCreate(m_floodAsset);
+            }
             for (int l = 0; l < GpuLods; ++l)
             {
                 if (!settled(m_tileAsset[s][l])) return false;
@@ -1028,6 +1049,8 @@ namespace IronHorizon
                 for (const auto& g : m_grassMaterial) feed(g);
                 // the GPU grass: only this season's (the others are fed when the season changes to them)
                 for (int l = 0; l < GpuLods; ++l) feed(m_tileMaterial[m_season][l]);
+                feed(m_snowMaterial);
+                feed(m_floodMaterial);
                 m_grassCameraAt = camera;
                 m_grassAheadSent = m_grassAhead.GetZ();
             }
@@ -1053,6 +1076,8 @@ namespace IronHorizon
                 if (!m_gpuOn) { ClearCpuGrass(); m_gpuOn = true; }
                 UpdateGpuGrass(camera);
                 UpdateLive(camera);
+                UpdateSnow(camera);
+                UpdateFlood(camera);
             }
             else
             {
@@ -1902,6 +1927,199 @@ namespace IronHorizon
                 mat->SetPropertyValue(on, 1.0f);
                 mat->Compile();
             }
+        }
+    }
+
+    void Forest::UpdateSnow(const AZ::Vector3& camera)
+    {
+        if (!m_snowMaterial || !m_snowModel.IsReady()) return;
+        // the depth to the snow and the grass (deep snow buries the grass), when it's changed by more than a quarter inch
+        if (std::fabs(m_snowDepth - m_snowSent) > 0.006f || std::fabs(m_snowTrack - m_snowTrackSent) > 0.02f)
+        {
+            auto send = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
+            {
+                if (!mat) return;
+                const auto depth = mat->FindPropertyIndex(AZ::Name("wind.snowDepth"));
+                const auto track = mat->FindPropertyIndex(AZ::Name("wind.snowTrack"));
+                if (depth.IsValid()) mat->SetPropertyValue(depth, m_snowDepth);
+                if (track.IsValid()) mat->SetPropertyValue(track, m_snowTrack);
+                mat->Compile();
+            };
+            send(m_snowMaterial);
+            for (int s = 0; s < Seasons; ++s) for (int l = 0; l < GpuLods; ++l) send(m_tileMaterial[s][l]);
+            m_snowSent = m_snowDepth;
+            m_snowTrackSent = m_snowTrack;
+        }
+        const bool lying = m_snowDepth > 0.004f;
+        const float stretch = AZStd::max(m_grassAhead.GetZ(), 1.0f);
+        const int cx = int(std::floor(camera.GetX() / GpuTileSize)), cy = int(std::floor(camera.GetY() / GpuTileSize));
+        const int r = int(std::ceil(m_snowReach * stretch / GpuTileSize)) + 1;
+        const float halfDiagonal = GpuTileSize * 0.7072f;
+        int budget = (m_updates < 240 || m_catchUp > 0) ? 400 : 8;
+        // gone out of reach, or no snow: put by
+        for (auto it = m_snowTiles.begin(); it != m_snowTiles.end() && budget > 0;)
+        {
+            const int tx = int(int32_t(uint32_t(it->first))), ty = int(int32_t(it->first >> 32));
+            const float d = Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera) - halfDiagonal;
+            if (!lying || d > m_snowReach + 10.0f)
+            {
+                m_meshes->SetTransform(it->second, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
+                m_snowPool.push_back(AZStd::move(it->second));
+                it = m_snowTiles.erase(it);
+                --budget;
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        if (!lying) return;
+        // new ones, nearest first
+        struct Want { float d; int tx, ty; };
+        AZStd::vector<Want> wants;
+        for (int ty = cy - r; ty <= cy + r; ++ty)
+        {
+            for (int tx = cx - r; tx <= cx + r; ++tx)
+            {
+                const float d = AZStd::max(0.0f, Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera) - halfDiagonal);
+                if (d > m_snowReach) continue;
+                if (m_snowTiles.find((int64_t(ty) << 32) | uint32_t(tx)) != m_snowTiles.end()) continue;
+                wants.push_back({d, tx, ty});
+            }
+        }
+        AZStd::sort(wants.begin(), wants.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        for (const Want& w : wants)
+        {
+            if (budget-- <= 0) break;
+            MeshHandle mesh;
+            if (!m_snowPool.empty())
+            {
+                mesh = AZStd::move(m_snowPool.back());
+                m_snowPool.pop_back();
+            }
+            else
+            {
+                AZ::Render::MeshHandleDescriptor desc(m_snowModel, m_snowMaterial);
+                desc.m_isRayTracingEnabled = false;
+                mesh = m_meshes->AcquireMesh(desc);
+            }
+            const float x = w.tx * GpuTileSize, y = w.ty * GpuTileSize;
+            float z = 0.0f;
+            bool exists = false;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x + GpuTileSize * 0.5f, y + GpuTileSize * 0.5f, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            m_meshes->SetTransform(mesh, AZ::Transform::CreateTranslation(AZ::Vector3(x, y, z)));
+            m_snowTiles[(int64_t(w.ty) << 32) | uint32_t(w.tx)] = AZStd::move(mesh);
+        }
+    }
+
+    bool Forest::LoadPonds(const char* path)
+    {
+        AZStd::vector<char> data;
+        if (!ReadForestFile(path, "IHPD", data)) return false;
+        const bool ok = m_ponds.Load(std::vector<char>(data.begin(), data.end()));
+        AZ_Printf("IronHorizon", "ponds: %s, %d hollows", ok ? "loaded" : "not loaded", m_ponds.Count());
+        return ok;
+    }
+
+    void Forest::UpdatePondImage()
+    {
+        // at most twice a second, and only when a level has moved a quarter inch
+        if (!m_floodMaterial || m_ponds.Count() == 0 || m_ponds.Version() == m_pondVersionSent) return;
+        if (m_pondClock - m_pondSentAt < 0.5) return;
+        constexpr int Width = 256;
+        const int rows = (m_ponds.Count() + 1 + Width - 1) / Width;
+        AZStd::vector<float> levels(size_t(Width) * rows, -1.0e6f);
+        for (int i = 0; i < m_ponds.Count(); ++i) levels[size_t(i) + 1] = m_ponds.Level(i);   // hollow numbers start at 1
+        auto* images = AZ::RPI::ImageSystemInterface::Get();
+        if (!images) return;
+        m_pondImage = AZ::RPI::StreamingImage::CreateFromCpuData(*images->GetSystemStreamingPool(), AZ::RHI::ImageDimension::Image2D,
+            AZ::RHI::Size(Width, rows, 1), AZ::RHI::Format::R32_FLOAT, levels.data(), levels.size() * sizeof(float));
+        if (!m_pondImage) return;
+        const auto map = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.pondLevels"));
+        const auto on = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.pondsOn"));
+        if (map.IsValid()) m_floodMaterial->SetPropertyValue(map, AZ::Data::Instance<AZ::RPI::Image>(m_pondImage));
+        if (on.IsValid()) m_floodMaterial->SetPropertyValue(on, 1.0f);
+        m_floodMaterial->Compile();
+        m_pondVersionSent = m_ponds.Version();
+        m_pondSentAt = m_pondClock;
+    }
+
+    void Forest::UpdateFlood(const AZ::Vector3& camera)
+    {
+        if (!m_floodMaterial || !m_floodModel.IsReady()) return;
+        // the water's level, when it's changed by more than a quarter inch
+        UpdatePondImage();
+        if (std::fabs(m_flood - m_floodSent) > 0.006f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f)
+        {
+            const auto flood = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.floodLevel"));
+            const auto lake = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.lakeRise"));
+            if (flood.IsValid()) m_floodMaterial->SetPropertyValue(flood, m_flood);
+            if (lake.IsValid()) m_floodMaterial->SetPropertyValue(lake, m_lakeRise);
+            m_floodMaterial->Compile();
+            m_floodSent = m_flood;
+            m_lakeSent = m_lakeRise;
+        }
+        // any water out of its usual bounds: run-off standing in the gullies, ponds in the hollows, or the lake over its shore (when it's
+        // down, its own mesh shows that)
+        const bool water = m_flood > 0.01f || m_lakeRise > 0.05f || m_ponds.Wet() > 0;
+        const float stretch = AZStd::min(AZStd::max(m_grassAhead.GetZ(), 1.0f), 2.0f);
+        const int cx = int(std::floor(camera.GetX() / FloodTile)), cy = int(std::floor(camera.GetY() / FloodTile));
+        const int r = int(std::ceil(m_floodReach * stretch / FloodTile)) + 1;
+        const float halfDiagonal = FloodTile * 0.7072f;
+        int budget = (m_updates < 240 || m_catchUp > 0) ? 200 : 4;
+        for (auto it = m_floodTiles.begin(); it != m_floodTiles.end() && budget > 0;)
+        {
+            const int tx = int(int32_t(uint32_t(it->first))), ty = int(int32_t(it->first >> 32));
+            const float d = Oval((tx + 0.5f) * FloodTile, (ty + 0.5f) * FloodTile, camera) - halfDiagonal;
+            if (!water || d > m_floodReach + 20.0f)
+            {
+                m_meshes->SetTransform(it->second, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
+                m_floodPool.push_back(AZStd::move(it->second));
+                it = m_floodTiles.erase(it);
+                --budget;
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        if (!water) return;
+        struct Want { float d; int tx, ty; };
+        AZStd::vector<Want> wants;
+        for (int ty = cy - r; ty <= cy + r; ++ty)
+        {
+            for (int tx = cx - r; tx <= cx + r; ++tx)
+            {
+                const float d = AZStd::max(0.0f, Oval((tx + 0.5f) * FloodTile, (ty + 0.5f) * FloodTile, camera) - halfDiagonal);
+                if (d > m_floodReach) continue;
+                if (m_floodTiles.find((int64_t(ty) << 32) | uint32_t(tx)) != m_floodTiles.end()) continue;
+                wants.push_back({d, tx, ty});
+            }
+        }
+        AZStd::sort(wants.begin(), wants.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        for (const Want& w : wants)
+        {
+            if (budget-- <= 0) break;
+            MeshHandle mesh;
+            if (!m_floodPool.empty())
+            {
+                mesh = AZStd::move(m_floodPool.back());
+                m_floodPool.pop_back();
+            }
+            else
+            {
+                AZ::Render::MeshHandleDescriptor desc(m_floodModel, m_floodMaterial);
+                desc.m_isRayTracingEnabled = false;
+                mesh = m_meshes->AcquireMesh(desc);
+            }
+            const float x = w.tx * FloodTile, y = w.ty * FloodTile;
+            float z = 0.0f;
+            bool exists = false;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x + FloodTile * 0.5f, y + FloodTile * 0.5f, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            m_meshes->SetTransform(mesh, AZ::Transform::CreateTranslation(AZ::Vector3(x, y, z)));
+            m_floodTiles[(int64_t(w.ty) << 32) | uint32_t(w.tx)] = AZStd::move(mesh);
         }
     }
 

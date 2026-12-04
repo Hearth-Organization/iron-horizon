@@ -1,0 +1,48 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.color": [
+            0.085,
+            0.068,
+            0.045,
+            1.0
+        ],
+        "roughness.factor": 0.06,
+        "metallic.factor": 0.0,
+        "normal.textureMap": "../Textures/water_normal.png",
+        "opacity.mode": "Blended",
+        "opacity.factor": 0.9,
+        "opacity.alphaSource": "None",
+        "opacity.alphaAffectsSpecular": 1.0,
+        "normal.factor": 0.35,
+        "detailLayerGroup.enableDetailLayer": true,
+        "detailLayerGroup.enableNormals": true,
+        "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
+        "detailLayerGroup.normalDetailStrength": 0.6,
+        "detailUV.tileU": 4.0,
+        "detailUV.tileV": 4.0,
+        "detailUV.rotateDegrees": 37.0,
+        "wind.floodShell": 1.0,
+        "wind.floodLevel": 0.0,
+        "wind.lakeRise": 0.0,
+        "wind.pondsOn": 0.0,
+        "wind.pondMap": "../Textures/Grass/pond_map_lutrgba8.png",
+        "wind.fadeEnd": 350.0,
+        "wind.fadeLength": 60.0,
+        "wind.floodMap": "../Textures/Grass/flood_map_lutrgba8.png",
+        "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+        "wind.grassMapMin": [
+            -8301.09375,
+            -4212.1875
+        ],
+        "wind.grassMapSize": [
+            10947.65625,
+            11407.5
+        ],
+        "wind.grassHeights": [
+            -27.5,
+            1067.48828125
+        ]
+    }
+}

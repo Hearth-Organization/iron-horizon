@@ -290,6 +290,127 @@
                         }
                     },
                     {
+                        "name": "snowShell",
+                        "displayName": "Snow shell",
+                        "description": "1: this is the snow layer (a flat grid stood on the ground and lifted by the snow's depth)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_snowShell"
+                        }
+                    },
+                    {
+                        "name": "snowDepth",
+                        "displayName": "Snow depth",
+                        "description": "Set by the game: metres of snow lying",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_snowDepth"
+                        }
+                    },
+                    {
+                        "name": "snowTrack",
+                        "displayName": "Snow on the track",
+                        "description": "Set by the game: how much of the snow lies on the track bed (the plow clears it)",
+                        "type": "Float",
+                        "defaultValue": 1.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_snowTrack"
+                        }
+                    },
+                    {
+                        "name": "floodShell",
+                        "displayName": "Flood water",
+                        "description": "1: this is the standing water (a flat grid stood on the ground and raised to the water's level)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_floodShell"
+                        }
+                    },
+                    {
+                        "name": "floodMap",
+                        "displayName": "Flood map",
+                        "description": "Tools/make_flood_map.py: R,G height above its stream, B drainage, A 0 round the lake",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_floodMap"
+                        }
+                    },
+                    {
+                        "name": "floodLevel",
+                        "displayName": "Run-off",
+                        "description": "Set by the game: metres the run-off stands in the smallest gullies",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_floodLevel"
+                        }
+                    },
+                    {
+                        "name": "pondMap",
+                        "displayName": "Pond map",
+                        "description": "Tools/make_flood_map.py: R,G which closed hollow a spot lies in (0 none)",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_pondMap"
+                        }
+                    },
+                    {
+                        "name": "pondLevels",
+                        "displayName": "Pond levels",
+                        "description": "Set by the game (Sim::Ponds): each hollow's water level, m (texel = hollow number)",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_pondLevels"
+                        }
+                    },
+                    {
+                        "name": "pondsOn",
+                        "displayName": "Ponds on",
+                        "description": "Set by the game once the pond levels are there",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_pondsOn"
+                        }
+                    },
+                    {
+                        "name": "lakeRise",
+                        "displayName": "Lake level",
+                        "description": "Set by the game: metres the lake stands over (or under) its usual shore",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": -100.0,
+                        "max": 1000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_lakeRise"
+                        }
+                    },
+                    {
                         "name": "grassMap",
                         "displayName": "GPU grass map",
                         "description": "Tools/make_grass_map.py: R height, G grass, B mowing",

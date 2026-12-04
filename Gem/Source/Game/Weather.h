@@ -37,6 +37,41 @@ namespace IronHorizon
         float Rain() const { return m_rain; }
         float Snow() const { return m_snow; }
         bool WetRail() const { return m_rain > 0.3f || m_snow > 0.3f; }
+        //! metres of snow lying: builds up the longer it snows (about 3 ft in 20 minutes of heavy snow, no limit while it snows), settles and
+        //! melts slowly once it stops (the owner, Dec 4: "it can build up over everything the longer it snows")
+        float SnowDepth() const { return m_snowDepth; }
+        //! how wet the ground is, 0..1: soaks up over a few minutes of rain, dries over a quarter of an hour (puddles and
+        //! floods come from this later)
+        float Wetness() const { return m_wet; }
+        void SetSnowDepth(float metres) { m_snowDepth = metres; }
+
+        //! Standing water (the owner, Dec 4: "the longer it rains the more water builds up and makes rivers, flooded
+        //! areas", "everything has to be based off of realism"). Metres the run-off stands in the smallest gullies; the
+        //! flood map (Tools/make_flood_map.py) multiplies it up to 6x in the big valleys and lays it over every spot
+        //! lower than that above its stream. Rain soaks in first and runs off once the ground is wet; the water drains
+        //! away downstream over about an hour after the rain stops, so a long storm keeps raising it.
+        float Flood() const { return m_flood; }
+        void SetFlood(float metres) { m_flood = AZStd::max(0.0f, metres); }
+        //! What the water's doing now, for the ponds (Sim::Ponds, Dec 4: water trapped in hollows makes ponds, and
+        //! lakes if it lasts): m/s running off the ground, m/s of rain falling, and m/s the sun and soil take from water
+        //! standing in a hollow. On the weather's clock (about 60x life).
+        float Runoff() const { return m_runoff; }
+        float RainFall() const { return m_rainFall; }
+        float PondLoss() const { return m_pondLoss; }
+        //! The lake's level against its usual shore, metres (Dec 4, the owner: "the lakes will rise with rain, and when
+        //! it's been sunny for a long time or a city is using the water they go down and empty"). Rain on the hills round
+        //! it fills it, water over its usual level spills out downstream, the sun dries it, towns draw from it. It can
+        //! empty to its bed (LakeDepth below).
+        float Lake() const { return m_lake; }
+        void SetLake(float metres) { m_lake = AZStd::clamp(metres, -LakeDepth, 60.0f); }
+        //! how strongly the sun dries things now, 0..1 (sun height, cloud, season: set by the game each frame)
+        void SetSun(float drying) { m_drying = drying; }
+        //! water towns and industry take from the lake, cubic metres a second (cities come later; ih_lakedraw for now)
+        void SetLakeDraw(float cubicMetresPerSecond) { m_lakeDraw = AZStd::max(0.0f, cubicMetresPerSecond); }
+        float LakeDraw() const { return m_lakeDraw; }
+        static constexpr float LakeDepth = 24.0f;      // its deepest water (Tools/make_world.py LAKE_DEPTH)
+        static constexpr float LakeArea = 2.4e6f;      // m^2: about 2.8 km by 1.1 km
+        static constexpr float LakeCatchment = 4.0f;   // the hills draining into it, times the lake's own area
         AZStd::string Describe() const;
 
     private:
@@ -45,7 +80,9 @@ namespace IronHorizon
         float m_autoMinutes = 0.0f, m_autoLeft = 0.0f;
         unsigned m_autoSeed = 12345u;
         float m_sentCloud = -1.0f, m_sentFog = -1.0f;
-        float m_frost = 0.0f;   // builds up while it snows, thaws slowly after
+        float m_frost = 0.0f;
+        float m_snowDepth = 0.0f, m_wet = 0.0f;   // builds up while it snows, thaws slowly after
+        float m_flood = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
     };
 }

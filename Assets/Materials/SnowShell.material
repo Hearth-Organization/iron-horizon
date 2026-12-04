@@ -1,0 +1,36 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.color": [
+            0.92,
+            0.93,
+            0.96,
+            1.0
+        ],
+        "roughness.factor": 0.75,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/snow_02/snow_02_fine_diff.png",
+        "normal.textureMap": "../Textures/Scanned/snow_02/snow_02_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/snow_02/snow_02_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/snow_02/snow_02_ao.png",
+        "wind.snowShell": 1.0,
+        "wind.snowDepth": 0.0,
+        "wind.snowTrack": 1.0,
+        "wind.fadeEnd": 130.0,
+        "wind.fadeLength": 40.0,
+        "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+        "wind.grassMapMin": [
+            -8301.09375,
+            -4212.1875
+        ],
+        "wind.grassMapSize": [
+            10947.65625,
+            11407.5
+        ],
+        "wind.grassHeights": [
+            -27.5,
+            1067.48828125
+        ]
+    }
+}

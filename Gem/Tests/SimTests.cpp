@@ -7,6 +7,7 @@
 #include "Sim/Session.h"
 #include "Sim/Ground.h"
 #include "Sim/Cover.h"
+#include "Sim/Ponds.h"
 
 #include <cmath>
 #include <cstdio>
@@ -605,6 +606,101 @@ int main()
         const double t = trodden.Grass(30.25, 30.25);
         Check(t > 0.15 && t < 0.3, "trampling flattens most of what stands, in proportion", t);
         Check(trodden.AnyPatchIn(20, 20, 40, 40) && !trodden.AnyPatchIn(100, 100, 120, 120), "patches only where something happened");
+    }
+
+    // ---- Erosion: running water carries the ground away (Dec 4) ----
+    {
+        // a 10 m ramp at 1 in 5 of the given material on bedrock, open at its foot, in an inch-an-hour storm for a
+        // quarter of an hour of real time with a gully's stream (~2.5 gal a second) coming in at its top
+        struct Result { double lost, massError, waterError, footRise; };
+        auto storm = [](Material m, bool openFoot)
+        {
+            Ground g(40, 3, 16, 0.25);
+            for (int i = 0; i < 40; ++i)
+            {
+                const double top = 0.5 + 0.2 * (i * 0.25);   // rises 1 in 5 to the east
+                g.FillBox(i, i, 0, 2, 0, 0, Material::Bedrock);
+                const int k = int(top / 0.25);
+                g.FillBox(i, i, 0, 2, 1, k - 1, m);
+                for (int j = 0; j < 3; ++j) g.Pour(i, j, m, (top - k * 0.25) * 0.0625, false);   // a smooth slope
+            }
+            g.SetOpenEdges(openFoot);
+            const double mass0 = g.Mass();
+            double upper0 = 0, foot0 = 0;
+            for (int i = 20; i < 40; ++i) upper0 += g.Surface(i, 1);
+            for (int i = 0; i < 20; ++i) foot0 += g.Surface(i, 1);
+            const double inchPerSecond = 0.0254 / 3600.0;
+            double rained = 0;
+            for (int s = 0; s < 900; ++s)
+            {
+                g.Rain(inchPerSecond * 1.0);
+                rained += inchPerSecond * 40 * 3 * 0.0625;
+                // a stream from up the hill coming in at the top end (the ground above drains here)
+                for (int j = 0; j < 3; ++j) g.AddWater(39, j, 0.05);
+                rained += 3 * 0.05 * 0.0625;
+                g.FlowStep(1.0);
+            }
+            double upper = 0, foot = 0;
+            for (int i = 20; i < 40; ++i) upper += g.Surface(i, 1);
+            for (int i = 0; i < 20; ++i) foot += g.Surface(i, 1);
+            Result r;
+            r.lost = (upper0 - upper) / 20.0;
+            r.massError = std::fabs(g.Mass() + g.Sediment() + g.SedimentExported() - mass0) / mass0;
+            r.waterError = std::fabs(g.WaterVolume() + g.WaterSoaked() + g.WaterExported() - rained) / rained;
+            r.footRise = (foot - foot0) / 20.0;
+            return r;
+        };
+        const Result sand = storm(Material::Sand, true), gravel = storm(Material::Gravel, true),
+                     rock = storm(Material::Rock, true), dirt = storm(Material::Dirt, true), basin = storm(Material::Sand, false);
+        Check(sand.massError < 1e-6, "erosion makes and loses no ground (held + carried + carried off)", sand.massError);
+        Check(sand.waterError < 1e-6, "no water made or lost (standing + soaked in + run off)", sand.waterError);
+        Check(sand.lost > 0.005, "running water cuts into a sand slope (m off the upper half)", sand.lost);
+        Check(dirt.lost < sand.lost, "dirt holds better than sand (cohesion)", dirt.lost);
+        Check(gravel.lost < sand.lost * 0.5, "gravel needs far faster water to move", gravel.lost);
+        Check(std::fabs(rock.lost) < 1e-9 && rock.massError < 1e-9, "rock doesn't wash away", rock.lost);
+        Check(basin.footRise > 0.0, "what the stream cuts from the slope settles where it meets standing water (m built up under the pond)", basin.footRise);
+    }
+
+    // ---- Ponds: water trapped in hollows (Dec 4) ----
+    {
+        // a bowl 100 m across and 3 m deep (a cone), with 10 acres of slope draining into it
+        Ponds::Basin bowl;
+        bowl.bottom = 100.0f;
+        bowl.brim = 103.0f;
+        bowl.catchment = 40000.0f;
+        for (int k = 0; k < Ponds::Levels; ++k)
+        {
+            const double d = 3.0 * k / (Ponds::Levels - 1), r = 50.0 * d / 3.0;
+            bowl.area[k] = float(3.14159 * r * r);
+            bowl.volume[k] = float(3.14159 * r * r * d / 3.0);
+        }
+        Ponds ponds;
+        ponds.Add(bowl);
+        const double inch = 0.0254, hour = 3600.0;
+        // an inch an hour of heavy rain for an hour, half of it running off the slope (real numbers, real clock)
+        ponds.Step(hour, 0.5 * inch / hour, inch / hour, 0.0);
+        const double after = ponds.Water(0);
+        Check(std::fabs(after - (0.5 * inch * (40000.0 - 0.0) + 0.0)) < 30.0, "a storm's run-off gathers in the hollow, by volume", after);
+        Check(ponds.Level(0) > 100.0f && ponds.Level(0) < 103.0f, "it stands as a pond part way up", ponds.Level(0) - 100.0f);
+        // keep it raining: it fills to the brim, and everything past that spills on downstream (none is lost or made)
+        double in = after;
+        for (int h = 0; h < 30; ++h)
+        {
+            const double a = ponds.Area(0);
+            in += (0.5 * inch * (40000.0 - a) + inch * a);
+            ponds.Step(hour, 0.5 * inch / hour, inch / hour, 0.0);
+        }
+        const double spilled = ponds.TakeSpilled();
+        Check(ponds.Full() == 1, "a long wet spell fills it to the brim", ponds.Water(0) / ponds.Capacity(0));
+        Check(std::fabs(in - (ponds.Water(0) + spilled)) < in * 0.03, "water in = water held + water spilled", (ponds.Water(0) + spilled) / in);
+        // dry weather: a quarter inch a day from its surface; a 3 ft deep pond lasts months, not hours
+        int days = 0;
+        while (ponds.Wet() && days < 2000)
+        {
+            ponds.Step(86400.0, 0.0, 0.0, 0.25 * inch / 86400.0);
+            ++days;
+        }
+        Check(days > 60 && days < 1500, "a brim-full pond dries out over months of dry weather", days);
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);

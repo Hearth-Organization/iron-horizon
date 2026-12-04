@@ -183,6 +183,8 @@ namespace IronHorizon
         double m_easyBrake = 0;
 
         AZStd::vector<AZ::Entity*> m_world;
+        AZ::Entity* m_lake = nullptr;   // the lake's water (its level follows Weather::Lake)
+        float m_lakeShown = 0.0f;
         AZStd::vector<CarView> m_cars;
         // the AI freight coming the other way, up the south face, lined into the summit siding for the meet
         AZStd::unique_ptr<Sim::TrackNetwork> m_aiRoute;

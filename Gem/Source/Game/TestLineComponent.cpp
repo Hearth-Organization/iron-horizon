@@ -73,6 +73,11 @@ namespace IronHorizon
         void View(const AZ::ConsoleCommandContainer& a) { Run("ih_view", a); }
         void EnginesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_engines", a); }
         void WeatherCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_weather", a); }
+        void SnowDepthCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_snowdepth", a); }
+        void FloodCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_flood", a); }
+        void LakeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_lake", a); }
+        void LakeDrawCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_lakedraw", a); }
+        void PondsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ponds", a); }
         void Speed(const AZ::ConsoleCommandContainer& a) { Run("ih_speed", a); }
         void Brake(const AZ::ConsoleCommandContainer& a) { Run("ih_brake", a); }
         void Goto(const AZ::ConsoleCommandContainer& a) { Run("ih_goto", a); }
@@ -120,6 +125,11 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
         AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes]: the weather");
+        AZ_CONSOLEFREEFUNC("ih_snowdepth", SnowDepthCmd, AZ::ConsoleFunctorFlags::Null, "ih_snowdepth <inches>: lay that much snow at once");
+        AZ_CONSOLEFREEFUNC("ih_flood", FloodCmd, AZ::ConsoleFunctorFlags::Null, "ih_flood <feet>: run-off standing in the gullies at once (up to 6x that in the big valleys)");
+        AZ_CONSOLEFREEFUNC("ih_lake", LakeCmd, AZ::ConsoleFunctorFlags::Null, "ih_lake <feet>: the lake's level against its usual shore at once (down to -79, empty)");
+        AZ_CONSOLEFREEFUNC("ih_ponds", PondsCmd, AZ::ConsoleFunctorFlags::Null, "ih_ponds [0-1]: fill every hollow to that share of brim-full at once; no number: how many hold water");
+        AZ_CONSOLEFREEFUNC("ih_lakedraw", LakeDrawCmd, AZ::ConsoleFunctorFlags::Null, "ih_lakedraw <million gallons a day>: water taken from the lake (towns, industry)");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
         AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
@@ -563,6 +573,37 @@ namespace IronHorizon
             for (const AZStd::string& id : Content::List()) list += id + " ";
             AZ_Printf("IronHorizon", "imported vehicles: %s", list.c_str());
         }
+        else if (name == "ih_snowdepth")
+        {
+            // ih_snowdepth <inches>: lay that much snow at once (to look at it without waiting for it to fall)
+            m_sky.SetSnowDepth(float(value) / 39.37f);
+            AZ_Printf("IronHorizon", "ih_snowdepth: %.1f in", value);
+        }
+        else if (name == "ih_flood")
+        {
+            m_sky.SetFlood(float(value) / 3.281f);
+            AZ_Printf("IronHorizon", "ih_flood: %s", m_sky.Describe().c_str());
+        }
+        else if (name == "ih_ponds")
+        {
+            // ih_ponds [share 0-1]: fill every hollow to that share of brim-full at once (to look without waiting)
+            if (m_forest)
+            {
+                if (!args.empty()) m_forest->Ponds().FillAll(value);
+                const Sim::Ponds& p = m_forest->Ponds();
+                AZ_Printf("IronHorizon", "ih_ponds: %d hollows, %d holding water, %d brim-full", p.Count(), p.Wet(), p.Full());
+            }
+        }
+        else if (name == "ih_lake")
+        {
+            m_sky.SetLake(float(value) / 3.281f);
+            AZ_Printf("IronHorizon", "ih_lake: %s", m_sky.Describe().c_str());
+        }
+        else if (name == "ih_lakedraw")
+        {
+            m_sky.SetLakeDraw(float(value) * 0.04381f);   // million US gallons a day to m^3/s
+            AZ_Printf("IronHorizon", "ih_lakedraw: %.1f million gallons a day; %s", value, m_sky.Describe().c_str());
+        }
         else if (name == "ih_weather")
         {
             // ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes between changes, for auto]
@@ -660,6 +701,7 @@ namespace IronHorizon
         };
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
+        m_lake = nullptr;
         m_forest.reset();
         for (SignalView& view : m_signalViews)
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
@@ -730,7 +772,8 @@ namespace IronHorizon
             }
         }
         // The lake beside the line's first three kilometres (Tools/make_world.py lake).
-        m_world.push_back(Spawn("Lake", "assets/models/water/lake/lake.fbx.azmodel", "assets/materials/lakewater.azmaterial"));
+        m_lake = Spawn("Lake", "assets/models/water/lake/lake.fbx.azmodel", "assets/materials/lakewater.azmaterial");
+        m_world.push_back(m_lake);
         // The forests (Tools/make_forest.py), streamed round the camera.
         if (AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()))
         {
@@ -760,6 +803,7 @@ namespace IronHorizon
                 const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
                 const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
                 m_forest->LoadGrass("@projectroot@/Assets/World/grass.bin");
+                m_forest->LoadPonds("@projectroot@/Assets/World/ponds.bin");
                 m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
                 {
                     // the right-of-way along every track: mown short, the shoulder worn
@@ -1576,7 +1620,8 @@ namespace IronHorizon
             const double d = std::fmod(m_day, 365.0);
             const auto ramp = [](double x, double a, double b) { return AZ::GetClamp((x - a) / (b - a), 0.0, 1.0); };
             const float straw = float(d < 120 ? 1.0 - ramp(d, 80, 120) : ramp(d, 245, 300));
-            const float snow = float(d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358));
+            // the calendar's snow, or the snow the weather has laid (white from about an inch)
+            const float snow = AZStd::max(float(d < 90 ? 1.0 - ramp(d, 60, 88) : ramp(d, 335, 358)), AZStd::min(1.0f, m_sky.SnowDepth() * 40.0f));
             // in steps of 0.1 (each change has the terrain draw its ground again), and once more on reaching all or nothing (so the end of a change isn't left short)
             const auto ends = [](float now, float was) { return (now == 0.0f || now == 1.0f) && now != was; };
             if (std::abs(straw - m_groundAutumn) > 0.1f || std::abs(snow - m_groundSnow) > 0.1f ||
@@ -1672,6 +1717,26 @@ namespace IronHorizon
         }
         // the weather: the sky follows it, the rails get wet, the rain or snow falls round the camera
         if (m_sky.Update(dt)) m_skyDirty = true;
+        if (m_forest) m_forest->SetSnow(m_sky.SnowDepth(), 1.0f);
+        // the water: the sun dries it (higher sun, more; less in winter), the flood water and the lake follow it
+        {
+            const double d = std::fmod(m_day, 365.0);
+            const float summer = float(0.5 - 0.5 * std::cos((d - 15.0) / 365.0 * 6.2832));   // 0 mid-January .. 1 mid-July
+            const float sun = AZ::GetClamp(float(Sky::SunElevation(m_hours)) / 50.0f, 0.0f, 1.0f);
+            m_sky.SetSun(sun * (0.25f + 0.75f * summer));
+        }
+        if (m_forest)
+        {
+            m_forest->SetWater(m_sky.Flood(), m_sky.Lake());
+            m_forest->StepPonds(dt, m_sky.Runoff(), m_sky.RainFall(), m_sky.PondLoss());
+        }
+        if (m_lake && std::fabs(m_sky.Lake() - m_lakeShown) > 0.005f)
+        {
+            // the lake's own water moves up and down its bed (empty at its 79 ft deepest; over its shore the flood
+            // water carries on round it)
+            m_lakeShown = m_sky.Lake();
+            AZ::TransformBus::Event(m_lake->GetId(), &AZ::TransformBus::Events::SetWorldTranslation, AZ::Vector3(0.0f, 0.0f, m_lakeShown));
+        }
         m_weather.wetRail = m_sky.WetRail();
         {
             AZ::Transform eye = AZ::Transform::CreateIdentity();
