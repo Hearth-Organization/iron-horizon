@@ -1950,6 +1950,32 @@ namespace IronHorizon
             m_snowSent = m_snowDepth;
             m_snowTrackSent = m_snowTrack;
         }
+        // snow settled on the trees and rocks: a couple of inches covers what faces the sky
+        const float cover = AZStd::min(1.0f, m_snowDepth * 20.0f);
+        if (std::fabs(cover - m_coverSent) > 0.04f || (cover == 0.0f && m_coverSent > 0.0f))
+        {
+            auto send = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
+            {
+                if (!mat) return;
+                const auto index = mat->FindPropertyIndex(AZ::Name("wind.snowCover"));
+                if (!index.IsValid()) return;
+                mat->SetPropertyValue(index, cover);
+                mat->Compile();
+            };
+            for (int k = 0; k < Kinds; ++k)
+            {
+                send(m_bark[k]);
+                for (int s = 0; s < Seasons; ++s) send(m_leaves[k][s]);
+                send(m_liveLeaves[k]);
+                send(m_midLeaves[k]);
+                send(m_midBark[k]);
+            }
+            for (const auto& m : m_litterMaterial) send(m);
+            for (const auto& m : m_farMaterial) send(m);
+            for (const auto& m : m_impSeason) send(m);
+            send(m_impLive);
+            m_coverSent = cover;
+        }
         const bool lying = m_snowDepth > 0.004f;
         const float stretch = AZStd::max(m_grassAhead.GetZ(), 1.0f);
         const int cx = int(std::floor(camera.GetX() / GpuTileSize)), cy = int(std::floor(camera.GetY() / GpuTileSize));

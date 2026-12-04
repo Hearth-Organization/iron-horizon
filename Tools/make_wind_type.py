@@ -84,6 +84,8 @@ WIND_GROUP = {
          "connection": {"type": "ShaderInput", "name": "m_grassMapSize"}},
         {"name": "grassHeights", "displayName": "GPU grass map heights", "description": "The heights 0 and 1 in the map's red stand for, m",
          "type": "Vector2", "defaultValue": [0.0, 1.0], "connection": {"type": "ShaderInput", "name": "m_grassHeights"}},
+        {"name": "snowCover", "displayName": "Snow cover", "description": "Set by the game: how much snow has settled on everything (0-1): it lies on the upward faces of branches, needles, leaves and rocks",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowCover"}},
         {"name": "ahead", "displayName": "Ahead", "description": "Set by the game each frame: the way the camera is heading (x, y) and how many times farther the grass reaches that way (z)",
          "type": "Vector3", "defaultValue": [1.0, 0.0, 1.0], "connection": {"type": "ShaderInput", "name": "m_windAhead"}},
     ],
@@ -141,10 +143,29 @@ void IH_GroundBlend(inout Surface surface, VsSystemValues SV, const MaterialPara
     surface.CalculateRoughnessA();
 }
 
+// snow settled on things (Dec 4, the owner: "snow can build up over everything the longer it snows"): it lies on the
+// faces turned to the sky, first on the flattest, in clumps, and the more that's fallen the more of each it covers;
+// the faces underneath stay dark (real snow-laden pines look striped from below)
+void IH_SnowCover(inout Surface surface, const MaterialParameters params)
+{
+    if (params.m_snowCover <= 0.0) return;
+    float3 p = surface.position;
+    float clumps = 0.5 + 0.25 * sin(p.x * 3.1 + sin(p.y * 2.3) * 2.0) + 0.25 * sin(p.y * 4.7 - p.z * 3.9);
+    float up = surface.normal.z;
+    float need = lerp(0.95, 0.15, params.m_snowCover) + (clumps - 0.5) * 0.35;
+    float w = saturate((up - need) * 5.0);
+    if (w <= 0.0) return;
+    real3 snow = real3(0.82, 0.84, 0.88);
+    surface.SetAlbedoAndSpecularF0(lerp(surface.baseColor, snow, real(w)), real(0.5), surface.metallic * (1.0 - w));
+    surface.roughnessLinear = lerp(surface.roughnessLinear, real(0.6), real(w));
+    surface.CalculateRoughnessA();
+}
+
 Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params, float4 uvDxDy, bool customDerivatives)
 {
     Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params, uvDxDy, customDerivatives);
     IH_GroundBlend(surface, SV, params);
+    IH_SnowCover(surface, params);
     return surface;
 }
 
@@ -152,6 +173,7 @@ Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryDa
 {
     Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params);
     IH_GroundBlend(surface, SV, params);
+    IH_SnowCover(surface, params);
     return surface;
 }
 '''

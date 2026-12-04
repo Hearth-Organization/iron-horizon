@@ -175,7 +175,7 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_snowMaterial;
         AZStd::unordered_map<int64_t, MeshHandle> m_snowTiles;
         AZStd::vector<MeshHandle> m_snowPool;
-        float m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
+        float m_coverSent = 0.0f, m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
         void UpdateSnow(const AZ::Vector3& camera);
     public:
         //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level

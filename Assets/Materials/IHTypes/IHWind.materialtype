@@ -474,6 +474,19 @@
                         }
                     },
                     {
+                        "name": "snowCover",
+                        "displayName": "Snow cover",
+                        "description": "Set by the game: how much snow has settled on everything (0-1): it lies on the upward faces of branches, needles, leaves and rocks",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_snowCover"
+                        }
+                    },
+                    {
                         "name": "ahead",
                         "displayName": "Ahead",
                         "description": "Set by the game each frame: the way the camera is heading (x, y) and how many times farther the grass reaches that way (z)",
