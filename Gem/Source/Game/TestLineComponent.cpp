@@ -16,6 +16,9 @@
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
 #include <Atom/RPI.Public/Pass/ParentPass.h>
 #include <Atom/RPI.Public/GpuQuery/GpuQueryTypes.h>
+#include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
+#include <Atom/RPI.Reflect/Model/ModelAsset.h>
+#include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <AzCore/Asset/AssetManagerBus.h>
 #include <AzCore/std/sort.h>
@@ -601,7 +604,7 @@ namespace IronHorizon
                 // a test (the FPS hunt): take the whole track up, or lay it again
                 if (args[0] == "off")
                 {
-                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", m_trackHandles.size() + m_trackQueue.size());
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", (m_trackRender ? m_trackRender->handles.size() : 0) + m_trackQueue.size());
                     ClearTrack();
                 }
                 else
@@ -1073,24 +1076,34 @@ namespace IronHorizon
         if (m_geometry) PostSpeedBoards();
     }
 
+    struct TestLineComponent::TrackRender
+    {
+        AZ::Render::MeshFeatureProcessorInterface* fp = nullptr;
+        AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles;
+        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> models;
+        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
+    };
+
     void TestLineComponent::ClearTrack()
     {
-        if (m_trackFP)
+        if (m_trackRender && m_trackRender->fp)
         {
-            for (auto& h : m_trackHandles) m_trackFP->ReleaseMesh(h);
+            for (auto& h : m_trackRender->handles) m_trackRender->fp->ReleaseMesh(h);
         }
-        m_trackHandles.clear();
+        if (m_trackRender) m_trackRender->handles.clear();
         m_trackQueue.clear();
     }
 
     void TestLineComponent::PlaceTrackPieces()
     {
         if (m_trackQueue.empty()) return;
-        if (!m_trackFP)
+        if (!m_trackRender) m_trackRender = AZStd::make_shared<TrackRender>();
+        TrackRender& r = *m_trackRender;
+        if (!r.fp)
         {
             AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId());
-            m_trackFP = scene ? scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>() : nullptr;
-            if (!m_trackFP) return;
+            r.fp = scene ? scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>() : nullptr;
+            if (!r.fp) return;
         }
         // load each model and material once; a piece goes in once both are ready (up to a couple of thousand a frame)
         AZStd::vector<TrackPiece> waiting;
@@ -1098,19 +1111,19 @@ namespace IronHorizon
         for (TrackPiece& piece : m_trackQueue)
         {
             if (placed >= 2000) { waiting.push_back(AZStd::move(piece)); continue; }
-            auto mit = m_trackModels.find(piece.model);
-            if (mit == m_trackModels.end())
+            auto mit = r.models.find(piece.model);
+            if (mit == r.models.end())
             {
                 const AZ::Data::AssetId id = Find(piece.model.c_str());
-                mit = m_trackModels.emplace(piece.model, id.IsValid()
+                mit = r.models.emplace(piece.model, id.IsValid()
                     ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
                     : AZ::Data::Asset<AZ::RPI::ModelAsset>()).first;
             }
-            auto ait = m_trackMaterialAssets.find(piece.material);
-            if (ait == m_trackMaterialAssets.end())
+            auto ait = r.materials.find(piece.material);
+            if (ait == r.materials.end())
             {
                 const AZ::Data::AssetId id = Find(piece.material.c_str());
-                ait = m_trackMaterialAssets.emplace(piece.material, id.IsValid()
+                ait = r.materials.emplace(piece.material, id.IsValid()
                     ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
                     : AZ::Data::Asset<AZ::RPI::MaterialAsset>()).first;
             }
@@ -1120,14 +1133,14 @@ namespace IronHorizon
             if (!material) continue;
             AZ::Render::MeshHandleDescriptor desc(mit->second, material);
             desc.m_isRayTracingEnabled = false;
-            auto handle = m_trackFP->AcquireMesh(desc);
-            m_trackFP->SetTransform(handle, piece.tm);
-            m_trackHandles.push_back(AZStd::move(handle));
+            auto handle = r.fp->AcquireMesh(desc);
+            r.fp->SetTransform(handle, piece.tm);
+            r.handles.push_back(AZStd::move(handle));
             ++placed;
         }
         m_trackQueue.swap(waiting);
         if (placed > 0 && m_trackQueue.empty())
-            AZ_Printf("IronHorizon", "Track: %zu pieces drawn", m_trackHandles.size());
+            AZ_Printf("IronHorizon", "Track: %zu pieces drawn", r.handles.size());
     }
 
     void TestLineComponent::PostSpeedBoards()

@@ -26,10 +26,7 @@
 #include "../Sim/Railway.h"
 #include "../Sim/Industry.h"
 #include "../Sim/LinePlan.h"
-#include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
-#include <Atom/RPI.Public/Material/Material.h>
-#include <Atom/RPI.Reflect/Model/ModelAsset.h>
-#include <Atom/RPI.Reflect/Material/MaterialAsset.h>
+#include <AzCore/std/smart_ptr/shared_ptr.h>
 #include "../Debug/GameBridge.h"
 #include "Content.h"
 #include "GroundPatch.h"
@@ -223,10 +220,8 @@ namespace IronHorizon
         AZStd::vector<AZ::Entity*> m_trackPieces, m_speedBoards;
         struct TrackPiece { AZStd::string model, material; AZ::Transform tm; };
         AZStd::vector<TrackPiece> m_trackQueue;
-        AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> m_trackHandles;
-        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> m_trackModels;
-        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> m_trackMaterialAssets;
-        AZ::Render::MeshFeatureProcessorInterface* m_trackFP = nullptr;
+        struct TrackRender;                          // the renderer's side (TestLineComponent.cpp: Atom headers live there)
+        AZStd::shared_ptr<TrackRender> m_trackRender;
         float m_spikeMs = 0.0f;                                  // ih_spikes
         int m_gpuFrames = 0, m_gpuSeen = 0;                      // ih_gpu
         AZStd::unordered_map<AZStd::string, double> m_gpuTotals;
