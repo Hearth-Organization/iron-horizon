@@ -102,6 +102,7 @@ namespace IronHorizon
         }
         void SkyTune(const AZ::ConsoleCommandContainer& a) { Run("ih_skytune", a); }
         void IblCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ibl", a); }
+        void LeavesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_leaves", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
@@ -172,6 +173,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
+        AZ_CONSOLEFREEFUNC("ih_leaves", LeavesCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_leaves [0-1]: crush that much leaf film onto the rails wherever broadleaf trees stand near the line (no number: how slick it is)");
         AZ_CONSOLEFREEFUNC("ih_ibl", IblCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_ibl <1 our skies | 0 the level's photo> [clear stops] [overcast stops]: the light from all round and what reflections show of the sky");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
@@ -550,6 +553,17 @@ namespace IronHorizon
             Sky::TuneHaze(float(value), args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f);
             m_skyDirty = true;
             m_skyWait = 0;
+        }
+        else if (name == "ih_leaves")
+        {
+            UpdateLeaves();
+            if (!args.empty())
+                for (size_t k = 0; k < m_leafFilm.size(); ++k) m_leafFilm[k] = AZ::GetClamp(float(value), 0.0f, 1.0f) * m_leafSource[k];
+            size_t slick = 0;
+            float worst = 0.0f;
+            for (float f : m_leafFilm) { slick += f > 0.35f ? 1 : 0; worst = AZStd::max(worst, f); }
+            AZ_Printf("IronHorizon", "ih_leaves: %.1f mi of slippery rail (film over 0.35), worst %.2f; leaf fall %s", slick * 50.0 / 1609.3, worst,
+                std::exp(-std::pow((std::fmod(m_day, 365.0) - 288.0) / 14.0, 2.0)) > 0.1 ? "on" : "not now");
         }
         else if (name == "ih_ibl")
         {
@@ -1898,6 +1912,7 @@ namespace IronHorizon
             if (m_ai) plough(*m_ai);
             auto* snow = &m_trackSnow;
             m_weather.snowOnTrack = [snow](double s) { const size_t k = size_t(AZStd::max(0.0, s / 10.0)); return k < snow->size() ? double((*snow)[k]) : 0.0; };
+            UpdateLeaves();
             // and the track bed drawn as the snow lies on it near the camera
             float track = 1.0f;
             if (depth > 0.004f)
@@ -2469,6 +2484,64 @@ namespace IronHorizon
         }
     }
 
+    void TestLineComponent::UpdateLeaves()
+    {
+        // Leaves on the line (realism; railroads call it "slippery rail" or "leaf fall season"). In autumn broadleaf trees
+        // drop their leaves (here around mid-October, the aspens and oaks of the front range); those that land on the
+        // rails are crushed by the next wheels into a hard black film that grips far less than clean steel. More trains
+        // over the loose leaves build the film up; a good rain washes it off over hours, and passing wheels and sun wear
+        // it slowly away. Snow on the line stops new leaves reaching the rail.
+        if (!m_forest || !m_track) return;
+        const size_t segments = size_t(m_track->Length() / 50.0) + 1;
+        if (m_leafSource.size() != segments)
+        {
+            m_leafSource.assign(segments, 0.0f);
+            for (size_t k = 0; k < segments; ++k)
+            {
+                const AZ::Vector3 p = OnTrack(AZStd::min(k * 50.0 + 25.0, m_track->Length() - 1.0), 0).GetTranslation();
+                // leaves blow in from trees up to ~150 ft off the line (the right-of-way is cleared ~50 ft each side)
+                m_leafSource[k] = AZStd::min(1.0f, float(m_forest->BroadleavesNear(p.GetX(), p.GetY(), 45.0f)) / 25.0f);
+            }
+            m_leafLoose.assign(segments, 0.0f);
+            m_leafFilm.assign(segments, 0.0f);
+            m_leafDayWas = m_day;
+        }
+        const double days = m_day - m_leafDayWas;
+        if (days < 0.0 || days > 30.0) { m_leafDayWas = m_day; return; }   // the calendar set by hand: start from here
+        const double d = std::fmod(m_day, 365.0);
+        const float fall = float(std::exp(-std::pow((d - 288.0) / 14.0, 2.0)));   // leaf fall: peaks about 15 October
+        const bool snowed = m_sky.SnowDepth() > 0.05f;
+        const float rain = m_sky.Rain();
+        const float wind = m_sky.Wind();
+        if (days > 0.0)
+        {
+            const float landed = snowed ? 0.0f : float(days) * fall * 0.6f * (1.0f + wind / 10.0f);   // gusts bring more down
+            const float washed = rain > 0.5f ? float(days) * 24.0f * 0.08f * rain : 0.0f;              // a soaking rain: hours
+            const float worn = float(days) * 0.05f;
+            for (size_t k = 0; k < segments; ++k)
+            {
+                m_leafLoose[k] = AZStd::min(1.0f, m_leafLoose[k] + landed * m_leafSource[k]) * (rain > 0.5f ? AZStd::max(0.0f, 1.0f - washed) : 1.0f);
+                m_leafFilm[k] = AZStd::max(0.0f, m_leafFilm[k] - washed - worn);
+            }
+            m_leafDayWas = m_day;
+        }
+        // the wheels crush what's lying under them into the film
+        auto crush = [&](const Sim::Train& train)
+        {
+            if (std::fabs(train.Speed()) < 0.3) return;
+            const double a = AZStd::min(train.HeadPosition(), train.TailPosition()), b = AZStd::max(train.HeadPosition(), train.TailPosition());
+            for (size_t k = size_t(AZStd::max(0.0, a / 50.0)); k < segments && k * 50.0 <= b; ++k)
+            {
+                m_leafFilm[k] = AZStd::min(1.0f, m_leafFilm[k] + m_leafLoose[k] * 0.6f);
+                m_leafLoose[k] *= 0.4f;
+            }
+        };
+        crush(*m_train);
+        if (m_ai) crush(*m_ai);
+        auto* film = &m_leafFilm;
+        m_weather.railFilm = [film](double s) { const size_t k = size_t(AZStd::max(0.0, s / 50.0)); return k < film->size() ? double((*film)[k]) : 0.0; };
+    }
+
     void TestLineComponent::UpdateLakeSurface(float dt)
     {
         // Real lake water by the weather: in a calm it's a mirror (the hills and sky in it); a breeze roughens it into
@@ -2800,11 +2873,27 @@ namespace IronHorizon
                         }
                     }
                 }
+                // leaves crushed on the rail (Dec 4): the engineer's warning, as a real crew is told of slippery rail
+                if (waterText.empty() && !m_leafFilm.empty())
+                {
+                    const size_t k = size_t(AZStd::max(0.0, m_train->HeadPosition() / 50.0));
+                    if (k < m_leafFilm.size() && m_leafFilm[k] > 0.35f)
+                    {
+                        waterText = m_leafFilm[k] > 0.7f ? "Slippery rail: leaves crushed on the line (sand, and brake early)"
+                                                        : "Leaves on the line: the rail is slick (sand helps)";
+                        waterColour = amber;
+                    }
+                }
                 const bool message = m_time < m_messageUntil || !waterText.empty();
-                card(24, 24, 560, message ? 98 : 70, grey, 10);
+                const AZStd::string facts = AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.0f tons, %zu cars", here.grade * 100,
+                    m_train->HeadPosition() / MetresPerMile, m_train->TotalMass() / 907.2, m_train->Cars().size());
+                // the card as wide as its longest line (the HUD's font is monospaced, ~0.8 of its size a letter), never
+                // narrower than before, so a long job or warning stays on it
+                float wide = AZStd::max(jobText.size() * 0.8f * 17.0f, facts.size() * 0.8f * 15.0f);
+                if (message) wide = AZStd::max(wide, (waterText.empty() ? m_message.size() : waterText.size()) * 0.8f * 15.0f);
+                card(24, 24, AZStd::max(560.0f, wide + 44.0f), message ? 98 : 70, grey, 10);
                 text(44, 48, 17, jobColour, Align::Left, jobText);
-                text(44, 74, 15, dim, Align::Left, AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.0f tons, %zu cars", here.grade * 100,
-                    m_train->HeadPosition() / MetresPerMile, m_train->TotalMass() / 907.2, m_train->Cars().size()));
+                text(44, 74, 15, dim, Align::Left, facts);
                 if (!waterText.empty()) text(44, 100, 15, waterColour, Align::Left, waterText);
                 else if (message) text(44, 100, 15, amber, Align::Left, m_message);
             }

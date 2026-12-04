@@ -70,6 +70,9 @@ namespace IronHorizon
         void AddLine(const AZStd::vector<AZ::Vector3>& points);
         // How far (m) a spot is from the nearest track, up to MownReach (further than that: MownReach).
         float LineDistance(float x, float y) const;
+        //! broadleaf trees (the ones that drop their leaves in autumn: aspen, birch, oaks, maples, cottonwood,
+        //! serviceberry) standing within r m of (x, y), not felled
+        int BroadleavesNear(float x, float y, float r) const;
         static constexpr float MownReach = 24.0f;
         int Season() const { return m_season; }
         // Console ih_forest [near m] [far m] [thin]: how far trees are drawn. Returns what it's set to.

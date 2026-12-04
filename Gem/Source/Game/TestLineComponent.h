@@ -187,6 +187,11 @@ namespace IronHorizon
         bool m_graphicsLoaded = false, m_graphicsApplied = false;
         void ApplyGraphics();
         AZStd::vector<float> m_trackSnow;    // m of snow on the track bed, every 10 m along the line (ploughed by trains)
+        // leaves on the line (Dec 4, realism): every 50 m along it, how many broadleaf trees stand near (0..1), the loose
+        // leaves lying on the rails, and the film the wheels have crushed them into (0..1, Sim::Weather::railFilm)
+        AZStd::vector<float> m_leafSource, m_leafLoose, m_leafFilm;
+        double m_leafDayWas = -1;
+        void UpdateLeaves();
         float m_trackSnowWas = 0.0f;
         float m_stockSnow = 0.0f, m_stockWet = 0.0f, m_stockSnowSent = 0.0f, m_stockWetSent = 0.0f;   // snow and rain on the trains (0-1)
         Weather m_sky;

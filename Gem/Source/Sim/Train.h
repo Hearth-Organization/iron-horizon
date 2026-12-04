@@ -78,6 +78,10 @@ namespace IronHorizon::Sim
         //! deeper it is (a few inches is nothing, 3 ft slows a freight, a 10 ft drift stops it); snow on the rail
         //! head is crushed to ice under the wheels and halves the grip. Cars behind run in the cut the lead made.
         std::function<double(double position)> snowOnTrack;
+        //! The leaf film on the rail heads at a distance along the train's track, 0 (clean) .. 1 (Dec 4, realism: in
+        //! autumn, leaves that fall on the line are crushed by the wheels into a hard, slick film; grip drops from ~0.3
+        //! to as little as ~0.05-0.1, so trains slip starting and slide stopping until the rail's sanded or scrubbed).
+        std::function<double(double position)> railFilm;
     };
     //! water over the rail head that stops a diesel's traction motors (about 3 in), and a steam engine's fire (about 8 in)
     constexpr double DieselWaterLimit = 0.076, SteamWaterLimit = 0.20;
@@ -92,6 +96,7 @@ namespace IronHorizon::Sim
             double water = -1;        // m of water over the rail head where it stands (negative: clear)
             bool drowned = false;     // a locomotive in too deep: its motors (or fire) are out
             double snow = 0;          // m of snow on the track bed where it stands
+            double film = 0;          // the leaf film on the rail heads where it stands, 0..1
             LocomotiveSpec loco;
             std::shared_ptr<SteamEngine> steam;  // a steam locomotive's boiler and cylinders (null on a diesel)
             bool isTender = false;

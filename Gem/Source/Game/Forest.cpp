@@ -2443,6 +2443,30 @@ namespace IronHorizon
         }
     }
 
+    int Forest::BroadleavesNear(float x, float y, float r) const
+    {
+        if (m_trees.empty() || m_offsets.empty()) return 0;
+        static const bool broadleaf[Kinds] = {false, false, false, false, true, true, true, true, true, true, true, false, true,
+                                              false, false, false, false};
+        int count = 0;
+        const int cx0 = AZStd::max(0, int(std::floor((x - r - m_originX) / m_cellSize))), cx1 = AZStd::min(m_cellsX - 1, int(std::floor((x + r - m_originX) / m_cellSize)));
+        const int cy0 = AZStd::max(0, int(std::floor((y - r - m_originY) / m_cellSize))), cy1 = AZStd::min(m_cellsY - 1, int(std::floor((y + r - m_originY) / m_cellSize)));
+        for (int cy = cy0; cy <= cy1; ++cy)
+            for (int cx = cx0; cx <= cx1; ++cx)
+            {
+                const int cell = cy * m_cellsX + cx;
+                const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+                for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+                {
+                    const Tree& t = m_trees[i];
+                    if ((!m_felled.empty() && m_felled[i]) || !broadleaf[AZStd::min(t.kindVariant / 4, Kinds - 1)]) continue;
+                    const float dx = x0 + t.x / 65535.0f * m_cellSize - x, dy = y0 + t.y / 65535.0f * m_cellSize - y;
+                    if (dx * dx + dy * dy < r * r) ++count;
+                }
+            }
+        return count;
+    }
+
     float Forest::LineDistance(float x, float y) const
     {
         constexpr float Cell = 2.0f;

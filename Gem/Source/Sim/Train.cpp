@@ -178,6 +178,11 @@ namespace IronHorizon::Sim
         double mu = (car.isLocomotive ? car.loco.adhesionFactor : 0.9) * (0.161 + 7.5 / (kmh + 44.0));
         if (weather.wetRail) mu *= 0.65;
         if (car.snow > 0.15) mu *= 0.55;   // snow over the rail head, crushed to ice under the wheels
+        // leaf film: grip down to about a third of clean rail, a fifth when damp (drizzle, dew: the slickest of all).
+        // Sand under a locomotive's wheels cuts through most of it (the cars behind roll on what the engines left).
+        double film = car.film;
+        if (controls.sand && car.isLocomotive) film *= 0.35;
+        mu *= 1.0 - film * (weather.wetRail ? 0.8 : 0.68);   // measured: ~0.05-0.1 dry, ~0.02-0.05 damp
         if (controls.sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
         return mu;
     }
@@ -310,6 +315,7 @@ namespace IronHorizon::Sim
             // (~25 kPa fresh) grows as it piles deeper ahead of the pilot, over the ~10 ft the pilot and trucks meet,
             // plus the snow's own momentum flung aside; the cars behind run in the cut the lead made
             car.snow = weather.snowOnTrack ? std::max(0.0, weather.snowOnTrack(car.position)) : 0.0;
+            car.film = weather.railFilm ? std::clamp(weather.railFilm(car.position), 0.0, 1.0) : 0.0;
             if (i == 0 && car.snow > 0.18)
             {
                 const double h = car.snow - 0.18;   // above the rail heads (the flanges cut what's below)

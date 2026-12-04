@@ -221,6 +221,46 @@ int main()
         Check(sandedSpeed >= dry * 0.95, "sanding helps on wet rail (mph)", Mph(sandedSpeed));
     }
 
+    // ---- Leaf film on the rail (Dec 4, realism): a train of empties (their brakes ask far more of the rail than loads
+    //      do) stopping from 40 mph on a damp leaf-slick rail slides and runs well past where it stops on clean rail;
+    //      a loaded freight's gentler brakes slide far less; starting, it slips at a notch that grips; sand helps ----
+    {
+        auto stopFrom40 = [&](double film, bool loaded)
+        {
+            Train train = MakeTrain(level, 24, loaded, 700);
+            train.SetSpeed(17.88);
+            Weather w;
+            w.wetRail = true;   // damp leaves: the worst of it
+            w.railFilm = [film](double) { return film; };
+            Controls c;
+            c.reverser = Reverser::Forward;
+            c.trainBrake = 1.0;
+            const double from = train.HeadPosition();
+            Run(train, [&](double) { return c; }, [&] { return train.Speed() <= 0.01; }, 600, w);
+            return train.HeadPosition() - from;
+        };
+        const double clean = stopFrom40(0.0, false), slick = stopFrom40(1.0, false);
+        Check(slick > clean * 1.4, "a leaf film on the rail stretches a train of empties' stop from 40 mph (ft, clean " +
+            std::to_string(int(clean * 3.281)) + ")", slick * 3.281);
+        const double loadedClean = stopFrom40(0.0, true), loadedSlick = stopFrom40(1.0, true);
+        Check(loadedSlick / loadedClean < slick / clean, "a loaded freight's stop stretches far less than the empties' (ft, clean " +
+            std::to_string(int(loadedClean * 3.281)) + ")", loadedSlick * 3.281);
+        Train train = MakeTrain(level, 24, true, 700);
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.throttle = 5;
+        Weather w;
+        w.railFilm = [](double) { return 1.0; };
+        bool slipped = false;
+        Run(train, [&](double) { return c; }, [&] { slipped = slipped || train.Slipping(); return slipped; }, 30, w);
+        Check(slipped, "notch 5 from a stand on a leaf-slick rail slips");
+        Train sanded = MakeTrain(level, 24, true, 700);
+        c.sand = true;
+        bool sandSlip = false;
+        Run(sanded, [&](double) { return c; }, [&] { sandSlip = sandSlip || sanded.Slipping(); return false; }, 30, w);
+        Check(sanded.Speed() > train.Speed(), "sanding gets it moving faster on the leaves (mph)", Mph(sanded.Speed()));
+    }
+
     // ---- The easy controls ----
     {
         Train train = MakeTrain(level, 15, true, 700);
