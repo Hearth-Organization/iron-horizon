@@ -191,11 +191,24 @@ namespace IronHorizon
         const float gust = 1.0f + 0.25f * float(std::sin(m_clock * 0.31) * std::sin(m_clock * 0.093 + 1.3)) + 0.15f * float(std::sin(m_clock * 1.7));
         m_wind = AZStd::max(0.0f, m_windMean * gust);
         m_windDir = 0.65f + 0.35f * float(std::sin(m_clock * 0.004));   // radians, the way it blows to
-        if (std::fabs(m_cloud - m_sentCloud) > 0.02f || std::fabs(m_fog - m_sentFog) > 0.02f)
+        // valley fog (Dec 4, realism): after a clear, calm, damp night, once the dew's heavy, the cold air pooled in the
+        // valley bottoms reaches its dew point and a layer of fog fills them by dawn, the ridges standing clear above;
+        // the sun burns it off from mid-morning (sooner on a bright day), and a breeze stirs it away
+        {
+            const float minutes = float(dt);   // game minutes (the weather's 60x clock)
+            const bool night = m_hours < 7.5 || m_hours > 21.0;
+            const float calm = AZStd::clamp((4.0f - m_wind) / 2.5f, 0.0f, 1.0f);
+            const float forms = night && m_dew > 0.6f ? (1.0f - m_cloud) * calm * (m_dew - 0.6f) / 0.4f : 0.0f;
+            const float burns = m_hours > 8.0 && m_hours < 18.0 ? (0.5f + 0.5f * (1.0f - m_cloud)) : 0.0f;
+            m_valleyFog = AZStd::clamp(m_valleyFog + forms * minutes / 90.0f - burns * minutes / 75.0f - (m_wind > 5.0f ? minutes / 30.0f : 0.0f), 0.0f, 1.0f);
+        }
+        if (std::fabs(m_cloud - m_sentCloud) > 0.02f || std::fabs(m_fog - m_sentFog) > 0.02f || std::fabs(m_valleyFog - m_sentValley) > 0.02f)
         {
             Sky::SetWeather(m_cloud, m_fog);
+            Sky::SetValleyFog(m_valleyFog);
             m_sentCloud = m_cloud;
             m_sentFog = m_fog;
+            m_sentValley = m_valleyFog;
             return true;
         }
         return false;
@@ -368,8 +381,9 @@ namespace IronHorizon
 
     AZStd::string Weather::Describe() const
     {
-        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, ground water %.0f%%, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s", Name(m_want),
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, ground water %.0f%%, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s%s", Name(m_want),
             m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_groundwater * 100.0f, m_lake * 3.281f, m_wind * 2.237f, m_temp * 1.8f + 32.0f, m_ice * 39.37f,
+            m_valleyFog > 0.1f ? AZStd::string::format(", fog in the valleys (%.0f%%)", m_valleyFog * 100.0f).c_str() : "",
             WetRail() ? (m_rain > 0.3f || m_snow > 0.3f ? ", rails wet" : (m_temp < 0.0f ? ", frost on the rails" : ", dew on the rails")) : "");
     }
 }

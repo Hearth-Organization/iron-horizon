@@ -34,7 +34,7 @@ namespace IronHorizon::Sky
                        float fogDensity = -1, fogTop = 700; };   // the haze fills the air up to 700 m: clear sky overhead
         Tune s_tune;
         // the weather on top (Game/Weather): cloud cover and fog, 0..1 each
-        float s_cloud = 0.0f, s_fog = 0.0f;
+        float s_cloud = 0.0f, s_fog = 0.0f, s_valley = 0.0f;
         // the sky images for the light from all round (SetSkyImages): ours (0 clear, 1 overcast) or the level's photo (-1)
         bool s_ours = true;
         float s_imageStops[2] = {-2.25f, -2.25f};   // by eye and by measure against the photo (Dec 4: shade and meadow within ~1/3 stop)
@@ -75,6 +75,8 @@ namespace IronHorizon::Sky
         s_imageStops[0] = clearStops;
         s_imageStops[1] = overcastStops;
     }
+
+    void SetValleyFog(float amount) { s_valley = AZ::GetClamp(amount, 0.0f, 1.0f); }
 
     void SetWeather(float cloud, float fog)
     {
@@ -213,11 +215,15 @@ namespace IronHorizon::Sky
                             // cloud greys the haze; fog thickens it and fills all the air
                             const float grey = (haze.GetX() + haze.GetY() + haze.GetZ()) / 3.0f;
                             haze = Mix(haze, AZ::Vector3(grey, grey, grey * 1.05f), AZ::GetMax(s_cloud, s_fog) * 0.8f);
+                            // valley fog: pale and bright in the morning light (water droplets scatter all colours alike)
+                            haze = Mix(haze, AZ::Vector3(grey, grey, grey) * 1.25f, s_valley * 0.7f);
                             fog->SetFogColor(haze);
-                            const float density = (s_tune.fogDensity >= 0 ? s_tune.fogDensity : s_base.fogDensity) * (1.0f + 1.5f * s_cloud) + 2.5f * s_fog;
-                            if (s_tune.fogDensity >= 0 || s_cloud > 0.0f || s_fog > 0.0f) fog->SetFogDensity(density);
-                            // a layer: haze only in the air near the ground, thinning upward, so the sky overhead stays clear
-                            const float top = s_fog > 0.05f ? 0.0f : s_tune.fogTop;
+                            const float density = (s_tune.fogDensity >= 0 ? s_tune.fogDensity : s_base.fogDensity) * (1.0f + 1.5f * s_cloud) + 2.5f * s_fog
+                                + 5.0f * s_valley;
+                            if (s_tune.fogDensity >= 0 || s_cloud > 0.0f || s_fog > 0.0f || s_valley > 0.0f) fog->SetFogDensity(density);
+                            // a layer: haze only in the air near the ground, thinning upward, so the sky overhead stays clear;
+                            // valley fog lies far lower (~300 ft over the valley floor), the line climbing out of it
+                            const float top = s_fog > 0.05f ? 0.0f : (s_valley > 0.02f ? AZ::Lerp(s_tune.fogTop, 90.0f, AZ::GetMin(1.0f, s_valley * 3.0f)) : s_tune.fogTop);
                             fog->SetEnableFogLayerShaderOption(top > 0);
                             if (top > 0)
                             {
