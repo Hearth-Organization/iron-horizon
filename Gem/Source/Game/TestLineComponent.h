@@ -201,6 +201,7 @@ namespace IronHorizon
         AZ::Entity* m_lake = nullptr;   // the lake's water (its level follows Weather::Lake)
         float m_lakeShown = 0.0f;
         int m_lakeState = 0;   // 0 open water, 1 ice, 2 snow on the ice
+        float m_iblClear = -2.25f, m_iblOvercast = -2.25f;   // our skies' brightness against the level's photo (ih_ibl), stops
         // the open lake's surface by the weather (Dec 4): ripples drift downwind, rougher in wind, pocked by rain
         float m_lakeWave[4] = {0, 0, 0, 0}, m_lakeWaveTime = 0, m_lakeCalm = -1;
         void UpdateLakeSurface(float dt);

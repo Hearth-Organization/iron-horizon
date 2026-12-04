@@ -101,6 +101,7 @@ namespace IronHorizon
             AZ_Printf("IronHorizon", "modules: %s", names.c_str());
         }
         void SkyTune(const AZ::ConsoleCommandContainer& a) { Run("ih_skytune", a); }
+        void IblCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ibl", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
@@ -171,6 +172,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
+        AZ_CONSOLEFREEFUNC("ih_ibl", IblCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_ibl <1 our skies | 0 the level's photo> [clear stops] [overcast stops]: the light from all round and what reflections show of the sky");
         AZ_CONSOLEFREEFUNC("ih_skytune", SkyTune, AZ::ConsoleFunctorFlags::Null,
             "ih_skytune <sunlight stops> [sky stops] [ambient stops]: brighter or darker than the time of day gives, by eye");
         AZ_CONSOLEFREEFUNC("ih_time", Time, AZ::ConsoleFunctorFlags::Null,
@@ -547,6 +550,15 @@ namespace IronHorizon
             Sky::TuneHaze(float(value), args.size() > 1 ? float(std::atof(args[1].c_str())) : 0.0f);
             m_skyDirty = true;
             m_skyWait = 0;
+        }
+        else if (name == "ih_ibl")
+        {
+            const auto at = [&](size_t i, float d) { return args.size() > i ? float(std::atof(args[i].c_str())) : d; };
+            m_iblClear = at(1, m_iblClear);
+            m_iblOvercast = at(2, m_iblOvercast);
+            Sky::SetSkyImages(value != 0, m_iblClear, m_iblOvercast);
+            m_skyDirty = true;
+            AZ_Printf("IronHorizon", "ih_ibl: %s skies, clear %+.2f stops, overcast %+.2f", value != 0 ? "our" : "the photo's", m_iblClear, m_iblOvercast);
         }
         else if (name == "ih_skytune")
         {

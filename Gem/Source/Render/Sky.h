@@ -24,6 +24,10 @@ namespace IronHorizon::Sky
     //! The weather (Game/Weather): cloud cover and fog, 0..1 each. Cloud dims and greys the sun, hides its disc, darkens
     //! the sky and thickens the haze; fog fills all the air. Applied at the next Apply.
     void SetWeather(float cloud, float fog);
+    //! The light from all round, and what reflections show of the sky (Dec 4): our own skies (Tools/make_sky_ibl.py: a
+    //! clear sky, and the CIE overcast sky under cloud) instead of the level's photo of a desert; `ours` false brings the
+    //! photo back. The extra stops match their brightness to the photo's (set by eye, ih_ibl). Applied at the next Apply.
+    void SetSkyImages(bool ours, float clearStops, float overcastStops);
     //! The sun's height above the horizon at that hour, in degrees (below zero at night).
     double SunElevation(double hours);
 } // namespace IronHorizon::Sky

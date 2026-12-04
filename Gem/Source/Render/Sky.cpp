@@ -12,6 +12,8 @@
 #include <AzCore/Math/MathUtils.h>
 #include <AzCore/Math/Quaternion.h>
 
+#include <AzCore/std/string/string.h>
+
 #include <cmath>
 
 namespace IronHorizon::Sky
@@ -33,6 +35,11 @@ namespace IronHorizon::Sky
         Tune s_tune;
         // the weather on top (Game/Weather): cloud cover and fog, 0..1 each
         float s_cloud = 0.0f, s_fog = 0.0f;
+        // the sky images for the light from all round (SetSkyImages): ours (0 clear, 1 overcast) or the level's photo (-1)
+        bool s_ours = true;
+        float s_imageStops[2] = {-2.25f, -2.25f};   // by eye and by measure against the photo (Dec 4: shade and meadow within ~1/3 stop)
+        int s_imageShown = -2;
+        AZStd::string s_photoSpecular, s_photoDiffuse;
 
         double Rad(double d) { return d * AZ::Constants::Pi / 180.0; }
 
@@ -60,6 +67,13 @@ namespace IronHorizon::Sky
         s_tune.light = light;
         s_tune.sky = sky;
         s_tune.ambient = ambient;
+    }
+
+    void SetSkyImages(bool ours, float clearStops, float overcastStops)
+    {
+        s_ours = ours;
+        s_imageStops[0] = clearStops;
+        s_imageStops[1] = overcastStops;
     }
 
     void SetWeather(float cloud, float fog)
@@ -101,6 +115,10 @@ namespace IronHorizon::Sky
             {
                 AZ::Render::ImageBasedLightComponentRequestBus::EventResult(
                     s_base.ambient, e.globalSky, &AZ::Render::ImageBasedLightComponentRequests::GetExposure);
+                AZ::Render::ImageBasedLightComponentRequestBus::EventResult(
+                    s_photoSpecular, e.globalSky, &AZ::Render::ImageBasedLightComponentRequests::GetSpecularImageAssetPath);
+                AZ::Render::ImageBasedLightComponentRequestBus::EventResult(
+                    s_photoDiffuse, e.globalSky, &AZ::Render::ImageBasedLightComponentRequests::GetDiffuseImageAssetPath);
             }
             s_base.kept = true;
         }
@@ -153,9 +171,29 @@ namespace IronHorizon::Sky
         // and dark at night.
         if (e.globalSky.IsValid())
         {
+            // which sky: ours, clear or (past about half cover) the overcast one; or the level's photo
+            const int image = s_ours ? (s_cloud > 0.55f ? 1 : 0) : -1;
+            if (image != s_imageShown)
+            {
+                static const char* const specular[2] = {"assets/sky/ihclear_iblglobalcm_iblspecular.exr.streamingimage",
+                                                        "assets/sky/ihovercast_iblglobalcm_iblspecular.exr.streamingimage"};
+                static const char* const diffuse[2] = {"assets/sky/ihclear_iblglobalcm_ibldiffuse.exr.streamingimage",
+                                                       "assets/sky/ihovercast_iblglobalcm_ibldiffuse.exr.streamingimage"};
+                const AZStd::string spec = image >= 0 ? AZStd::string(specular[image]) : s_photoSpecular;
+                const AZStd::string diff = image >= 0 ? AZStd::string(diffuse[image]) : s_photoDiffuse;
+                if (!spec.empty() && !diff.empty())
+                {
+                    AZ::Render::ImageBasedLightComponentRequestBus::Event(e.globalSky,
+                        &AZ::Render::ImageBasedLightComponentRequests::SetSpecularImageAssetPath, spec);
+                    AZ::Render::ImageBasedLightComponentRequestBus::Event(e.globalSky,
+                        &AZ::Render::ImageBasedLightComponentRequests::SetDiffuseImageAssetPath, diff);
+                }
+                s_imageShown = image;
+            }
             AZ::Render::ImageBasedLightComponentRequestBus::Event(e.globalSky,
                 &AZ::Render::ImageBasedLightComponentRequests::SetExposure,
-                s_base.ambient + stops * day - (1.0f - day) * 5.0f + s_tune.ambient - 0.7f * s_cloud);
+                s_base.ambient + stops * day - (1.0f - day) * 5.0f + s_tune.ambient - 0.7f * s_cloud +
+                    (image >= 0 ? s_imageStops[image] : 0.0f));
         }
         const float strength = std::pow(2.0f, stops * day);
 
