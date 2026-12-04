@@ -44,4 +44,5 @@ ShaderResourceGroup TerrainMaterialSrg : SRG_PerMaterial
     float m_ihSnow;
     float m_ihAutumn;
     float m_ihWet;      // how wet the ground is (rain), 0-1
+    float m_ihSnowLine; // m: above here the ground lies under snow (the freezing level)
 }

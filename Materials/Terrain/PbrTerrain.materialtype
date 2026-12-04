@@ -171,6 +171,17 @@
                         "type": "ShaderInput",
                         "id": "m_ihWet"
                     }
+                },
+                {
+                    "id": "ihSnowLine",
+                    "displayName": "Snow line (Iron Horizon)",
+                    "description": "Height above which snow lies, m (the freezing level, set by the game's weather)",
+                    "type": "Float",
+                    "defaultValue": 100000.0,
+                    "connection": {
+                        "type": "ShaderInput",
+                        "id": "m_ihSnowLine"
+                    }
                 }
             ]
         }

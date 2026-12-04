@@ -1714,7 +1714,9 @@ namespace IronHorizon
             const auto ends = [](float now, float was) { return (now == 0.0f || now == 1.0f) && now != was; };
             // and how wet it is (Dec 4: rain darkens the soil, makes it shine, and stands in puddles on the flats)
             const float wet = std::round(m_sky.Wetness() * 10.0f) / 10.0f;
-            if (std::abs(straw - m_groundAutumn) > 0.1f || std::abs(snow - m_groundSnow) > 0.1f || wet != m_groundWet ||
+            // and the snow line on the mountains, in 50 m steps (only where there's ground that high: up to ~3,500 ft)
+            const float snowLine = AZ::GetClamp(std::round(m_sky.FreezingLevel() / 50.0f) * 50.0f, -100.0f, 1500.0f);
+            if (std::abs(straw - m_groundAutumn) > 0.1f || std::abs(snow - m_groundSnow) > 0.1f || wet != m_groundWet || snowLine != m_groundSnowLine ||
                 ends(straw, m_groundAutumn) || ends(snow, m_groundSnow))
             {
                 if (!s_terrainMaterial)
@@ -1741,17 +1743,20 @@ namespace IronHorizon
                     {
                         const auto wetIndex = s_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihWet"});
                         if (wetIndex.IsValid()) s_terrainMaterial->SetPropertyValue(wetIndex, wet);
+                        const auto lineIndex = s_terrainMaterial->FindPropertyIndex(AZ::Name{"settings.ihSnowLine"});
+                        if (lineIndex.IsValid()) s_terrainMaterial->SetPropertyValue(lineIndex, snowLine >= 1500.0f ? 100000.0f : snowLine);
                         s_terrainMaterial->SetPropertyValue(snowIndex, snow);
                         s_terrainMaterial->SetPropertyValue(strawIndex, straw);
                         const auto t0 = std::chrono::steady_clock::now();
                         s_terrainMaterial->Compile();
                         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-                        AZ_Printf("IronHorizon", "ground: straw %.2f, snow %.2f, wet %.1f (%.1f ms)", straw, snow, wet, ms);
+                        AZ_Printf("IronHorizon", "ground: straw %.2f, snow %.2f, wet %.1f, snow line %.0f ft (%.1f ms)", straw, snow, wet, snowLine * 3.281f, ms);
                     }
                 }
                 m_groundAutumn = straw;
                 m_groundSnow = snow;
                 m_groundWet = wet;
+                m_groundSnowLine = snowLine;
             }
         }
         // the time of day: the clock runs at m_hourRate; the sky is worked out again a few times a second at most

@@ -79,6 +79,8 @@ namespace IronHorizon
         void SetClock(double day, double hours) { m_dayOfYear = day; m_hours = hours; }
         //! the air temperature now, deg C (season, time of day, cloud; a snowfall's air is at or below freezing)
         float Temperature() const { return m_temp; }
+        //! the height the air's at freezing, m (the temperature's for the line, ~330 ft up; ~6.5 C colder a km higher)
+        float FreezingLevel() const { return 100.0f + m_temp / 0.0065f; }
         //! ice on the lake, m (it grows as the square root of the cold it's had, as real lake ice does, and melts back)
         float LakeIce() const { return m_ice; }
         void SetLakeIce(float metres) { m_ice = AZStd::max(0.0f, metres); }

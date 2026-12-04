@@ -167,7 +167,7 @@ float IH_AutumnAmount() { return saturate(TerrainMaterialSrg::m_ihAutumn); }
 
 // The ground's colour for the season: green grass turns to straw in autumn; snow settles on the flatter ground first
 // (in patches as it starts and as it melts), then covers all but the steep rock.
-void IH_Season(inout float3 albedo, inout float roughness, float3 normal, float2 position)
+void IH_Season(inout float3 albedo, inout float roughness, float3 normal, float2 position, float height)
 {
     float autumn = IH_AutumnAmount();
     if (autumn > 0.0)
@@ -188,7 +188,9 @@ void IH_Season(inout float3 albedo, inout float roughness, float3 normal, float2
         roughness = lerp(roughness, 0.32, wet * 0.7);
         roughness = lerp(roughness, 0.04, puddle);
     }
-    float snow = IH_SnowAmount();
+    // the snow line (Dec 4): the air cools ~3.6 F every 1,000 ft up, so the peaks hold snow while the valley's green or
+    // wet; above the freezing level the ground's white, fading in over ~500 ft
+    float snow = max(IH_SnowAmount(), saturate((height - TerrainMaterialSrg::m_ihSnowLine) / 150.0) * 0.95);
     if (snow > 0.0)
     {
         float flat = smoothstep(0.55, 0.85, normal.z);
@@ -244,7 +246,7 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
         float3 blendedColor = lerp(detailSurface.m_color, macroColor, detailFactor);
         float blendedSpecularF0 = lerp(detailSurface.m_specularF0 * 0.7, macroSpecularF0, detailFactor);
         float blendedRoughness = lerp(detailSurface.m_roughness, macroRoughness, detailFactor);
-        IH_Season(blendedColor, blendedRoughness, macroNormal, surface.position.xy);
+        IH_Season(blendedColor, blendedRoughness, macroNormal, surface.position.xy, surface.position.z);
         surface.SetAlbedoAndSpecularF0(blendedColor, blendedSpecularF0, detailSurface.m_metalness * (1.0 - detailFactor));
 
         surface.roughnessLinear = blendedRoughness;
@@ -258,7 +260,7 @@ ForwardPassOutput TerrainPBR_MainPassPS(VSOutput input)
     {
         surface.normal = macroNormal;
         float seasonRoughness = macroRoughness;
-        IH_Season(macroColor, seasonRoughness, macroNormal, surface.position.xy);
+        IH_Season(macroColor, seasonRoughness, macroNormal, surface.position.xy, surface.position.z);
         surface.SetAlbedoAndSpecularF0(macroColor, macroSpecularF0, macroMetalness);
         surface.roughnessLinear = seasonRoughness;
         surface.CalculateRoughnessA();
