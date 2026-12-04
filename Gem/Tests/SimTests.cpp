@@ -8,6 +8,7 @@
 #include "Sim/Ground.h"
 #include "Sim/Cover.h"
 #include "Sim/Ponds.h"
+#include "Sim/Industry.h"
 
 #include <cmath>
 #include <cstdio>
@@ -627,6 +628,46 @@ int main()
         Check(shallow.TailPosition() > 3550, "water just under the rail head: the train wades through", shallow.TailPosition());
         Check(deep.HeadPosition() < 3500 && deep.Speed() < 0.1, "6 in over the rail: the diesel's motors cut out and it coasts to a stand in the water",
               deep.HeadPosition());
+    }
+
+    // ---- Industries: a quarry loads hoppers, a plant empties them (Dec 4) ----
+    {
+        TrackSpline flat({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
+        Train train(flat);
+        train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        for (int c = 0; c < 5; ++c) train.AddCar(CoveredHopper(false));
+        train.AddCar(Boxcar(false));   // not a hopper: the chute passes it by
+        train.PlaceAt(2000);
+        Industry quarry{"Granite quarry", "crushed stone", true, 1500.0, 458.0, 2.0e6, 4.0e6, 83.0};
+        const double before = train.TotalMass() + quarry.stock;
+        double t = 0;
+        int spotted = 0;
+        // spot each car in turn: move the train so the car's under the chute (here, by placing it), let it fill
+        for (double next = NextSpot(quarry, train); next > -1e8 && t < 7200; next = NextSpot(quarry, train))
+        {
+            train.PlaceAt(next);
+            ++spotted;
+            Spotting s;
+            for (int k = 0; k < 20000 && !s.done; ++k) { s = Work(quarry, train, 0.1); t += 0.1; }
+        }
+        Check(spotted == 5, "the quarry loads each of the five hoppers in turn, not the boxcar", spotted);
+        bool full = true;
+        for (const auto& car : train.Cars()) if (car.spec.bulk) full = full && car.spec.loadMass >= car.spec.capacity - 1.0;
+        Check(full, "every hopper leaves full (110 tons each)");
+        Check(t > 5 * 200 && t < 5 * 260, "about 4 minutes a car under the chute (s for five)", t);
+        Check(std::fabs(train.TotalMass() + quarry.stock - before - 83.0 * t) < 1000.0, "what goes into the cars came off the pile (and the crusher kept going)");
+        Industry plant{"Ready-mix plant", "crushed stone", false, 1500.0, 300.0, 0.0, 1.0e6, 11.0};
+        t = 0;
+        for (double next = NextSpot(plant, train); next > -1e8 && t < 7200; next = NextSpot(plant, train))
+        {
+            train.PlaceAt(next);
+            Spotting s;
+            for (int k = 0; k < 20000 && !s.done; ++k) { s = Work(plant, train, 0.1); t += 0.1; }
+        }
+        bool empty = true;
+        for (const auto& car : train.Cars()) if (car.spec.bulk) empty = empty && car.spec.loadMass <= 1.0;
+        Check(empty, "the plant empties every hopper");
+        Check(plant.stock > 4.0e5 && plant.stock < 5.5e5, "and has the stone in its bins, less what it's used (t)", plant.stock / 907.2);
     }
 
     // ---- Snow on the track (Dec 4) ----

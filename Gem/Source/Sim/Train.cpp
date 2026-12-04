@@ -511,6 +511,7 @@ namespace IronHorizon::Sim
         car.length = 17.4;
         car.emptyMass = 31000;
         car.loadMass = loaded ? 85000 : 0;
+        car.capacity = 85000;
         car.brakeRatio = 0.085;
         return car;
     }
@@ -547,6 +548,8 @@ namespace IronHorizon::Sim
         car.length = 18.0;
         car.emptyMass = 29000;
         car.loadMass = loaded ? 100000 : 0;
+        car.capacity = 100000;       // 110 short tons (a 286,000 lb car)
+        car.bulk = true;
         car.brakeRatio = 0.085;
         return car;
     }

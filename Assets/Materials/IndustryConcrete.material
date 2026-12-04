@@ -1,0 +1,15 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.78,
+            0.76,
+            0.72,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/concrete_basecolor.png"
+    }
+}

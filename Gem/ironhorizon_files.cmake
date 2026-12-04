@@ -27,6 +27,8 @@ set(FILES
     Source/Sim/Track.cpp
     Source/Sim/Ground.cpp
     Source/Sim/Ground.h
+    Source/Sim/Industry.cpp
+    Source/Sim/Industry.h
     Source/Sim/Ponds.cpp
     Source/Sim/Ponds.h
     Source/Sim/Railway.cpp

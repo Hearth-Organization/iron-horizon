@@ -28,6 +28,8 @@ namespace IronHorizon::Sim
         double length = 15.5;        // over the couplers, m
         double emptyMass = 30000;    // kg
         double loadMass = 0;         // kg of cargo
+        double capacity = 0;         // kg it can carry (0: it carries nothing loose)
+        bool bulk = false;           // a hopper: loaded from a chute, emptied through its gates
         int axles = 4;
         double frontalDrag = 1.0;    // Cd x area, m² (the lead unit gets more)
         double brakeRatio = 0.09;    // brake shoe force at full service, as a share of gross rail load (US NBR)
@@ -141,6 +143,7 @@ namespace IronHorizon::Sim
         void Step(double dt, const Controls& controls, const Weather& weather = {});
 
         const std::vector<Car>& Cars() const { return m_cars; }
+        std::vector<Car>& Cars() { return m_cars; }   // (industries load and unload cars in place)
         double Speed() const { return m_cars.empty() ? 0 : m_cars.front().speed; }  // the lead unit's
         double HeadPosition() const { return m_cars.empty() ? 0 : m_cars.front().position; }
         double TotalMass() const;

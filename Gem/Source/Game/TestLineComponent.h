@@ -24,6 +24,7 @@
 #include "../Sim/Train.h"
 #include "../Sim/Signals.h"
 #include "../Sim/Railway.h"
+#include "../Sim/Industry.h"
 #include "../Debug/GameBridge.h"
 #include "Content.h"
 #include "GroundPatch.h"
@@ -121,6 +122,13 @@ namespace IronHorizon
         AZStd::string m_commandPlace;
         double m_commandTarget = 0, m_commandTime = 0, m_commandFrom = 0;
         size_t m_commandCuts = 0;
+        // the industries (Dec 4): a quarry on West yard track 2 loads hoppers, a ready-mix plant on the summit siding
+        // empties them (Sim::Industry); Load spots the train car by car
+        struct IndustrySite { Sim::Industry sim; int siding = 0; double along = 0.5; };
+        AZStd::vector<IndustrySite> m_industries;
+        int m_commandSite = -1, m_commandWorked = 0;
+        double IndustrySpot(const IndustrySite& site) const;   // the chute or pit, m along the train's route
+        void BuildIndustries();
         Sim::AutoDriver m_playerDriver;    // the autopilot for the player's train (keeps the speed limits and signals)
         bool m_easyBack = false, m_dialDrag = false, m_cursorShown = false;
         float m_hudW = 1920.0f;
