@@ -57,6 +57,10 @@ mow = np.where(dist >= 18, 1.0, np.where(dist <= 14, 0.4, 0.4 + 0.6 * (dist - 14
 mow = np.where(dist < 4.5, 0.0, np.where(dist < 6.5, mow * (dist - 4.5) / 2.0, mow))   # none on the ballast, thin on the shoulder
 sys.path.insert(0, str(ROOT / "Tools"))
 import make_crossings as mc  # noqa: E402
+import make_world as mw  # noqa: E402
+for px, py, pr, pz in mw.PADS:   # the engine terminal's level ground: gravel, no tall grass
+    padd = np.hypot(X - px, Y - py)
+    mow = np.where(padd < pr, 0.0, np.where(padd < pr + 15, np.minimum(mow, 0.4), mow))
 rp, rh = mc.road_points()
 if len(rp):   # none on the crossing roads, short on their shoulders
     rd, ri = cKDTree(rp).query(np.stack([X.ravel(), Y.ravel()], 1), distance_upper_bound=40.0)

@@ -84,6 +84,13 @@ def fields(h, lo, cell, pts):
     density = smooth((TREE_LINE[1] - h) / (TREE_LINE[1] - TREE_LINE[0]))
     density *= smooth((0.95 - slope) / 0.25)
     density *= smooth((dist - 20.0) / 15.0)
+    global ROAD_CLEAR
+    for px, py, pr, pz in mw.PADS:                                    # the engine terminal's level ground
+        GXp, GYp = np.meshgrid(xs, ys)
+        pad = smooth((np.hypot(GXp - px, GYp - py) - pr) / 20.0)
+        density *= pad
+        ROAD_CLEAR = pad.astype(np.float32) if ROAD_CLEAR is None else ROAD_CLEAR * pad
+        del GXp, GYp
     import make_crossings as mc                                       # the crossing roads' own clearings
     rp, rh = mc.road_points()
     if len(rp):
@@ -92,8 +99,8 @@ def fields(h, lo, cell, pts):
         ri = np.minimum(ri, len(rh) - 1)
         del GX, GY
         density *= smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 6.0) / 10.0)
-        global ROAD_CLEAR
-        ROAD_CLEAR = smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 2.5) / 3.0).astype(np.float32)
+        roadclear = smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 2.5) / 3.0).astype(np.float32)
+        ROAD_CLEAR = roadclear if ROAD_CLEAR is None else ROAD_CLEAR * roadclear
     density *= smooth((-inside - 12.0) / 25.0) * (inside < 0)
     density *= smooth((clear + 0.36 + edge * 0.10) / 0.12)          # meadows and clearings (about one tenth), ragged edges
     density *= np.where(h < LOW_MEADOW, smooth((h - 1.0) / 6.0), 1.0)   # the wet valley floor stays open grass

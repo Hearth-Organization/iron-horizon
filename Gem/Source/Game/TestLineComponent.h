@@ -239,6 +239,10 @@ namespace IronHorizon
         void LayLineside();
         // the line's bridges (Tools/make_bridges.py, Sim/BridgeData.h): spans, their decks and walkways, piers, abutments
         void LayBridges();
+        // the engine terminal by the west valley yard (Tools/make_terminal.py): the turntable, two roundhouses, their
+        // stall tracks and the lead, an engine standing in every stall
+        void LayTerminal();
+        AZStd::vector<AZStd::unique_ptr<Sim::TrackSpline>> m_terminalTracks;
         // on a loop: a train wholly past the join is moved back a lap (its distances stay within one lap)
         void WrapLap(Sim::Train& train);
         void UpdateDetectors();

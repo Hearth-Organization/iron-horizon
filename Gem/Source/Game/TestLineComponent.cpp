@@ -1129,6 +1129,7 @@ namespace IronHorizon
         }
         LayTurnouts();
         LayBridges();
+        LayTerminal();
         LayCrossings();
         LayLineside();
         if (m_geometry) PostSpeedBoards();
@@ -1568,6 +1569,94 @@ namespace IronHorizon
             }
         }
         AZ_Printf("IronHorizon", "Bridges: %d, %d spans, %d piers", BD::BridgeCount, spans, piers);
+    }
+
+    void TestLineComponent::LayTerminal()
+    {
+        // On the level terrace cut south of the west valley yard (Tools/make_world.py PADS): a 120 ft turntable, two
+        // seven-stall roundhouses fanned round it, a paved track into every stall with an engine standing on it, and the
+        // lead out to the yard. Stalls are 7.5 degrees apart (Tools/make_terminal.py STALL_ANGLE).
+        const AZ::Vector3 centre(-7300.0f, 5420.0f, 0.0f);
+        const float stall = AZ::DegToRad(7.5f);
+        const float ttR = 18.29f;
+        auto model = [](const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/models/terminal/%s/%s.fbx.azmodel", l.c_str(), l.c_str());
+        };
+        auto at = [&centre](float angle, float r, float z = 0.0f)
+        {
+            return centre + AZ::Vector3(std::cos(angle) * r, std::sin(angle) * r, z);
+        };
+        auto turned = [&centre](float angle)
+        {
+            return AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(angle), centre);
+        };
+        const Sim::TrackPreset* street = Sim::FindPreset("street");
+        const Sim::TrackPreset* yard = Sim::FindPreset("yard");
+        m_terminalTracks.clear();
+        auto lay = [&](const AZ::Vector3& a, const AZ::Vector3& b, const Sim::TrackPreset* kind, int bed = 1)
+        {
+            m_terminalTracks.push_back(AZStd::make_unique<Sim::TrackSpline>(std::vector<Sim::Vec3>{
+                {a.GetX(), a.GetY(), a.GetZ()}, {(a.GetX() + b.GetX()) * 0.5, (a.GetY() + b.GetY()) * 0.5, (a.GetZ() + b.GetZ()) * 0.5},
+                {b.GetX(), b.GetY(), b.GetZ()}}));
+            const Sim::TrackSpline& t = *m_terminalTracks.back();
+            LayTrack(t, 0.0, t.Length(), kind ? kind->spec : m_plan.main, m_trackPieces, bed);
+            return t.Length();
+        };
+
+        // the turntable, lined for the lead (north, toward the yard), its bridge's rails on it
+        const float lead = AZ::Constants::HalfPi;
+        m_trackQueue.push_back({model("TurntablePit"), "assets/materials/terminalconcrete.azmaterial", turned(0.0f)});
+        m_trackQueue.push_back({model("TurntableBridge"), "assets/materials/turntablesteel.azmaterial", turned(lead)});
+        m_trackQueue.push_back({model("TurntableCab"), "assets/materials/terminalglass.azmaterial", turned(lead)});
+        lay(at(lead + AZ::Constants::Pi, ttR - 0.3f), at(lead, ttR - 0.3f), yard, 2);   // rails on the bridge's own ties
+        // the lead: from the turntable north to the yard's south track, ending at a bumping post short of it
+        lay(at(lead, ttR + 0.1f), at(lead, 112.0f), yard);
+        {
+            const AZ::Vector3 end = at(lead, 108.0f);
+            const AZ::Transform bump = AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(lead + AZ::Constants::Pi), end);
+            m_trackQueue.push_back({"assets/models/turnouts/bumpersteel/bumpersteel.fbx.azmodel", "assets/materials/trackrails.azmaterial", bump});
+            m_trackQueue.push_back({"assets/models/turnouts/bumperblock/bumperblock.fbx.azmodel", "assets/materials/bumperblockred.azmaterial", bump});
+        }
+
+        // two roundhouses: seven stalls each, fanned to the south-west and the south-east
+        int engines = 0;
+        for (const float first : {AZ::DegToRad(200.0f), AZ::DegToRad(285.0f)})
+        {
+            for (int k = 0; k < 7; ++k)
+            {
+                const float a = first + k * stall;
+                const AZ::Transform tm = turned(a);
+                m_trackQueue.push_back({model("StallBrick"), "assets/materials/terminalbrick.azmaterial", tm});
+                m_trackQueue.push_back({model("StallRoof"), "assets/materials/terminalroof.azmaterial", tm});
+                m_trackQueue.push_back({model("StallWindows"), "assets/materials/terminalglass.azmaterial", tm});
+                m_trackQueue.push_back({model("StallDoors"), "assets/materials/terminaldoors.azmaterial", tm});
+                m_trackQueue.push_back({model("StallFloor"), "assets/materials/terminalconcrete.azmaterial", tm});
+                if (k == 6) m_trackQueue.push_back({model("StallEndWall"), "assets/materials/terminalbrick.azmaterial", tm});
+                lay(at(a, ttR + 0.1f), at(a, 64.0f), street);
+                // an engine in the stall, nose in, its middle 13 m inside the doors: road diesels and the big steamer
+                const AZ::Transform loco = AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(a), at(a, 33.0f + 13.0f));
+                auto part = [&](const char* name, const char* material, float x)
+                {
+                    m_trackQueue.push_back({AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", name, name),
+                        AZStd::string::format("assets/materials/%s.azmaterial", material), loco * AZ::Transform::CreateTranslation(AZ::Vector3(x, 0, 0))});
+                };
+                if ((k + (first > 4.0f ? 1 : 0)) % 3 == 2)
+                {
+                    for (const char* n : {"steambody", "steamsmokebox", "steamrods", "steamglass"}) part(n, n, 0.0f);
+                }
+                else
+                {
+                    for (const char* n : {"dieselbody", "dieselstripe", "dieselframe", "dieselgrille", "dieselglass"}) part(n, n, 0.0f);
+                    part("dieseltruck", "stocktruck", 7.1f);
+                    part("dieseltruck", "stocktruck", -7.1f);
+                }
+                ++engines;
+            }
+        }
+        AZ_Printf("IronHorizon", "Engine terminal: turntable, 2 roundhouses, %d engines", engines);
     }
 
     void TestLineComponent::ShowSwitchTargets()

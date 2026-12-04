@@ -445,6 +445,7 @@ class Mountain:
             h = np.where(bridged, np.minimum(h, nat), h)
         h = lake_bed(P, h, dist, bridged)
         h = road_beds(P, h)
+        h = pads(P, h)
         return h, dist, z, st
 
 
@@ -452,6 +453,20 @@ class Mountain:
 
 _ROADS = None
 _BRIDGES = None
+
+# Level ground for the engine terminal beside the west valley yard (the owner, Dec 4: "make me a train yard that we
+# start out at with a few roundhouses filled with each locomotive"): the turntable and its roundhouses stand on it.
+# (centre x, y, radius m, height m); the edge blends back to the ground over 50 m.
+PADS = [(-7300.0, 5420.0, 100.0, -0.75)]   # cut into the foot of the hill south of the yard, a terrace
+
+
+def pads(P, h):
+    for x, y, r, z in PADS:
+        d = np.hypot(P[:, 0] - x, P[:, 1] - y)
+        w = np.clip((r + 50.0 - d) / 50.0, 0, 1)
+        w = w * w * (3 - 2 * w)
+        h = h + (z - h) * w
+    return h
 
 
 def bridge_spans():
@@ -774,7 +789,8 @@ def heightmap_grid(pts, pixels=HEIGHTMAP_PIXELS):
     block = 480.0 * 4
     lo = np.floor((pts[:, :2].min(0) - 2400) / block) * block
     hi = np.ceil((pts[:, :2].max(0) + 2400) / block) * block
-    return lo, hi - lo, float(hi[0] - lo[0]) / pixels
+    size = float((hi - lo).max())                 # square: the image is square, so its cells are too
+    return lo, np.array([size, size]), size / pixels
 
 
 def terrain_surface(P, m, spans, pts):
