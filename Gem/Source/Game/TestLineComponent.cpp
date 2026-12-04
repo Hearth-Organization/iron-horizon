@@ -8,6 +8,7 @@
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
 #include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
+#include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
@@ -720,6 +721,14 @@ namespace IronHorizon
             if (auto pipeline = scene->GetDefaultRenderPipeline())
             {
                 pipeline->SetActiveAAMethod("TAA");
+            }
+            // and no MSAA under it (Dec 4: the pipeline asset's 2x MSAA stayed on beneath TAA, doubling the depth
+            // and lighting work at 1440p for no gain)
+            if (auto* rpi = AZ::RPI::RPISystemInterface::Get())
+            {
+                AZ::RHI::MultisampleState single;
+                single.m_samples = 1;
+                rpi->SetApplicationMultisampleState(single);
             }
             if (auto* meshes = scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>())
             {
