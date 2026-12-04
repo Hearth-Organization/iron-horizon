@@ -147,6 +147,21 @@ namespace IronHorizon
         const float sun = 1.0e-7f * 60.0f * m_drying * (1.0f - m_cloud);
         const float draw = m_lakeDraw / LakeArea;
         SetLake(m_lake + (in - spill - sun - draw) * float(dt));
+        // lightning in a thunderstorm (Dec 4): a strike every half minute to a couple of minutes, 1 to 10 km off; the flash
+        // lights the sky at once, the thunder comes later, ~3 s a km (sound's speed), quieter the farther it was
+        if (m_rain > 0.7f && m_cloud > 0.9f)
+        {
+            m_nextStrike -= float(dt);
+            if (m_nextStrike <= 0.0f)
+            {
+                m_autoSeed = m_autoSeed * 1664525u + 1013904223u;
+                const float km = 1.0f + 9.0f * Hash(m_autoSeed) * Hash(m_autoSeed ^ 0x9e3779b9u);
+                m_flash = 1.0f / (0.6f + km * 0.15f);
+                m_rumbles.push_back({m_clock + km / 0.343, AZStd::min(1.0f, 1.6f / km)});
+                m_nextStrike = 25.0f + 90.0f * Hash(m_autoSeed * 7u + 3u);
+            }
+        }
+        m_flash = AZStd::max(0.0f, m_flash - float(dt) * 4.0f);
         // the wind: eases to the weather's over a minute or so, gusting (gusts ~40% over the mean, as real wind does), its
         // direction wandering slowly
         m_clock += dt;
@@ -160,6 +175,20 @@ namespace IronHorizon
             m_sentCloud = m_cloud;
             m_sentFog = m_fog;
             return true;
+        }
+        return false;
+    }
+
+    bool Weather::TakeThunder(float& loudness)
+    {
+        for (size_t i = 0; i < m_rumbles.size(); ++i)
+        {
+            if (m_rumbles[i].at <= m_clock)
+            {
+                loudness = m_rumbles[i].loudness;
+                m_rumbles.erase(m_rumbles.begin() + i);
+                return true;
+            }
         }
         return false;
     }
@@ -225,11 +254,20 @@ namespace IronHorizon
         m_lastScreen = time;
         // frost grows over a couple of minutes of snow, and thaws over a few once it stops
         m_frost = m_snow > 0.2f ? AZStd::min(1.0f, m_frost + dt * m_snow / 120.0f) : AZStd::max(0.0f, m_frost - dt / 240.0f);
-        if (!scene || !m_lens || (m_rain < 0.02f && m_frost < 0.02f)) return;
+        if (!scene || ((!m_lens || (m_rain < 0.02f && m_frost < 0.02f)) && m_flash < 0.01f)) return;
         AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(scene);
         if (!draw) return;
         AZStd::vector<AZ::Vector3> verts;
         AZStd::vector<AZ::Color> colours;
+        // a lightning flash: the whole scene lit blue-white for a moment, flickering (a strike is several strokes)
+        if (m_flash > 0.01f)
+        {
+            const float flicker = m_flash * (0.6f + 0.4f * float(std::sin(time * 60.0)));
+            const AZ::Color c(0.85f, 0.88f, 1.0f, AZ::GetClamp(flicker * 0.55f, 0.0f, 0.6f));
+            verts.push_back(AZ::Vector3(0, 0, 0)); verts.push_back(AZ::Vector3(1, 0, 0)); verts.push_back(AZ::Vector3(1, 1, 0));
+            verts.push_back(AZ::Vector3(0, 0, 0)); verts.push_back(AZ::Vector3(1, 1, 0)); verts.push_back(AZ::Vector3(0, 1, 0));
+            for (int k = 0; k < 6; ++k) colours.push_back(c);
+        }
         // screen units: y 0..1 down, x 0..1 across; circles are made round with the aspect
         auto tri = [&](float ax, float ay, float bx, float by, float cx, float cy, const AZ::Color& ca, const AZ::Color& cb, const AZ::Color& cc)
         {

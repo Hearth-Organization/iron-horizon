@@ -101,6 +101,13 @@ namespace IronHorizon
         m_hiss = Add("hiss.wav", true);
         m_brakes = Add("brakes.wav", true);
         m_country = Add("country.wav", true);
+        m_rainLight = Add("rain_light.wav", true);
+        m_rainHeavy = Add("rain_heavy.wav", true);
+        m_windStrong = Add("wind_strong.wav", true);
+        m_thunder = int(m_voices.size());
+        Add("thunder1.wav", false);
+        Add("thunder2.wav", false);
+        Add("thunder3.wav", false);
         int found = 0;
         for (const Voice& v : m_voices) found += v.asset.GetId().IsValid() ? 1 : 0;
         AZ_Printf("IronHorizon", "sound: %d of %zu voices have their sound", found, m_voices.size());
@@ -177,7 +184,7 @@ namespace IronHorizon
 
     void Sound::Shot(int first, int count, float volume)
     {
-        int& next = first == m_chuff ? m_nextChuff : m_nextJoint;
+        int& next = first == m_chuff ? m_nextChuff : (first == m_thunder ? m_nextThunder : m_nextJoint);
         const int index = first + next;
         next = (next + 1) % count;
         if (index < 0 || index >= int(m_voices.size()))
@@ -196,6 +203,12 @@ namespace IronHorizon
         MiniAudio::MiniAudioPlaybackRequestBus::Event(id, &MiniAudio::MiniAudioPlaybackRequests::Play);
     }
 
+    void Sound::Thunder(float loudness)
+    {
+        if (!Running() || m_thunder < 0) return;
+        Shot(m_thunder, 3, AZ::GetClamp(loudness, 0.05f, 1.0f));
+    }
+
     void Sound::Update(float dt, const State& s)
     {
         if (!Running())
@@ -209,6 +222,10 @@ namespace IronHorizon
 
         // the country: always there, a little lower as the train gets loud near you
         Loop(m_country, 0.55f - 0.2f * near * AZ::GetMin(1.0f, float(speed / 20.0)));
+        // the weather: rain on everything (the light hiss fading into the heavy roar), a strong wind roaring in the trees
+        Loop(m_rainLight, AZ::GetClamp(s.rain * 2.2f, 0.0f, 1.0f) * (1.0f - AZ::GetClamp((s.rain - 0.5f) * 2.0f, 0.0f, 1.0f)) * 0.6f);
+        Loop(m_rainHeavy, AZ::GetClamp((s.rain - 0.35f) * 1.5f, 0.0f, 1.0f) * 0.8f);
+        Loop(m_windStrong, AZ::GetClamp((s.wind - 6.0f) / 12.0f, 0.0f, 1.0f) * 0.7f);
 
         // steam: a beat at every quarter turn of the drivers, for each engine; the beat drifts between the two
         if (s.steam)

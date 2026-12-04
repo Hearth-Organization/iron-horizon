@@ -2027,7 +2027,11 @@ namespace IronHorizon
         // the stack is near the front of a steam engine, the prime mover in the middle of a diesel: near enough
         s.distance = cam.GetTranslation().GetDistance(loco.GetTranslation());
         s.inCab = m_view == View::Cab;
+        s.rain = m_sky.Rain();
+        s.wind = m_sky.Wind();
         m_sound.Update(dt, s);
+        float thunder = 0.0f;
+        while (m_sky.TakeThunder(thunder)) m_sound.Thunder(thunder);
     }
 
     void TestLineComponent::UpdateCamera(float dt)

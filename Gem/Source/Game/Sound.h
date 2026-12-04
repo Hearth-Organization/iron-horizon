@@ -30,7 +30,11 @@ namespace IronHorizon
             int engines = 1;           // sets of cylinders (a 4-8-8-4 has two)
             float distance = 0;        // the camera from the engine, m
             bool inCab = false;
+            float rain = 0;            // 0..1 falling
+            float wind = 0;            // m/s
         };
+        //! a clap of thunder (0..1 loud)
+        void Thunder(float loudness);
 
         ~Sound();
         void Start();
@@ -55,7 +59,8 @@ namespace IronHorizon
 
         AZStd::vector<Voice> m_voices;
         int m_chuff = -1, m_whistle = -1, m_horn = -1, m_idle = -1, m_run = -1, m_rail = -1, m_joint = -1, m_bell = -1,
-            m_hiss = -1, m_brakes = -1, m_country = -1;
+            m_hiss = -1, m_brakes = -1, m_country = -1, m_rainLight = -1, m_rainHeavy = -1, m_windStrong = -1, m_thunder = -1;
+        int m_nextThunder = 0;
         static constexpr int Chuffs = 8, Joints = 4;   // one-shots overlap: a few voices of each, taken in turn
         int m_nextChuff = 0, m_nextJoint = 0;
         double m_beat[2] = {0, 0.37};              // each engine's beat, in quarter turns of the drivers

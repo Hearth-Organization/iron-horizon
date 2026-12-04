@@ -17,6 +17,11 @@ Everything is built up from noise, tones and decays the way the real sound is ma
 - hiss: a standing steam engine's quiet hiss (blower, air pump). A loop.
 - brakes: brake shoes squealing as the train slows to a stop. A loop.
 - country: the world around: wind in the grass and trees, birds now and then. A loop.
+- rain_light, rain_heavy: rain on the ground, leaves and the train: countless tiny ticks (each drop a click that rings
+  briefly) over a hiss; heavy rain is denser and lower. Loops.
+- wind_strong: a strong gusty wind roaring in the trees, with whistles round the train. A loop.
+- thunder1-3: thunder: a crack (near) or none (far), then a long rolling rumble as the sound comes back from the hills,
+  a few seconds. Played after each lightning flash, delayed by its distance (sound travels ~1,100 ft a second).
 
 Mono, 44.1 kHz, 16 bit. Loops are crossfaded end into start so they run without a click.
 """
@@ -238,6 +243,48 @@ def country():
     return norm(loop(norm(wind, 0.5) + birds, 1.0), 0.6)
 
 
+def rain(density, lo, hi):
+    seconds = 12.0
+    tt = t(seconds)
+    n = len(tt)
+    ticks = np.zeros(n)
+    count = int(density * seconds)
+    idx = rng.integers(0, n - 400, count)
+    amp = rng.uniform(0.2, 1.0, count) ** 2
+    for i, a in zip(idx, amp):
+        ticks[i] += a
+    # each drop rings briefly (a leaf, a puddle, the ballast): a short decaying band
+    ring = np.exp(-np.arange(300) / 40.0) * np.sin(np.arange(300) * 2 * np.pi * 2400 / RATE)
+    ticks = np.convolve(ticks, ring, mode="same")
+    bed = band(noise(seconds), lo, hi) * 0.6
+    return norm(loop(band(ticks, 600, 9000) * 0.5 + bed, 1.0), 0.7)
+
+
+def wind_strong():
+    seconds = 20.0
+    tt = t(seconds)
+    gust = np.clip(0.6 + 0.6 * low(noise(seconds), 0.2, 1) / 0.02, 0.25, 1.8)
+    roar = band(noise(seconds), 60, 700) * gust
+    leaves = band(noise(seconds), 1200, 7000) * gust * 0.35
+    whistle = np.sin(2 * np.pi * np.cumsum(520 + 180 * gust) / RATE) * 0.05 * np.clip(gust - 0.9, 0, 1)
+    return norm(loop(roar + leaves + whistle, 1.5), 0.75)
+
+
+def thunder(variant):
+    seconds = 7.0
+    tt = t(seconds)
+    near = variant == 0
+    crack = band(noise(seconds), 800, 9000) * np.exp(-tt / 0.06) * (1.2 if near else 0.0)
+    # the rumble: low noise in rolls as echoes come back from the hills
+    rolls = np.zeros_like(tt)
+    for k in range(6 + variant * 2):
+        at = rng.uniform(0.05, 3.5)
+        width = rng.uniform(0.4, 1.4)
+        rolls += np.exp(-((tt - at) / width) ** 2) * rng.uniform(0.4, 1.0)
+    rumble = low(noise(seconds), 140, 2) * rolls * np.exp(-tt / (2.2 + variant))
+    return norm(crack + rumble * 6.0, 0.9)
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "Assets", "Sounds")
     os.makedirs(out, exist_ok=True)
@@ -253,6 +300,11 @@ def main():
     write(os.path.join(out, "hiss.wav"), hiss())
     write(os.path.join(out, "brakes.wav"), brakes())
     write(os.path.join(out, "country.wav"), country())
+    write(os.path.join(out, "rain_light.wav"), rain(900, 2000, 8000))
+    write(os.path.join(out, "rain_heavy.wav"), rain(6000, 400, 6000))
+    write(os.path.join(out, "wind_strong.wav"), wind_strong())
+    for v in range(3):
+        write(os.path.join(out, f"thunder{v + 1}.wav"), thunder(v))
 
 
 if __name__ == "__main__":

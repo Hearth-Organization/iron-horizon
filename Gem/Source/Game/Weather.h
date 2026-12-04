@@ -6,6 +6,7 @@
 
 #include <AzCore/Math/Vector3.h>
 #include <AzCore/std/string/string.h>
+#include <AzCore/std/containers/vector.h>
 
 namespace AZ::RPI { class Scene; }
 
@@ -36,6 +37,8 @@ namespace IronHorizon
         void SetDetail(float amount, bool lens) { m_amount = amount; m_lens = lens; }
         //! the wind now (m/s, gusting) and the way it blows to (radians from +x)
         float Wind() const { return m_wind; }
+        //! thunder due now from an earlier flash (its loudness 0-1, by how far the strike was); false if none
+        bool TakeThunder(float& loudness);
         float WindDirection() const { return m_windDir; }
         float Cloud() const { return m_cloud; }
         float Fog() const { return m_fog; }
@@ -103,6 +106,9 @@ namespace IronHorizon
         float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
         float m_amount = 1.0f;
+        float m_nextStrike = 30.0f, m_flash = 0.0f;
+        struct Rumble { double at; float loudness; };
+        AZStd::vector<Rumble> m_rumbles;
         double m_dayOfYear = 180.0, m_hours = 12.0;
         float m_temp = 15.0f, m_ice = 0.0f;
         float m_wind = 3.0f, m_windMean = 3.0f, m_windDir = 0.65f;
