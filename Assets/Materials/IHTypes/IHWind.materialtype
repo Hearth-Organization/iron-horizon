@@ -161,6 +161,32 @@
                             "type": "ShaderInput",
                             "name": "m_windFlutter"
                         }
+                    },
+                    {
+                        "name": "fadeEnd",
+                        "displayName": "Fade end",
+                        "description": "Iron Horizon (grass): metres from the camera where this has shrunk into the ground; 0 never",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 500.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_windFadeEnd"
+                        }
+                    },
+                    {
+                        "name": "fadeLength",
+                        "displayName": "Fade length",
+                        "description": "Metres over which it shrinks (no edge where the grass stops)",
+                        "type": "Float",
+                        "defaultValue": 15.0,
+                        "min": 0.1,
+                        "max": 200.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_windFadeLength"
+                        }
                     }
                 ]
             },

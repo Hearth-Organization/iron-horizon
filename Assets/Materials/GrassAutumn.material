@@ -14,6 +14,8 @@
         "general.doubleSided": true,
         "specularF0.factor": 0.12,
         "wind.bend": 0.25,
-        "wind.flutter": 0.015
+        "wind.flutter": 0.015,
+        "wind.fadeEnd": 58.0,
+        "wind.fadeLength": 18.0
     }
 }

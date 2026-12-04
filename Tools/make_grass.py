@@ -104,7 +104,9 @@ def materials():
     for season, col in SEASON_COLOURS.items():
         # our wind type (Tools/make_wind_type.py): a 0.6 m blade's tip leans ~9 cm in a full gust, and flutters
         mw.material(f"Grass{season}", "grass_blade.png", col, rough=0.9,
-                    extra={"general.doubleSided": True, "specularF0.factor": 0.12, "wind.bend": 0.25, "wind.flutter": 0.015},
+                    extra={"general.doubleSided": True, "specularF0.factor": 0.12, "wind.bend": 0.25, "wind.flutter": 0.015,
+                           # shrinks into the ground from 40 to 58 m: no edge where the grass stops (Forest::GrassFull 60 m)
+                           "wind.fadeEnd": 58.0, "wind.fadeLength": 18.0},
                     material_type="IHTypes/IHWind.materialtype", version=6)
 
 

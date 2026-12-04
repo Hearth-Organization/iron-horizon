@@ -31,6 +31,13 @@ WIND_GROUP = {
         {"name": "flutter", "displayName": "Flutter", "description": "Leaf and blade-tip flutter, metres",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 0.5,
          "connection": {"type": "ShaderInput", "name": "m_windFlutter"}},
+        {"name": "fadeEnd", "displayName": "Fade end",
+         "description": "Iron Horizon (grass): metres from the camera where this has shrunk into the ground; 0 never",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 500.0,
+         "connection": {"type": "ShaderInput", "name": "m_windFadeEnd"}},
+        {"name": "fadeLength", "displayName": "Fade length", "description": "Metres over which it shrinks (no edge where the grass stops)",
+         "type": "Float", "defaultValue": 15.0, "min": 0.1, "max": 200.0,
+         "connection": {"type": "ShaderInput", "name": "m_windFadeLength"}},
     ],
 }
 
@@ -123,6 +130,14 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
     float3 wp = mul(objectToWorld, float4(position, 1.0)).xyz;
+    // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
+    // Dec 3: "the grass rendering needs to be fixed"); measured from the view, so in the sun's shadow view it's gone
+    if (params.m_windFadeEnd > 0.0)
+    {
+        float dist = length(foot.xy - ViewSrg::m_worldPosition.xy);
+        float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
+        wp = foot + (wp - foot) * keep;
+    }
     return wp + IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
 }
 
