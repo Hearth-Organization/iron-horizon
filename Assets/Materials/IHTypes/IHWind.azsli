@@ -51,9 +51,8 @@
     #include <Atom/Feature/Common/Assets/Shaders/Materials/EnhancedPBR/EnhancedPBR_VertexEval.azsli>
 
 // ---- Iron Horizon wind (Tools/make_wind_type.py) ----
-float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter)
+float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter, float2 dir)
 {
-    const float2 dir = float2(0.8, 0.6);
     float h = max(wp.z - foot.z, 0.0);
     float phase = dot(foot.xy, float2(0.013, 0.021));
     // gusts roll across the land with the wind: neighbours sway together
@@ -250,7 +249,9 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // the weather's wind (Dec 4): a gale bends the trees several times as far as a breeze, flutter with it
+    float2 windDir = length(params.m_windDirection) > 0.01 ? normalize(params.m_windDirection) : float2(0.8, 0.6);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend * params.m_windStrength, params.m_windFlutter * sqrt(params.m_windStrength), windDir);
     // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
     // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
     // it falls off over ~15 ft from the train's side
@@ -401,9 +402,8 @@ Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryDa
     #include <Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_VertexEval.azsli>
 
 // ---- Iron Horizon wind (Tools/make_wind_type.py) ----
-float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter)
+float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter, float2 dir)
 {
-    const float2 dir = float2(0.8, 0.6);
     float h = max(wp.z - foot.z, 0.0);
     float phase = dot(foot.xy, float2(0.013, 0.021));
     // gusts roll across the land with the wind: neighbours sway together
@@ -600,7 +600,9 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // the weather's wind (Dec 4): a gale bends the trees several times as far as a breeze, flutter with it
+    float2 windDir = length(params.m_windDirection) > 0.01 ? normalize(params.m_windDirection) : float2(0.8, 0.6);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend * params.m_windStrength, params.m_windFlutter * sqrt(params.m_windStrength), windDir);
     // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
     // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
     // it falls off over ~15 ft from the train's side
@@ -661,9 +663,8 @@ VsOutput EvaluateVertexGeometry_IHWind(VsInput IN, VsSystemValues SV, const Mate
     #include <Atom/Feature/Common/Assets/Shaders/Materials/DepthPass_VertexEval.azsli>
 
 // ---- Iron Horizon wind (Tools/make_wind_type.py) ----
-float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter)
+float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter, float2 dir)
 {
-    const float2 dir = float2(0.8, 0.6);
     float h = max(wp.z - foot.z, 0.0);
     float phase = dot(foot.xy, float2(0.013, 0.021));
     // gusts roll across the land with the wind: neighbours sway together
@@ -860,7 +861,9 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // the weather's wind (Dec 4): a gale bends the trees several times as far as a breeze, flutter with it
+    float2 windDir = length(params.m_windDirection) > 0.01 ? normalize(params.m_windDirection) : float2(0.8, 0.6);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend * params.m_windStrength, params.m_windFlutter * sqrt(params.m_windStrength), windDir);
     // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
     // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
     // it falls off over ~15 ft from the train's side

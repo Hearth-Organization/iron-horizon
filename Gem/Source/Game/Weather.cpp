@@ -14,6 +14,19 @@ namespace IronHorizon
     namespace
     {
         struct Target { float cloud, fog, rain, snow; };
+        // the wind each weather brings, m/s at about tree-top height (fog: nearly still; a storm's ~35 mph with gusts)
+        float WindOf(Weather::Kind kind)
+        {
+            switch (kind)
+            {
+            case Weather::Kind::Cloudy: return 5.0f;
+            case Weather::Kind::Fog: return 1.2f;
+            case Weather::Kind::Rain: return 7.0f;
+            case Weather::Kind::Storm: return 15.5f;
+            case Weather::Kind::Snow: return 8.0f;
+            default: return 3.0f;
+            }
+        }
         Target TargetOf(Weather::Kind kind)
         {
             switch (kind)
@@ -112,6 +125,13 @@ namespace IronHorizon
         const float sun = 1.0e-7f * 60.0f * m_drying * (1.0f - m_cloud);
         const float draw = m_lakeDraw / LakeArea;
         SetLake(m_lake + (in - spill - sun - draw) * float(dt));
+        // the wind: eases to the weather's over a minute or so, gusting (gusts ~40% over the mean, as real wind does), its
+        // direction wandering slowly
+        m_clock += dt;
+        m_windMean += (WindOf(m_want) - m_windMean) * AZStd::min(1.0f, float(dt) / 50.0f);
+        const float gust = 1.0f + 0.25f * float(std::sin(m_clock * 0.31) * std::sin(m_clock * 0.093 + 1.3)) + 0.15f * float(std::sin(m_clock * 1.7));
+        m_wind = AZStd::max(0.0f, m_windMean * gust);
+        m_windDir = 0.65f + 0.35f * float(std::sin(m_clock * 0.004));   // radians, the way it blows to
         if (std::fabs(m_cloud - m_sentCloud) > 0.02f || std::fabs(m_fog - m_sentFog) > 0.02f)
         {
             Sky::SetWeather(m_cloud, m_fog);
@@ -135,25 +155,27 @@ namespace IronHorizon
         auto place = [&](unsigned i, float speed, float drift, float& x, float& y, float& z)
         {
             const float hx = Hash(i * 3u + 1u) * size, hy = Hash(i * 3u + 2u) * size, hz = Hash(i * 3u + 3u) * height;
-            const float wx = float(time) * drift;
+            // carried along by the wind as it falls (snow drifts with nearly all of it, rain with some)
+            const float wx = float(time) * drift * std::cos(m_windDir), wy = float(time) * drift * std::sin(m_windDir);
             x = camera.GetX() - size * 0.5f + std::fmod(std::fmod(hx + wx - camera.GetX(), size) + size, size);
-            y = camera.GetY() - size * 0.5f + std::fmod(std::fmod(hy - camera.GetY(), size) + size, size);
+            y = camera.GetY() - size * 0.5f + std::fmod(std::fmod(hy + wy - camera.GetY(), size) + size, size);
             z = camera.GetZ() + height * 0.6f - std::fmod(hz + float(time) * speed, height);
         };
         const int rain = int(m_rain * 5000.0f * m_amount);
         for (int i = 0; i < rain; ++i)
         {
             float x, y, z;
-            place(unsigned(i), 9.0f, 1.2f, x, y, z);
+            place(unsigned(i), 9.0f, 0.55f * m_wind, x, y, z);
             // a streak the length the eye sees a falling drop in a frame or two, leaning with the wind
             lines.push_back(AZ::Vector3(x, y, z));
-            lines.push_back(AZ::Vector3(x + 0.05f, y + 0.03f, z - 0.55f));
+            const float lean = 0.55f / 9.0f;   // the streak's horizontal run per metre falling, at the wind's speed
+            lines.push_back(AZ::Vector3(x + std::cos(m_windDir) * m_wind * lean * 0.55f, y + std::sin(m_windDir) * m_wind * lean * 0.55f, z - 0.55f));
         }
         const int snow = int(m_snow * 6000.0f * m_amount);
         for (int i = 0; i < snow; ++i)
         {
             float x, y, z;
-            place(unsigned(i) + 100000u, 1.1f, 0.6f, x, y, z);
+            place(unsigned(i) + 100000u, 1.1f, 0.9f * m_wind, x, y, z);   // snow drifts with the wind
             // a flake wanders as it falls
             const float wob = std::sin(float(time) * 1.7f + float(i)) * 0.25f;
             x += wob;
@@ -264,8 +286,8 @@ namespace IronHorizon
 
     AZStd::string Weather::Describe() const
     {
-        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, lake %+.1f ft%s", Name(m_want),
-            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_lake * 3.281f,
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, lake %+.1f ft, wind %.0f mph%s", Name(m_want),
+            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_lake * 3.281f, m_wind * 2.237f,
             WetRail() ? ", rails wet" : "");
     }
 }

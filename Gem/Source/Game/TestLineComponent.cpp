@@ -1845,6 +1845,20 @@ namespace IronHorizon
             }
             if (m_forest) m_forest->SetSnow(depth, track);
             if (m_forest) m_forest->SetWet(m_sky.Wetness() * AZStd::min(1.0f, m_sky.Rain() * 3.0f + 0.3f));
+            // the wind: trees and grass sway with it (a gale several times a breeze), and it pushes on the train (a head
+            // wind adds to the air drag, a tail wind takes from it)
+            if (m_forest)
+            {
+                const float strength = AZ::GetClamp(std::pow(m_sky.Wind() / 5.0f, 1.5f), 0.1f, 4.0f);
+                m_forest->SetWind(strength, AZ::Vector2(std::cos(m_sky.WindDirection()), std::sin(m_sky.WindDirection())));
+            }
+            {
+                AZ::Vector3 heading = OnTrack(m_train->HeadPosition(), 0).GetBasisX();
+                if (m_train->Speed() < 0.0) heading = -heading;
+                const AZ::Vector2 windTo(std::cos(m_sky.WindDirection()), std::sin(m_sky.WindDirection()));
+                // the train's air drag works on the wind along it at about car height (~70% of the tree-top figure)
+                m_weather.windAlong = -0.7 * double(m_sky.Wind()) * double(windTo.GetX() * heading.GetX() + windTo.GetY() * heading.GetY());
+            }
             // the trains (Dec 4): snow settles on the roofs while it snows and the train stands or crawls, and blows off
             // once it's going (from ~25 mph); rain wets the paint while it rains, and it dries off
             {

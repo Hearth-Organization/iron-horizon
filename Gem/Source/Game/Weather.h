@@ -34,6 +34,9 @@ namespace IronHorizon
 
         //! graphics settings: how much of the falling rain and snow is drawn (0-1), and the drops and frost on the lens
         void SetDetail(float amount, bool lens) { m_amount = amount; m_lens = lens; }
+        //! the wind now (m/s, gusting) and the way it blows to (radians from +x)
+        float Wind() const { return m_wind; }
+        float WindDirection() const { return m_windDir; }
         float Cloud() const { return m_cloud; }
         float Fog() const { return m_fog; }
         float Rain() const { return m_rain; }
@@ -91,6 +94,8 @@ namespace IronHorizon
         float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
         float m_amount = 1.0f;
+        float m_wind = 3.0f, m_windMean = 3.0f, m_windDir = 0.65f;
+        double m_clock = 0.0;
         bool m_lens = true;
     };
 }

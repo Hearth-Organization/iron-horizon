@@ -86,6 +86,10 @@ WIND_GROUP = {
          "type": "Vector2", "defaultValue": [0.0, 1.0], "connection": {"type": "ShaderInput", "name": "m_grassHeights"}},
         {"name": "snowCover", "displayName": "Snow cover", "description": "Set by the game: how much snow has settled on everything (0-1): it lies on the upward faces of branches, needles, leaves and rocks",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowCover"}},
+        {"name": "strength", "displayName": "Wind strength", "description": "Set by the game: the wind now against a fresh breeze (1); bends and flutter scale with it",
+         "type": "Float", "defaultValue": 1.0, "min": 0.0, "max": 10.0, "connection": {"type": "ShaderInput", "name": "m_windStrength"}},
+        {"name": "direction", "displayName": "Wind direction", "description": "Set by the game: the way the wind blows (x, y)",
+         "type": "Vector2", "defaultValue": [0.8, 0.6], "connection": {"type": "ShaderInput", "name": "m_windDirection"}},
         {"name": "wetness", "displayName": "Wet", "description": "Set by the game: how wet from rain (0-1): wet paint, bark and leaves go darker and shine",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_wetness"}},
         {"name": "trainLine", "displayName": "Train", "description": "Set by the game each frame: the train from its head (x, y) to its tail (z, w)",
@@ -195,9 +199,8 @@ Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryDa
 
 WIND_CODE = r'''
 // ---- Iron Horizon wind (Tools/make_wind_type.py) ----
-float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter)
+float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutter, float2 dir)
 {
-    const float2 dir = float2(0.8, 0.6);
     float h = max(wp.z - foot.z, 0.0);
     float phase = dot(foot.xy, float2(0.013, 0.021));
     // gusts roll across the land with the wind: neighbours sway together
@@ -394,7 +397,9 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }
-    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend, params.m_windFlutter);
+    // the weather's wind (Dec 4): a gale bends the trees several times as far as a breeze, flutter with it
+    float2 windDir = length(params.m_windDirection) > 0.01 ? normalize(params.m_windDirection) : float2(0.8, 0.6);
+    float3 offset = IH_WindOffset(wp, foot, time, params.m_windBend * params.m_windStrength, params.m_windFlutter * sqrt(params.m_windStrength), windDir);
     // a passing train's blast (Dec 4, "realism"): the air a train drags along and throws aside lays the grass over
     // away from the track beside it, most by the locomotive's nose and along a fast train, fluttering as it goes past;
     // it falls off over ~15 ft from the train's side

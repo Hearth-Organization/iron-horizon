@@ -179,6 +179,8 @@ namespace IronHorizon
         void SetSnow(float depth, float track) { m_snowDepth = depth; m_snowTrack = track; }
         //! how wet the trees and rocks are from rain (0-1)
         void SetWet(float wet) { m_wet = wet; }
+        //! the weather's wind for everything that sways: against a fresh breeze (1), and the way it blows
+        void SetWind(float strength, const AZ::Vector2& direction) { m_windStrength = strength; m_windDirection = direction; }
     private:
         // the snow layer: 19.2 m tiles of fine grid the wind type's snow branch stands on the ground and lifts by the
         // depth, laid round the camera out to its reach (an oval, farther ahead), only while snow lies
@@ -189,6 +191,7 @@ namespace IronHorizon
         AZStd::vector<MeshHandle> m_snowPool;
         AZ::Vector4 m_trainLine = AZ::Vector4::CreateZero(), m_trainLineSent = AZ::Vector4::CreateZero();
         float m_trainSpeed = 0.0f, m_trainSpeedSent = -1.0f;
+        float m_windStrength = 1.0f, m_windStrengthSent = 1.0f; AZ::Vector2 m_windDirection = AZ::Vector2(0.8f, 0.6f);
         float m_wet = 0.0f, m_wetSent = 0.0f, m_coverSent = 0.0f, m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
         void UpdateSnow(const AZ::Vector3& camera);
     public:

@@ -2048,8 +2048,21 @@ namespace IronHorizon
         // snow settled on the trees and rocks: a couple of inches covers what faces the sky
         const float cover = AZStd::min(1.0f, m_snowDepth * 20.0f);
         if (std::fabs(cover - m_coverSent) > 0.04f || (cover == 0.0f && m_coverSent > 0.0f) ||
-            std::fabs(m_wet - m_wetSent) > 0.05f || (m_wet == 0.0f && m_wetSent > 0.0f))
+            std::fabs(m_wet - m_wetSent) > 0.05f || (m_wet == 0.0f && m_wetSent > 0.0f) || std::fabs(m_windStrength - m_windStrengthSent) > 0.08f)
         {
+            // the wind first: everything that sways (trees, grass, plants)
+            auto wind = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
+            {
+                if (!mat) return;
+                const auto strength = mat->FindPropertyIndex(AZ::Name("wind.strength"));
+                const auto direction = mat->FindPropertyIndex(AZ::Name("wind.direction"));
+                if (!strength.IsValid()) return;
+                mat->SetPropertyValue(strength, m_windStrength);
+                if (direction.IsValid()) mat->SetPropertyValue(direction, m_windDirection);
+            };
+            for (const auto& g : m_grassMaterial) { wind(g); if (g) g->Compile(); }
+            for (int ss = 0; ss < Seasons; ++ss) for (int l = 0; l < GpuLods; ++l) { wind(m_tileMaterial[ss][l]); if (m_tileMaterial[ss][l]) m_tileMaterial[ss][l]->Compile(); }
+            m_windStrengthSent = m_windStrength;
             auto send = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
             {
                 if (!mat) return;
@@ -2058,6 +2071,7 @@ namespace IronHorizon
                 if (!index.IsValid()) return;
                 mat->SetPropertyValue(index, cover);
                 if (wet.IsValid()) mat->SetPropertyValue(wet, m_wet);
+                wind(mat);
                 mat->Compile();
             };
             for (int k = 0; k < Kinds; ++k)
