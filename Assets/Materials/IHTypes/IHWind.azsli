@@ -191,8 +191,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);
         float dist = IH_Oval(root, params);
         float reach = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
-        float z = depth > 0.0 ? ground + depth : ground - 0.3;
-        z = lerp(ground - 0.3, z, reach);
+        // dry: kept well under the ground (Dec 4: 1 ft wasn't enough, the terrain's close-up displacement dips its hollows
+        // deeper and the hidden water showed through in blotches among the trees)
+        float z = depth > 0.0 ? ground + depth : ground - 2.5;
+        z = lerp(ground - 2.5, z, reach);
         if (!onMap || abs(position.z) > 5.0) z = ground - 1.0;
         return float3(root, z);
     }
@@ -208,7 +210,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
         // (a few inches over the map's ground: the terrain's close-up displacement lifts its bumps above the smooth map)
-        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 0.15;
+        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 2.5;   // (well under the displaced ground)
         if (!onMap || abs(position.z) > 5.0) z = ground - 0.5;
         return float3(root, z);
     }
@@ -556,8 +558,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);
         float dist = IH_Oval(root, params);
         float reach = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
-        float z = depth > 0.0 ? ground + depth : ground - 0.3;
-        z = lerp(ground - 0.3, z, reach);
+        // dry: kept well under the ground (Dec 4: 1 ft wasn't enough, the terrain's close-up displacement dips its hollows
+        // deeper and the hidden water showed through in blotches among the trees)
+        float z = depth > 0.0 ? ground + depth : ground - 2.5;
+        z = lerp(ground - 2.5, z, reach);
         if (!onMap || abs(position.z) > 5.0) z = ground - 1.0;
         return float3(root, z);
     }
@@ -573,7 +577,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
         // (a few inches over the map's ground: the terrain's close-up displacement lifts its bumps above the smooth map)
-        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 0.15;
+        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 2.5;   // (well under the displaced ground)
         if (!onMap || abs(position.z) > 5.0) z = ground - 0.5;
         return float3(root, z);
     }
@@ -828,8 +832,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);
         float dist = IH_Oval(root, params);
         float reach = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
-        float z = depth > 0.0 ? ground + depth : ground - 0.3;
-        z = lerp(ground - 0.3, z, reach);
+        // dry: kept well under the ground (Dec 4: 1 ft wasn't enough, the terrain's close-up displacement dips its hollows
+        // deeper and the hidden water showed through in blotches among the trees)
+        float z = depth > 0.0 ? ground + depth : ground - 2.5;
+        z = lerp(ground - 2.5, z, reach);
         if (!onMap || abs(position.z) > 5.0) z = ground - 1.0;
         return float3(root, z);
     }
@@ -845,7 +851,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
         // (a few inches over the map's ground: the terrain's close-up displacement lifts its bumps above the smooth map)
-        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 0.15;
+        float z = depth > 0.005 ? ground + depth + 0.12 * saturate(depth / 0.05) : ground - 2.5;   // (well under the displaced ground)
         if (!onMap || abs(position.z) > 5.0) z = ground - 0.5;
         return float3(root, z);
     }

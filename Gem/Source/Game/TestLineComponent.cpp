@@ -843,7 +843,8 @@ namespace IronHorizon
                 m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
                 // no trees standing in the lake: its water covers the low ground a little past its shore (Tools/make_world.py:
                 // LAKE_CENTRE, LAKE_AXES, LAKE_LEVEL), and trees grew there in the forest's making
-                m_forest->AddLowClearing(-6100.0f - 1600.0f, 6330.0f - 800.0f, -6100.0f + 1600.0f, 6330.0f + 800.0f, -2.5f + 0.8f);
+                // the whole square the lake's mesh can cover (make_world.py lake_water: 1.35 x the long axis each way, plus a cell)
+                m_forest->AddLowClearing(-6100.0f - 1920.0f, 6330.0f - 1920.0f, -6100.0f + 1920.0f, 6330.0f + 1920.0f, -2.5f + 0.8f);
                 for (const IndustrySite& site : m_industries)   // the industries' sites, cleared of trees
                     for (const AZ::Vector3& c : site.clear) if (c.GetZ() > 0) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
                 {
