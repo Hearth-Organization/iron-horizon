@@ -41,6 +41,11 @@ namespace IronHorizon::Sim
         double maxTractiveEffort = 850e3; // N starting (about 191,000 lbf, AC traction)
         double adhesionFactor = 1.0; // AC traction's creep control holds the rail better than DC (about 0.9)
         double slipCut = 0.92;       // how much of the grip the slip control keeps once the wheels let go
+        //! the sander (Dec 4, realism): a modern diesel's wheel slip control drops sand under the leading wheels by
+        //! itself the moment they slip (and the engineer can sand by hand); its boxes hold ~3 tons, and run dry
+        bool autoSand = true;
+        double sandCapacity = 2700.0;   // kg
+        double sandRate = 0.4;          // kg/s while sanding (all the sanders together)
         double dynamicBrakeForce = 400e3; // N at its best speed
         double dynamicBrakePower = 3.0e6; // W it can turn into heat
         double maxAmps = 1300;       // what the load meter reads at full tractive effort
@@ -113,6 +118,9 @@ namespace IronHorizon::Sim
             double tractiveEffort = 0, brakeForce = 0, couplerForce = 0;
             double powerShare = 0;   // how far the engine has loaded up, 0..1
             bool slipping = false;
+            double sandLeft = -1;      // kg in the sand boxes (a locomotive; -1 until first used: full)
+            double sandingFor = 0;     // s the slip control keeps sanding for after a slip
+            bool sanding = false;      // sand going down under it now
             double Mass() const { return spec.emptyMass + spec.loadMass; }
         };
 
@@ -156,6 +164,8 @@ namespace IronHorizon::Sim
         double EqualizingReservoir() const { return m_equalizing; }
         double MainReservoir() const { return m_mainReservoir; }
         bool Slipping() const;
+        //! sand going down under any locomotive (by hand or by the slip control)
+        bool Sanding() const;
         const SteamEngine* Steam() const;    // the lead steam engine, if there is one
 
     private:

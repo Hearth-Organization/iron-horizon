@@ -162,6 +162,15 @@ namespace IronHorizon::Sim
         return 0;
     }
 
+    bool Train::Sanding() const
+    {
+        for (const Car& car : m_cars)
+        {
+            if (car.isLocomotive && car.sanding) return true;
+        }
+        return false;
+    }
+
     bool Train::Slipping() const
     {
         for (const Car& car : m_cars)
@@ -181,9 +190,10 @@ namespace IronHorizon::Sim
         // leaf film: grip down to about a third of clean rail, a fifth when damp (drizzle, dew: the slickest of all).
         // Sand under a locomotive's wheels cuts through most of it (the cars behind roll on what the engines left).
         double film = car.film;
-        if (controls.sand && car.isLocomotive) film *= 0.35;
+        const bool sand = car.isLocomotive ? car.sanding : controls.sand;   // the cars behind roll on what the engines left
+        if (sand && car.isLocomotive) film *= 0.35;
         mu *= 1.0 - film * (weather.wetRail ? 0.8 : 0.68);   // measured: ~0.05-0.1 dry, ~0.02-0.05 damp
-        if (controls.sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
+        if (sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
         return mu;
     }
 
@@ -348,6 +358,14 @@ namespace IronHorizon::Sim
             const double grossRail = car.isLocomotive ? mass : std::max(mass, 129700.0);
             // Shoe force times the shoe's friction (composition shoes, about 0.35).
             double brake = car.spec.brakeRatio * 0.35 * grossRail * G * std::clamp(cylinder / CylinderFull, 0.0, 1.25);
+            // the sander: by hand, or (a diesel) by the slip control for a while after a slip, while there's sand left
+            if (car.isLocomotive)
+            {
+                if (car.sandLeft < 0) car.sandLeft = car.loco.sandCapacity;
+                car.sandingFor = std::max(0.0, car.sandingFor - dt);
+                car.sanding = (controls.sand || car.sandingFor > 0) && car.sandLeft > 0;
+                if (car.sanding) car.sandLeft = std::max(0.0, car.sandLeft - car.loco.sandRate * dt);
+            }
             const double grip = Adhesion(car, controls, weather) * normal;
             if (brake > grip) brake = grip * 0.7;  // the wheels slide: sliding friction is less than grip
             car.brakeForce = brake;
@@ -394,6 +412,7 @@ namespace IronHorizon::Sim
                     {
                         car.slipping = true;
                         effort = grip * car.loco.slipCut;  // the wheel slip control cuts power back
+                        if (car.loco.autoSand) car.sandingFor = 6.0;   // and drops sand for a few seconds
                     }
                     car.tractiveEffort = effort;
                     drive[i] += effort * direction;

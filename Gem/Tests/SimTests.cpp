@@ -261,6 +261,36 @@ int main()
         Check(sanded.Speed() > train.Speed(), "sanding gets it moving faster on the leaves (mph)", Mph(sanded.Speed()));
     }
 
+    // ---- The sander (Dec 4, realism): a diesel's slip control sands by itself when the wheels let go, which gets a
+    //      train going on a leaf-slick rail better than one without; and the sand boxes run dry ----
+    {
+        auto start = [&](bool autoSand)
+        {
+            Train train = MakeTrain(level, 24, true, 700);
+            for (auto& car : train.Cars()) if (car.isLocomotive) car.loco.autoSand = autoSand;
+            Controls c;
+            c.reverser = Reverser::Forward;
+            c.throttle = 8;
+            Weather w;
+            w.railFilm = [](double) { return 1.0; };
+            bool sanded = false;
+            Run(train, [&](double) { return c; }, [&] { for (const auto& car : train.Cars()) sanded = sanded || car.sanding; return false; }, 60, w);
+            return std::make_pair(train.Speed(), sanded);
+        };
+        const auto withSander = start(true), without = start(false);
+        Check(withSander.second, "the slip control drops sand when the wheels slip on the leaves");
+        Check(withSander.first > without.first, "and the train gets going faster for it (mph after a minute)", Mph(withSander.first));
+        Train train = MakeTrain(level, 24, true, 700);
+        for (auto& car : train.Cars()) if (car.isLocomotive) car.loco.sandCapacity = 20.0;   // 20 kg: dry in under a minute
+        Controls c;
+        c.reverser = Reverser::Forward;
+        c.sand = true;
+        Run(train, [&](double) { return c; }, [] { return false; }, 120);
+        bool dry = true, sandingDry = false;
+        for (const auto& car : train.Cars()) if (car.isLocomotive) { dry = dry && car.sandLeft <= 0.0; sandingDry = sandingDry || car.sanding; }
+        Check(dry && !sandingDry, "held on, the sand boxes run dry and the sanding stops");
+    }
+
     // ---- The easy controls ----
     {
         Train train = MakeTrain(level, 15, true, 700);

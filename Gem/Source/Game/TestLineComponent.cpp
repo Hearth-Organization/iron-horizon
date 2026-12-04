@@ -3155,7 +3155,7 @@ namespace IronHorizon
         // lamps along the top of the panel
         struct Lamp { const char* name; bool on; AZ::Color colour; };
         const Lamp lamps[] = {{boiler ? "WHISTLE" : "HORN", c.horn, amber}, {"BELL", c.bell, amber}, {"LIGHT", c.headlight, yellow},
-                              {"SAND", c.sand, amber}, {"SLIP", m_train->Slipping(), red}, {"EMERG.", c.emergency, red}};
+                              {"SAND", c.sand || m_train->Sanding(), amber}, {"SLIP", m_train->Slipping(), red}, {"EMERG.", c.emergency, red}};
         float lampX = px;
         for (const Lamp& lamp : lamps)
         {
