@@ -12,12 +12,12 @@
         "groundBlend.offset": 0.3,
         "groundBlend.map": "../../Terrain/mountainline/macro_basecolor.png",
         "groundBlend.mapMin": [
-            -11520.0,
+            -13440.0,
             -7680.0
         ],
         "groundBlend.mapSize": [
-            17280.0,
-            17280.0
+            19200.0,
+            19200.0
         ]
     }
 }

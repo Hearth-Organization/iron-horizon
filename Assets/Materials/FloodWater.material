@@ -35,16 +35,16 @@
         "wind.floodMap": "../Textures/Grass/flood_map_lutrgba8.png",
         "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
         "wind.grassMapMin": [
-            -8301.09375,
-            -4212.1875
+            -10388.4375,
+            -4342.5
         ],
         "wind.grassMapSize": [
-            10947.65625,
-            11407.5
+            13035.9375,
+            11535.9375
         ],
         "wind.grassHeights": [
             -27.5,
-            1067.48828125
+            1068.3284912109375
         ]
     }
 }
