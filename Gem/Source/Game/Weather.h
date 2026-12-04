@@ -75,6 +75,13 @@ namespace IronHorizon
         void SetLake(float metres) { m_lake = AZStd::clamp(metres, -LakeDepth, 60.0f); }
         //! how strongly the sun dries things now, 0..1 (sun height, cloud, season: set by the game each frame)
         void SetSun(float drying) { m_drying = drying; }
+        //! the calendar and clock (days since 1 January, solar hours), for the temperature
+        void SetClock(double day, double hours) { m_dayOfYear = day; m_hours = hours; }
+        //! the air temperature now, deg C (season, time of day, cloud; a snowfall's air is at or below freezing)
+        float Temperature() const { return m_temp; }
+        //! ice on the lake, m (it grows as the square root of the cold it's had, as real lake ice does, and melts back)
+        float LakeIce() const { return m_ice; }
+        void SetLakeIce(float metres) { m_ice = AZStd::max(0.0f, metres); }
         //! water towns and industry take from the lake, cubic metres a second (cities come later; ih_lakedraw for now)
         void SetLakeDraw(float cubicMetresPerSecond) { m_lakeDraw = AZStd::max(0.0f, cubicMetresPerSecond); }
         float LakeDraw() const { return m_lakeDraw; }
@@ -94,6 +101,8 @@ namespace IronHorizon
         float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
         float m_amount = 1.0f;
+        double m_dayOfYear = 180.0, m_hours = 12.0;
+        float m_temp = 15.0f, m_ice = 0.0f;
         float m_wind = 3.0f, m_windMean = 3.0f, m_windDir = 0.65f;
         double m_clock = 0.0;
         bool m_lens = true;

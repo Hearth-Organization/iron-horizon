@@ -77,6 +77,7 @@ namespace IronHorizon
         void FloodCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_flood", a); }
         void LakeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_lake", a); }
         void LakeDrawCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_lakedraw", a); }
+        void LakeIceCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_lakeice", a); }
         void PondsCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ponds", a); }
         void Speed(const AZ::ConsoleCommandContainer& a) { Run("ih_speed", a); }
         void Brake(const AZ::ConsoleCommandContainer& a) { Run("ih_brake", a); }
@@ -131,6 +132,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_flood", FloodCmd, AZ::ConsoleFunctorFlags::Null, "ih_flood <feet>: the streams up at once, in feet a small gully stands (the big valleys rise up to ~36x that)");
         AZ_CONSOLEFREEFUNC("ih_lake", LakeCmd, AZ::ConsoleFunctorFlags::Null, "ih_lake <feet>: the lake's level against its usual shore at once (down to -79, empty)");
         AZ_CONSOLEFREEFUNC("ih_ponds", PondsCmd, AZ::ConsoleFunctorFlags::Null, "ih_ponds [0-1]: fill every hollow to that share of brim-full at once; no number: how many hold water");
+        AZ_CONSOLEFREEFUNC("ih_lakeice", LakeIceCmd, AZ::ConsoleFunctorFlags::Null, "ih_lakeice <inches>: ice on the lake at once");
         AZ_CONSOLEFREEFUNC("ih_lakedraw", LakeDrawCmd, AZ::ConsoleFunctorFlags::Null, "ih_lakedraw <million gallons a day>: water taken from the lake (towns, industry)");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
@@ -624,6 +626,11 @@ namespace IronHorizon
         {
             m_sky.SetLake(float(value) / 3.281f);
             AZ_Printf("IronHorizon", "ih_lake: %s", m_sky.Describe().c_str());
+        }
+        else if (name == "ih_lakeice")
+        {
+            m_sky.SetLakeIce(float(value) / 39.37f);
+            AZ_Printf("IronHorizon", "ih_lakeice: %s", m_sky.Describe().c_str());
         }
         else if (name == "ih_lakedraw")
         {
@@ -1815,7 +1822,25 @@ namespace IronHorizon
             m_patch->Update(float(dt));
         }
         // the weather: the sky follows it, the rails get wet, the rain or snow falls round the camera
+        m_sky.SetClock(std::fmod(m_day, 365.0), m_hours);
         if (m_sky.Update(dt)) m_skyDirty = true;
+        // the lake freezes over in the cold (Dec 4): clear ice once it's ~2 in thick, white once snow lies on it; open
+        // water again when it melts
+        if (m_lake)
+        {
+            const int state = m_sky.LakeIce() < 0.05f ? 0 : (m_sky.SnowDepth() > 0.02f ? 2 : 1);
+            if (state != m_lakeState)
+            {
+                static const char* mats[] = {"assets/materials/lakewater.azmaterial", "assets/materials/lakeice.azmaterial", "assets/materials/terrainsnow.azmaterial"};
+                AZ::Data::AssetId id;
+                AZ::Data::AssetCatalogRequestBus::BroadcastResult(id, &AZ::Data::AssetCatalogRequests::GetAssetIdByPath, mats[state], AZ::Data::s_invalidAssetType, false);
+                if (id.IsValid())
+                {
+                    AZ::Render::MaterialComponentRequestBus::Event(m_lake->GetId(), &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot, id);
+                    m_lakeState = state;
+                }
+            }
+        }
         // snow on the track (Dec 4): it builds up on the track bed as everywhere, and the lead unit ploughs it off as it
         // goes; then it builds up again behind. The train feels what's lying where each car stands (Sim::Train).
         {

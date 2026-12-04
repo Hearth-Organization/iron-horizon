@@ -77,6 +77,9 @@ namespace IronHorizon
                 m_autoSeed = m_autoSeed * 1664525u + 1013904223u;
                 const float pick = Hash(m_autoSeed);
                 m_want = pick < 0.35f ? Kind::Sunny : (pick < 0.6f ? Kind::Cloudy : (pick < 0.72f ? Kind::Fog : (pick < 0.88f ? Kind::Rain : (pick < 0.95f ? Kind::Storm : Kind::Snow))));
+                // what falls depends on the cold: rain in the cold falls as snow, and snow doesn't come in warm weather
+                if (m_temp < 0.5f && (m_want == Kind::Rain || m_want == Kind::Storm)) m_want = Kind::Snow;
+                if (m_temp > 3.0f && m_want == Kind::Snow) m_want = Kind::Rain;
                 m_autoLeft = m_autoMinutes * 60.0f;
             }
         }
@@ -88,14 +91,33 @@ namespace IronHorizon
         // rain waits for the cloud (and stops before it clears)
         m_rain = Toward(m_rain, m_cloud > 0.6f ? t.rain : 0.0f, fast);
         m_snow = Toward(m_snow, m_cloud > 0.6f ? t.snow : 0.0f, fast);
-        // what lies on the ground
+        // the air temperature (Dec 4, "realism"): a mountain line's year, ~-7 C in mid-January to ~22 C in mid-July,
+        // warmest mid-afternoon and coldest at dawn (cloud keeps the day cooler and the night warmer), rain a few
+        // degrees cooler, and a snowfall's air at or below freezing
+        {
+            const double season = std::cos((m_dayOfYear - 200.0) / 365.0 * 6.2832);   // 1 mid-July, -1 mid-January
+            const double daily = std::cos((m_hours - 15.0) / 24.0 * 6.2832);          // 1 at 3 pm, -1 at 3 am
+            float target = float(7.5 + 14.5 * season + 6.5 * daily * (1.0 - 0.6 * m_cloud)) - 3.0f * m_rain;
+            if (m_snow > 0.3f) target = AZStd::min(target, -1.5f - 3.0f * m_snow);
+            m_temp += (target - m_temp) * AZStd::min(1.0f, float(dt) / 30.0f);
+        }
+        // what lies on the ground: snow builds while it snows (no limit: the owner, Dec 4); once it stops it melts by
+        // the warmth (about 4 mm a degree C a day, as snow does; faster in rain), on the weather's 60x clock
         float melt = 0.0f;   // m/s of water from melting snow (snow is about a tenth water)
-        if (m_snow > 0.05f) m_snowDepth += m_snow * float(dt) * 0.0009f;   // no limit: it keeps building as long as it snows (the owner, Dec 4)
+        if (m_snow > 0.05f) m_snowDepth += m_snow * float(dt) * 0.0009f;
         else
         {
             const float before = m_snowDepth;
-            m_snowDepth = AZStd::max(0.0f, m_snowDepth - float(dt) * (m_rain > 0.1f ? 0.0004f : 0.00012f));   // rain melts it faster
+            const float degrees = AZStd::max(0.0f, m_temp) + (m_rain > 0.1f ? 4.0f * m_rain : 0.0f);
+            m_snowDepth = AZStd::max(0.0f, m_snowDepth - float(dt) * degrees * 2.8e-6f * (m_drying > 0.5f ? 1.3f : 1.0f));
             melt = (before - m_snowDepth) * 0.1f / AZStd::max(float(dt), 1e-4f);
+        }
+        // lake ice: below freezing it thickens as the square root of the cold it's had (~1 in for one degree-day C,
+        // 4 in after 16, 1 ft after ~140; real lake ice); above it melts back ~0.4 in a degree a day
+        {
+            const float days = float(dt) * 60.0f / 86400.0f;
+            if (m_temp < 0.0f) m_ice = std::sqrt(m_ice * m_ice + 7.29e-4f * (-m_temp) * days);
+            else m_ice = AZStd::max(0.0f, m_ice - 0.01f * m_temp * days - (m_rain > 0.1f ? 0.002f * days : 0.0f));
         }
         if (m_rain > 0.05f) m_wet = AZStd::min(1.0f, m_wet + m_rain * float(dt) / 150.0f);
         else m_wet = AZStd::max(0.0f, m_wet - float(dt) / 900.0f);
@@ -286,8 +308,8 @@ namespace IronHorizon
 
     AZStd::string Weather::Describe() const
     {
-        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, lake %+.1f ft, wind %.0f mph%s", Name(m_want),
-            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_lake * 3.281f, m_wind * 2.237f,
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s", Name(m_want),
+            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_lake * 3.281f, m_wind * 2.237f, m_temp * 1.8f + 32.0f, m_ice * 39.37f,
             WetRail() ? ", rails wet" : "");
     }
 }
