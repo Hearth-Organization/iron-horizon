@@ -87,7 +87,7 @@ def plant():
 
 
 def materials():
-    mw.material("IndustrySteel", "metal_basecolor.png", (0.55, 0.52, 0.45), rough=0.6, metal=0.7, normal="metal_normal.png")
+    mw.material("IndustrySteel", "metal_basecolor.png", (0.74, 0.72, 0.66), rough=0.55, metal=0.45, normal="metal_normal.png")   # weathered galvanised steel
     mw.material("IndustryConcrete", "concrete_basecolor.png", (0.78, 0.76, 0.72), rough=0.9)
     g = "Scanned/gravel_stones/gravel_stones"
     mw.material("QuarryStone", f"{g}_diff.png", (0.85, 0.83, 0.8), rough=1.0, normal=f"{g}_nor.png", tile=0.25,

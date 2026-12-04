@@ -902,7 +902,35 @@ namespace IronHorizon
         m_trees.resize(count);
         memcpy(m_trees.data(), &data[treesAt], count * sizeof(Tree));
         AZ_Printf("IronHorizon", "Forest: %zu trees in %d x %d cells of %.0f m", count, m_cellsX, m_cellsY, m_cellSize);
+        ApplyClearings();
         return count > 0 && m_offsets.back() == count;
+    }
+
+    void Forest::ApplyClearings()
+    {
+        if (m_trees.empty() || m_offsets.empty()) return;
+        m_felled.assign(m_trees.size(), false);
+        for (const AZ::Vector3& c : m_clearings)
+        {
+            const float r = c.GetZ();
+            const int cx0 = int(std::floor((c.GetX() - r - m_originX) / m_cellSize)), cx1 = int(std::floor((c.GetX() + r - m_originX) / m_cellSize));
+            const int cy0 = int(std::floor((c.GetY() - r - m_originY) / m_cellSize)), cy1 = int(std::floor((c.GetY() + r - m_originY) / m_cellSize));
+            for (int cy = AZStd::max(cy0, 0); cy <= AZStd::min(cy1, m_cellsY - 1); ++cy)
+                for (int cx = AZStd::max(cx0, 0); cx <= AZStd::min(cx1, m_cellsX - 1); ++cx)
+                {
+                    const int cell = cy * m_cellsX + cx;
+                    const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+                    for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+                    {
+                        const Tree& t = m_trees[i];
+                        const float dx = x0 + t.x / 65535.0f * m_cellSize - c.GetX(), dy = y0 + t.y / 65535.0f * m_cellSize - c.GetY();
+                        if (dx * dx + dy * dy < r * r) m_felled[i] = true;
+                    }
+                    // a cell already drawn is drawn again without them
+                    auto it = m_cells.find(cell);
+                    if (it != m_cells.end() && it->second.ring > 0) m_catchUp = AZStd::max(m_catchUp, 1);
+                }
+        }
     }
 
     bool Forest::Wanted(uint32_t i, bool foliage, int ring) const
@@ -911,6 +939,7 @@ namespace IronHorizon
         {
             return false;
         }
+        if (i < m_felled.size() && m_felled[i]) return false;
         const Tree& t = m_trees[i];
         const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1), variant = AZStd::min(t.kindVariant % 4, Variants - 1);
         if (!foliage && ring == 1 && m_foliage[kind][variant].GetId().IsValid())

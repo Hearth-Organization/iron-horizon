@@ -85,6 +85,13 @@ namespace IronHorizon
         // (`cursor` walks the trees, two meshes each: crown, then trunk)
         struct Cell { int ring = 0; int from = 0; bool busy = false; size_t removeAt = 0; uint32_t cursor = 0; int season = 1; AZStd::vector<Handle> handles; };
         bool Wanted(uint32_t tree, bool foliage, int ring) const;
+    public:
+        //! no trees within r m of (x, y): a building, a yard (Dec 4: the industries' sites are cleared, as real ones are)
+        void AddClearing(float x, float y, float r) { m_clearings.push_back(AZ::Vector3(x, y, r)); ApplyClearings(); }
+    private:
+        AZStd::vector<AZ::Vector3> m_clearings;   // x, y, radius
+        AZStd::vector<bool> m_felled;             // trees inside a clearing
+        void ApplyClearings();
         bool Step(int cell);   // true when the cell has finished changing
         AZStd::vector<int> m_busy;   // cells part-way through a change
 

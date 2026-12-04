@@ -810,6 +810,8 @@ namespace IronHorizon
                 m_forest->LoadPonds("@projectroot@/Assets/World/ponds.bin");
                 m_forest->LoadTrackWater("@projectroot@/Assets/World/track_water.bin");
                 m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
+                for (const IndustrySite& site : m_industries)   // the industries' sites, cleared of trees
+                    for (const AZ::Vector3& c : site.clear) if (c.GetZ() > 0) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
                 {
                     // the right-of-way along every track: mown short, the shoulder worn
                     AZStd::vector<AZ::Vector3> line;
@@ -2344,7 +2346,7 @@ namespace IronHorizon
         }
         // their buildings (Tools/make_industry.py): the loadout or pit shed over the industry's track, the rest out beyond it
         // on the side away from the main line, each part stood on the ground where it is
-        for (const IndustrySite& site : m_industries)
+        for (IndustrySite& site : m_industries)
         {
             const Sim::SidingSpec& spec = m_track->Siding(site.siding);
             const double main = spec.from + site.along * (spec.to - spec.from);
@@ -2366,6 +2368,11 @@ namespace IronHorizon
                 {quarry ? "assets/models/industry/quarrypile/quarrypile.fbx.azmodel" : "assets/models/industry/plantsilos/plantsilos.fbx.azmodel",
                  quarry ? "assets/materials/quarrystone.azmaterial" : "assets/materials/industryconcrete.azmaterial", quarry ? 70.0f : 40.0f, true},
                 {quarry ? "assets/models/industry/quarryhouse/quarryhouse.fbx.azmodel" : nullptr, "assets/materials/industryconcrete.azmaterial", 43.0f, true}};
+            // the site is cleared of trees: round the loadout or shed, and round the pile or the silos and batch house
+            const AZ::Vector3 yard = rail + out * (quarry ? 55.0f : 42.0f);
+            site.clear[0] = AZ::Vector3(rail.GetX(), rail.GetY(), 18.0f);
+            site.clear[1] = AZ::Vector3(yard.GetX(), yard.GetY(), quarry ? 48.0f : 26.0f);
+            if (m_forest) for (const AZ::Vector3& c : site.clear) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
             for (const Part& part : parts)
             {
                 if (!part.model) continue;
