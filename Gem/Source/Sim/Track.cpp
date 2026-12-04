@@ -1,5 +1,6 @@
 #include "Track.h"
 #include "TrackKind.h"
+#include "Turnout.h"
 #include "TestLineData.h"
 
 #include <algorithm>
@@ -113,18 +114,17 @@ namespace IronHorizon::Sim
     {
         for (const SidingSpec& spec : sidings)
         {
-            // The siding's own curve: the main line's centre moved sideways, easing out of the points and back in.
+            // The siding's own curve: the main line's centre moved sideways, out through the turnout and back in.
             std::vector<Vec3> points;
-            const double step = 5.0;
+            const double step = 2.0;
             for (double s = spec.from; s <= spec.to + 1e-6; s += step)
             {
                 const TrackPoint p = m_main.At(s);
                 const Vec3 left = Vec3{0, 0, 1}.Cross(p.forward).Normalized();
-                const double in = std::clamp((s - spec.from) / spec.turnout, 0.0, 1.0);
-                const double out = std::clamp((spec.to - s) / spec.turnout, 0.0, 1.0);
-                const double e = std::min(in, out);
-                const double share = e * e * (3 - 2 * e);
-                points.push_back(p.position + left * (spec.offset * share));
+                // through a real No. N turnout at each end: the lead curve, the frog angle, a reverse curve to parallel
+                const double out = std::min(DivergeOffsetM(spec.number, std::fabs(spec.offset), s - spec.from),
+                                            DivergeOffsetM(spec.number, std::fabs(spec.offset), spec.to - s));
+                points.push_back(p.position + left * (spec.offset < 0 ? -out : out));
             }
             SidingState t;
             t.spec = spec;

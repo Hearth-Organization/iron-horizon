@@ -93,7 +93,11 @@ namespace IronHorizon
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();
         // Lays one track's panels from its kind (Sim::TrackSpec: rail, ties, fastenings, ballast) into `out`.
-        void LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec, AZStd::vector<AZ::Entity*>& out);
+        void LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec, AZStd::vector<AZ::Entity*>& out,
+                      bool ties = true);
+        // the turnouts' own parts at each siding's ends (switch ties, points, frog, guard rails, stand and target)
+        void LayTurnouts();
+        void ShowSwitchTargets();
         // Lays the whole line from m_plan, and posts its speed limits (taking up any track and boards laid before).
         void LayLine();
         // The track drawn straight through the renderer, not as game entities (Dec 4, the FPS hunt: 7,600 track entities
@@ -218,7 +222,9 @@ namespace IronHorizon
         Sim::LinePlan m_plan;
         std::vector<Sim::SpeedZone> m_zones;
         AZStd::vector<AZ::Entity*> m_trackPieces, m_speedBoards;
-        struct TrackPiece { AZStd::string model, material; AZ::Transform tm; };
+        struct TrackPiece { AZStd::string model, material; AZ::Transform tm; AZ::Vector3 scale = AZ::Vector3::CreateOne(); int target = -1; };
+        struct SwitchTarget { int siding; AZ::Transform normal, reversed; };
+        AZStd::vector<SwitchTarget> m_switchTargets;   // the switch stands' targets (TrackPiece::target indexes them)
         AZStd::vector<TrackPiece> m_trackQueue;
         struct TrackRender;                          // the renderer's side (TestLineComponent.cpp: Atom headers live there)
         AZStd::shared_ptr<TrackRender> m_trackRender;

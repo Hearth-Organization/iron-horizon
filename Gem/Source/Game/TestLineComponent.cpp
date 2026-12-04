@@ -5,6 +5,7 @@
 #include "../Render/Photoreal.h"
 #include "../Render/RayTracing.h"
 #include "../Render/Sky.h"
+#include "../Sim/Turnout.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -67,6 +68,7 @@ namespace IronHorizon
         AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles;
         AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> models;
         AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
+        AZStd::unordered_map<int, size_t> targets;   // switch target -> its handle's index
     };
 
     namespace LineCommands
@@ -988,7 +990,7 @@ namespace IronHorizon
     }
 
     void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec,
-                                     [[maybe_unused]] AZStd::vector<AZ::Entity*>& out)
+                                     [[maybe_unused]] AZStd::vector<AZ::Entity*>& out, bool ties)
     {
         // Panels laid end to end, each following the curve and the banking at its start: long panels where the line is
         // nearly straight, short ones on the curves so the rails never stray from the curve. Each panel is its kind's
@@ -1031,7 +1033,10 @@ namespace IronHorizon
             const Sim::TrackPoint here = track.At(s);
             const Sim::TrackPoint ahead = track.At(s + lengths[1]);
             const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500) && s + lengths[1] <= to;
-            const double length = lengths[straight ? 1 : 0];
+            // the last panel of a run is squeezed to end exactly where the run does (a turnout's switch ties take over)
+            double length = lengths[straight ? 1 : 0];
+            const float stretch = s + length > to ? float((to - s) / length) : 1.0f;
+            if (stretch < 1.0f) length = to - s;
             const char size = straight ? 'l' : 's';
             const Sim::Vec3 a = here.position, b = track.At(s + length).position;
             AZ::Transform tm = onTrack(s);
@@ -1048,13 +1053,16 @@ namespace IronHorizon
             }
             else
             {
-                parts.push_back({model(AZStd::string::format("ties%s%c%c", tie, joints, size)), tieMaterial, true});
-                parts.push_back({model(AZStd::string::format("fast%s%c%c", tie, joints, size)), "assets/materials/trackfastenings.azmaterial", true});
+                if (ties)
+                {
+                    parts.push_back({model(AZStd::string::format("ties%s%c%c", tie, joints, size)), tieMaterial, true});
+                    parts.push_back({model(AZStd::string::format("fast%s%c%c", tie, joints, size)), "assets/materials/trackfastenings.azmaterial", true});
+                }
                 parts.push_back({model(AZStd::string::format("ballast%s%c%c", *gauge == 'n' ? "narrow" : "std", joints, size)), ballastMaterial, true});
             }
             for (const Part& part : parts)
             {
-                m_trackQueue.push_back({part.model, part.material, part.lowered ? low : tm});
+                m_trackQueue.push_back({part.model, part.material, part.lowered ? low : tm, AZ::Vector3(stretch, 1.0f, 1.0f)});
             }
             s += length;
             ++count;
@@ -1065,23 +1073,112 @@ namespace IronHorizon
     void TestLineComponent::LayLine()
     {
         ClearTrack();
-        // the main line in runs of one kind (where the plan's stretches change), then the sidings
+        // the main line in runs of one kind (where the plan's stretches change), then the sidings; where a turnout's own
+        // switch ties are (from the points to where the two tracks part) the runs have no ties of their own
         const Sim::TrackSpline& main = m_track->Main();
         AZStd::vector<double> cuts = {0.0, main.Length()};
         for (const Sim::TrackStretch& st : m_plan.stretches)
             for (double c : {st.from, st.to})
                 if (c > 0.0 && c < main.Length()) cuts.push_back(c);
+        AZStd::vector<AZStd::pair<double, double>> zones;
+        auto tieEnd = [](int number)
+        {
+            // where the diverging track's centre is 2.7 m out (the two tracks' own ties stop overlapping), as make_turnouts.py
+            double lo = 0.0, hi = 200.0;
+            for (int k = 0; k < 50; ++k) { const double m = 0.5 * (lo + hi); (Sim::DivergeOffsetM(number, 4.27, m) < 2.7 ? lo : hi) = m; }
+            return hi;
+        };
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            const Sim::SidingSpec& sp = m_track->Siding(i);
+            const double e = tieEnd(sp.number);
+            zones.push_back({sp.from - 1.2, sp.from + e});
+            zones.push_back({sp.to - e, sp.to + 1.2});
+        }
+        for (const auto& [a, b] : zones)
+            for (double c : {a, b})
+                if (c > 0.0 && c < main.Length()) cuts.push_back(c);
         AZStd::sort(cuts.begin(), cuts.end());
         for (size_t i = 0; i + 1 < cuts.size(); ++i)
         {
-            if (cuts[i + 1] - cuts[i] < 1.0) continue;
-            LayTrack(main, cuts[i], cuts[i + 1], m_plan.MainAt(0.5 * (cuts[i] + cuts[i + 1])), m_trackPieces);
+            if (cuts[i + 1] - cuts[i] < 0.5) continue;
+            const double mid = 0.5 * (cuts[i] + cuts[i + 1]);
+            bool inZone = false;
+            for (const auto& [a, b] : zones) inZone = inZone || (mid > a && mid < b);
+            LayTrack(main, cuts[i], cuts[i + 1], m_plan.MainAt(mid), m_trackPieces, !inZone);
         }
         for (int i = 0; i < m_track->SidingCount(); ++i)
         {
-            LayTrack(m_track->SidingTrack(i), 0, m_track->SidingTrack(i).Length(), m_plan.SidingSpec(i), m_trackPieces);
+            const Sim::TrackSpline& t = m_track->SidingTrack(i);
+            const double e = AZ::GetMin(tieEnd(m_track->Siding(i).number), t.Length() * 0.4);
+            LayTrack(t, 0, e, m_plan.SidingSpec(i), m_trackPieces, false);
+            LayTrack(t, e, t.Length() - e, m_plan.SidingSpec(i), m_trackPieces, true);
+            LayTrack(t, t.Length() - e, t.Length(), m_plan.SidingSpec(i), m_trackPieces, false);
         }
+        LayTurnouts();
         if (m_geometry) PostSpeedBoards();
+    }
+
+    void TestLineComponent::LayTurnouts()
+    {
+        // At each end of each siding, its turnout (Tools/make_turnouts.py): built from the points along the straight
+        // route with the siding leaving to one side, so the east end's is turned round and of the other hand. A hand-throw
+        // stand beside the points on the far side from the siding, its target face-on along the track when lined for the
+        // siding. Bumping posts at both ends of the line.
+        const Sim::TrackSpline& main = m_track->Main();
+        auto frameAt = [&main](double s, bool back)
+        {
+            const Sim::TrackPoint p = main.At(AZ::GetClamp(s, 0.0, main.Length()));
+            AZ::Vector3 f = V(p.forward);
+            if (back) f = -f;
+            const AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(f).GetNormalized();
+            const AZ::Vector3 up = AZ::Vector3::CreateAxisZ() * float(std::cos(p.bank)) + side * float(std::sin(back ? -p.bank : p.bank));
+            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, up), V(p.position));
+        };
+        auto model = [](const char* name) { return AZStd::string::format("assets/models/turnouts/%s/%s.fbx.azmodel", name, name); };
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            const Sim::SidingSpec& sp = m_track->Siding(i);
+            for (const bool east : {false, true})
+            {
+                // the siding is on the left going east if its offset is +; seen from the east end looking west, the other side
+                const bool left = (sp.offset > 0) != east;
+                const AZStd::string tag = AZStd::string::format("%d%c", sp.number, left ? 'l' : 'r');
+                const AZ::Transform tm = frameAt(east ? sp.to : sp.from, east);
+                m_trackQueue.push_back({model(AZStd::string::format("turnoutties%s", tag.c_str()).c_str()), "assets/materials/tiewood.azmaterial", tm});
+                m_trackQueue.push_back({model(AZStd::string::format("turnoutsteel%s", tag.c_str()).c_str()), "assets/materials/trackrails.azmaterial", tm});
+                // the stand: 7 ft out from the near rail on the side away from the siding, facing the track
+                const float out = left ? -2.75f : 2.75f;
+                AZ::Transform stand = tm * AZ::Transform::CreateTranslation(AZ::Vector3(0.6f, out, -0.19f));
+                stand = stand * AZ::Transform::CreateRotationZ(left ? 0.0f : AZ::Constants::Pi);
+                m_trackQueue.push_back({model("switchstand"), "assets/materials/switchstand.azmaterial", stand});
+                const AZ::Transform reversed = stand;                                                    // disc face-on along the track
+                const AZ::Transform normal = stand * AZ::Transform::CreateRotationZ(AZ::Constants::HalfPi);   // edge-on
+                m_switchTargets.push_back({i, normal, reversed});
+                TrackPiece target{model("switchtarget"), "assets/materials/switchtargetred.azmaterial", m_track->Lined(i) ? reversed : normal};
+                target.target = int(m_switchTargets.size()) - 1;
+                m_trackQueue.push_back(target);
+            }
+        }
+        // bumping posts a few feet short of each end of the main line, facing the trains coming at them
+        for (const bool east : {false, true})
+        {
+            const AZ::Transform tm = frameAt(east ? main.Length() - 4.0 : 4.0, !east);
+            m_trackQueue.push_back({model("bumpersteel"), "assets/materials/trackrails.azmaterial", tm});
+            m_trackQueue.push_back({model("bumperblock"), "assets/materials/bumperblockred.azmaterial", tm});
+        }
+    }
+
+    void TestLineComponent::ShowSwitchTargets()
+    {
+        // the stands' targets turn with the points (face-on to the trains when lined for the siding)
+        if (!m_trackRender || !m_trackRender->fp) return;
+        for (const auto& [index, handle] : m_trackRender->targets)
+        {
+            if (index < 0 || index >= int(m_switchTargets.size()) || handle >= m_trackRender->handles.size()) continue;
+            const SwitchTarget& t = m_switchTargets[index];
+            m_trackRender->fp->SetTransform(m_trackRender->handles[handle], m_track->Lined(t.siding) ? t.reversed : t.normal);
+        }
     }
 
     void TestLineComponent::ClearTrack()
@@ -1090,8 +1187,9 @@ namespace IronHorizon
         {
             for (auto& h : m_trackRender->handles) m_trackRender->fp->ReleaseMesh(h);
         }
-        if (m_trackRender) m_trackRender->handles.clear();
+        if (m_trackRender) { m_trackRender->handles.clear(); m_trackRender->targets.clear(); }
         m_trackQueue.clear();
+        m_switchTargets.clear();
     }
 
     void TestLineComponent::PlaceTrackPieces()
@@ -1134,7 +1232,8 @@ namespace IronHorizon
             AZ::Render::MeshHandleDescriptor desc(mit->second, material);
             desc.m_isRayTracingEnabled = false;
             auto handle = r.fp->AcquireMesh(desc);
-            r.fp->SetTransform(handle, piece.tm);
+            r.fp->SetTransform(handle, piece.tm, piece.scale);
+            if (piece.target >= 0 && piece.target < int(m_switchTargets.size())) r.targets[piece.target] = r.handles.size();
             r.handles.push_back(AZStd::move(handle));
             ++placed;
         }
@@ -1345,6 +1444,7 @@ namespace IronHorizon
         }
         const bool siding = !m_track->Lined(i);
         const double change = m_track->Line(i, siding);
+        ShowSwitchTargets();
         if (past)
         {
             m_train->Shift(change);

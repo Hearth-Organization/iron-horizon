@@ -73,7 +73,7 @@ namespace IronHorizon::Sim
         const char* name = "";
         double from = 0, to = 0;     // on the main line, m
         double offset = 4.27;        // 14 ft track centres
-        double turnout = 80.0;       // m from the points to full offset (about a No. 10 turnout)
+        int number = 10;             // its turnouts' number (Turnout.h): the siding leaves and rejoins through them
     };
 
     // The line as a train sees it: the main line, and through each siding whose switches are lined for it. A

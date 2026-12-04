@@ -64,4 +64,64 @@ namespace IronHorizon::Sim
         }
         return hi;
     }
+
+    namespace
+    {
+        struct Diverge { double r, theta, straight; };
+        Diverge DivergeFor(int number, double offsetM)
+        {
+            const TurnoutGeometry t = TurnoutFor(number);
+            Diverge d;
+            d.r = t.leadRadiusFt * 0.3048;
+            d.theta = t.frogAngleDeg * M_PI / 180.0;
+            const double bends = 2.0 * d.r * (1.0 - std::cos(d.theta));
+            if (offsetM < bends)
+            {
+                // too close for the full frog angle: the two curves meet at a smaller angle
+                d.theta = std::acos(1.0 - offsetM / (2.0 * d.r));
+                d.straight = 0.0;
+            }
+            else
+            {
+                d.straight = (offsetM - bends) / std::sin(d.theta);
+            }
+            return d;
+        }
+    }
+
+    double DivergeLengthM(int number, double offsetM)
+    {
+        const Diverge d = DivergeFor(number, offsetM);
+        return 2.0 * d.r * std::sin(d.theta) + d.straight * std::cos(d.theta);
+    }
+
+    double DivergeOffsetM(int number, double offsetM, double x)
+    {
+        const Diverge d = DivergeFor(number, offsetM);
+        const double x1 = d.r * std::sin(d.theta), y1 = d.r * (1.0 - std::cos(d.theta));
+        const double x2 = x1 + d.straight * std::cos(d.theta);
+        const double x3 = x2 + x1;
+        if (x <= 0.0) return 0.0;
+        if (x <= x1) return d.r - std::sqrt(std::max(0.0, d.r * d.r - x * x));
+        if (x <= x2) return y1 + (x - x1) * std::tan(d.theta);
+        if (x <= x3)
+        {
+            const double u = x3 - x;   // from the far end, where it's parallel again
+            return offsetM - (d.r - std::sqrt(std::max(0.0, d.r * d.r - u * u)));
+        }
+        return offsetM;
+    }
+
+    double FrogAlongM(int number)
+    {
+        const double gauge = 1.435 + 0.074;   // rail centres
+        // the diverging centre is a rail-centre spacing out where its near rail meets the straight track's far rail
+        double lo = 0.0, hi = 200.0;
+        for (int i = 0; i < 60; ++i)
+        {
+            const double mid = 0.5 * (lo + hi);
+            (DivergeOffsetM(number, 100.0, mid) < gauge ? lo : hi) = mid;
+        }
+        return hi;
+    }
 }

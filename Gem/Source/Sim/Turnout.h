@@ -37,6 +37,15 @@ namespace IronHorizon::Sim
     enum class DiamondKind { Rigid, MovablePoint, TooFlat };
     DiamondKind DiamondFor(double crossingAngleDeg);
 
+    // A siding leaving a straight track through a No. N turnout and running parallel `offsetM` away (metres): the
+    // turnout's lead curve, straight on at the frog angle, then a reverse curve of the same radius back to parallel.
+    // The diverging track's centre is this far out `alongM` past the points.
+    double DivergeOffsetM(int number, double offsetM, double alongM);
+    // how far along the straight track that takes (m)
+    double DivergeLengthM(int number, double offsetM);
+    // where the frog's point is, m past the points (the diverging route's near rail crosses the straight route's)
+    double FrogAlongM(int number);
+
     // Derails (stop runaway cars before they foul the main): a derail sits clear of the main's fouling point, at least
     // this far back from it along the spur.
     constexpr double DerailClearanceFt = 50.0;
