@@ -24,6 +24,7 @@
         "detailUV.tileV": 4.0,
         "detailUV.rotateDegrees": 37.0,
         "wind.floodShell": 1.0,
+        "wind.baseflow": 0.6,
         "wind.floodLevel": 0.0,
         "wind.floodRiver": 0.0,
         "wind.lakeRise": 0.0,

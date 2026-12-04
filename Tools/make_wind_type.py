@@ -66,6 +66,8 @@ WIND_GROUP = {
          "type": "Image", "connection": {"type": "ShaderInput", "name": "m_floodMap"}},
         {"name": "floodRiver", "displayName": "Rivers", "description": "Set by the game: the slow (river) stream level, in metres a small gully would stand",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_floodRiver"}},
+        {"name": "baseflow", "displayName": "Ground water", "description": "Set by the game: 0..1, the ground water keeping the rivers and creeks running between rains",
+         "type": "Float", "defaultValue": 0.6, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_baseflow"}},
         {"name": "floodLevel", "displayName": "Run-off", "description": "Set by the game: metres the run-off stands in the smallest gullies",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_floodLevel"}},
         {"name": "pondMap", "displayName": "Pond map", "description": "Tools/make_flood_map.py: R,G which closed hollow a spot lies in (0 none)",
@@ -329,6 +331,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         IH_FloodMap(root, params, above, drain, notLake);
         // gullies answer the rain fast, big valleys slowly and much higher (Weather::Flood, FloodRiver)
         float stage = lerp(params.m_lakeRise, lerp(params.m_floodLevel, params.m_floodRiver, drain) * (1.0 + 35.0 * drain * sqrt(drain)), notLake);
+        // between rains the bigger valleys keep their river or creek, fed by the ground water (a river draining the whole
+        // map ~3 ft deep in a wet spring; a small valley's creek a few inches; the gullies dry)
+        float base = params.m_baseflow * 1.0 * pow(saturate((drain - 0.25) / 0.75), 2.0);
+        stage = max(stage, lerp(0.0, base, notLake));
         // run-off in the streams, or water trapped in a hollow (a pond: deeper hollows keep theirs longer)
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);
         float dist = IH_Oval(root, params);

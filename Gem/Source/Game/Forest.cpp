@@ -2209,9 +2209,8 @@ namespace IronHorizon
             }
         if (!best) return -1.0e6f;
         float level = best->lakeSide > 0.5f ? LakeLevel + m_lakeRise
-                                            : (m_flood + m_floodRiver > 0.0f
-                                                ? best->drainZ + (m_flood + (m_floodRiver - m_flood) * best->gain) * (1.0f + 35.0f * best->gain * std::sqrt(best->gain))
-                                                : -1.0e6f);
+                                            : best->drainZ + AZStd::max((m_flood + (m_floodRiver - m_flood) * best->gain) * (1.0f + 35.0f * best->gain * std::sqrt(best->gain)),
+                                                                   m_baseflow * 1.0f * std::pow(AZ::GetClamp((best->gain - 0.25f) / 0.75f, 0.0f, 1.0f), 2.0f));
         if (best->basin > 0 && best->basin <= m_ponds.Count()) level = AZStd::max(level, m_ponds.Level(best->basin - 1));
         return level;
     }
@@ -2244,8 +2243,12 @@ namespace IronHorizon
         if (!m_floodMaterial || !m_floodModel.IsReady()) return;
         // the water's level, when it's changed by more than a quarter inch
         UpdatePondImage();
-        if (std::fabs(m_flood - m_floodSent) > 0.003f || std::fabs(m_floodRiver - m_riverSent) > 0.0005f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f)
+        if (std::fabs(m_flood - m_floodSent) > 0.003f || std::fabs(m_floodRiver - m_riverSent) > 0.0005f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f ||
+            std::fabs(m_baseflow - m_baseflowSent) > 0.01f)
         {
+            const auto base = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.baseflow"));
+            if (base.IsValid()) m_floodMaterial->SetPropertyValue(base, m_baseflow);
+            m_baseflowSent = m_baseflow;
             const auto river = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.floodRiver"));
             if (river.IsValid()) m_floodMaterial->SetPropertyValue(river, m_floodRiver);
             m_riverSent = m_floodRiver;
@@ -2259,7 +2262,7 @@ namespace IronHorizon
         }
         // any water out of its usual bounds: run-off standing in the gullies, ponds in the hollows, or the lake over its shore (when it's
         // down, its own mesh shows that)
-        const bool water = m_flood > 0.005f || m_floodRiver > 0.001f || m_lakeRise > 0.05f || m_ponds.Wet() > 0;
+        const bool water = m_flood > 0.005f || m_floodRiver > 0.001f || m_baseflow > 0.03f || m_lakeRise > 0.05f || m_ponds.Wet() > 0;
         const float stretch = AZStd::min(AZStd::max(m_grassAhead.GetZ(), 1.0f), 2.0f);
         const int cx = int(std::floor(camera.GetX() / FloodTile)), cy = int(std::floor(camera.GetY() / FloodTile));
         const int r = int(std::ceil(m_floodReach * stretch / FloodTile)) + 1;

@@ -365,6 +365,19 @@
                         }
                     },
                     {
+                        "name": "baseflow",
+                        "displayName": "Ground water",
+                        "description": "Set by the game: 0..1, the ground water keeping the rivers and creeks running between rains",
+                        "type": "Float",
+                        "defaultValue": 0.6,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_baseflow"
+                        }
+                    },
+                    {
                         "name": "floodLevel",
                         "displayName": "Run-off",
                         "description": "Set by the game: metres the run-off stands in the smallest gullies",

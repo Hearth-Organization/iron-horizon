@@ -264,7 +264,7 @@ def flood_material():
                        "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
                        "detailLayerGroup.normalDetailStrength": 0.6,
                        "detailUV.tileU": 4.0, "detailUV.tileV": 4.0, "detailUV.rotateDegrees": 37.0,
-                       "wind.floodShell": 1.0, "wind.floodLevel": 0.0, "wind.floodRiver": 0.0, "wind.lakeRise": 0.0, "wind.pondsOn": 0.0,
+                       "wind.floodShell": 1.0, "wind.baseflow": 0.6, "wind.floodLevel": 0.0, "wind.floodRiver": 0.0, "wind.lakeRise": 0.0, "wind.pondsOn": 0.0,
                        "wind.pondMap": "../Textures/Grass/pond_map_lutrgba8.png",
                        "wind.fadeEnd": 350.0, "wind.fadeLength": 60.0,
                        "wind.floodMap": "../Textures/Grass/flood_map_lutrgba8.png",

@@ -63,6 +63,10 @@ namespace IronHorizon
         //! every spot lower than that above its stream. Rain soaks in first and runs off once the ground's wet.
         float Flood() const { return m_flood; }
         float FloodRiver() const { return m_floodRiver; }
+        //! the ground water feeding the streams between rains, 0 (a long drought) .. 1 (a wet spring): the big valleys'
+        //! rivers and creeks keep running on it, the small gullies dry up
+        float Groundwater() const { return m_groundwater; }
+        void SetGroundwater(float level) { m_groundwater = AZStd::clamp(level, 0.0f, 1.0f); }
         void SetFlood(float metres) { m_flood = m_floodRiver = AZStd::max(0.0f, metres); }
         //! What the water's doing now, for the ponds (Sim::Ponds, Dec 4: water trapped in hollows makes ponds, and
         //! lakes if it lasts): m/s running off the ground, m/s of rain falling, and m/s the sun and soil take from water
@@ -103,7 +107,7 @@ namespace IronHorizon
         float m_sentCloud = -1.0f, m_sentFog = -1.0f;
         float m_frost = 0.0f;
         float m_snowDepth = 0.0f, m_wet = 0.0f;   // builds up while it snows, thaws slowly after
-        float m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
+        float m_groundwater = 0.6f, m_flood = 0.0f, m_floodRiver = 0.0f, m_runoff = 0.0f, m_rainFall = 0.0f, m_pondLoss = 0.0f, m_lake = 0.0f, m_drying = 0.0f, m_lakeDraw = 0.0f;
         double m_lastScreen = -1.0;
         float m_amount = 1.0f;
         float m_nextStrike = 30.0f, m_flash = 0.0f;

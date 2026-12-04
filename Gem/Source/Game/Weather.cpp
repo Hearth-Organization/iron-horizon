@@ -134,6 +134,13 @@ namespace IronHorizon
         const float target = runoff / 0.00034f * 0.15f;
         m_flood += (target - m_flood) * AZStd::min(1.0f, float(dt) / 60.0f);
         m_floodRiver += (target - m_floodRiver) * AZStd::min(1.0f, float(dt) / 1440.0f);
+        // the ground water: what soaks in refills it (rain and melt), and it seeps out into the streams over months (a
+        // dry summer runs it down; on the weather's 60x clock a real month is ~12 real hours)
+        {
+            const float soaked = (rain - runoff * 0.85f) + melt * 0.3f;   // m/s into the ground
+            m_groundwater = AZStd::clamp(m_groundwater + AZStd::max(0.0f, soaked) * float(dt) * 40.0f - m_groundwater * float(dt) / 43200.0f
+                                         - m_drying * (1.0f - m_cloud) * float(dt) / 172800.0f, 0.0f, 1.0f);
+        }
         // the hollows (Sim::Ponds keeps each one's water): run-off and rain fill them; they lose it only to the sun
         // (as the lake) and to the soil under them (~0.1 in a day in life: a pond's bed silts up and seals)
         m_runoff = runoff;
@@ -346,8 +353,8 @@ namespace IronHorizon
 
     AZStd::string Weather::Describe() const
     {
-        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s", Name(m_want),
-            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_lake * 3.281f, m_wind * 2.237f, m_temp * 1.8f + 32.0f, m_ice * 39.37f,
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, ground water %.0f%%, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s", Name(m_want),
+            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_groundwater * 100.0f, m_lake * 3.281f, m_wind * 2.237f, m_temp * 1.8f + 32.0f, m_ice * 39.37f,
             WetRail() ? ", rails wet" : "");
     }
 }
