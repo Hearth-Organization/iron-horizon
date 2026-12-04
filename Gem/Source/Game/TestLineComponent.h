@@ -175,6 +175,7 @@ namespace IronHorizon
         Sim::Weather m_weather;
         Sim::EasyDriver m_easy;
         bool m_easyMode = false;
+        int m_engines = 2;   // diesels at the head, in multiple (the owner, Dec 4: double the power)
         double m_easySpeed = 0;     // m/s the easy lever asks for
         double m_easyBrake = 0;
 

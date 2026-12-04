@@ -69,6 +69,7 @@ namespace IronHorizon
             s_running->Command(name, args);
         }
         void View(const AZ::ConsoleCommandContainer& a) { Run("ih_view", a); }
+        void EnginesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_engines", a); }
         void Speed(const AZ::ConsoleCommandContainer& a) { Run("ih_speed", a); }
         void Brake(const AZ::ConsoleCommandContainer& a) { Run("ih_brake", a); }
         void Goto(const AZ::ConsoleCommandContainer& a) { Run("ih_goto", a); }
@@ -114,6 +115,7 @@ namespace IronHorizon
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
+        AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
         AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
@@ -557,6 +559,16 @@ namespace IronHorizon
             for (const AZStd::string& id : Content::List()) list += id + " ";
             AZ_Printf("IronHorizon", "imported vehicles: %s", list.c_str());
         }
+        else if (name == "ih_engines")
+        {
+            // ih_engines <1-4>: how many diesels head the train (all on the one throttle); rebuilt standing where it is
+            m_engines = AZ::GetClamp(int(value), 1, 4);
+            m_easySpeed = 0;
+            m_train->SetSpeed(0);
+            m_easy = Sim::EasyDriver();
+            BuildTrain(m_train->HeadPosition());
+            if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+        }
         else if (name == "ih_engine")
         {
             // ih_engine diesel | steam | <imported vehicle id> (ih_content lists them)
@@ -962,12 +974,12 @@ namespace IronHorizon
             }
             else if (engineVehicle.valid)
             {
-                m_train->AddLocomotive(Content::CarSpecFor(engineVehicle), Content::LocomotiveSpecFor(engineVehicle));
+                for (int e = 0; e < m_engines; ++e) m_train->AddLocomotive(Content::CarSpecFor(engineVehicle), Content::LocomotiveSpecFor(engineVehicle));
             }
             else
             {
                 m_power = Power::Diesel;
-                m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+                for (int e = 0; e < m_engines; ++e) m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
             }
         }
         else if (m_power == Power::Steam)
@@ -976,7 +988,8 @@ namespace IronHorizon
         }
         else
         {
-            m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+            // Dec 4, the owner: "Add a second engine to the front": diesels run in multiple, every unit on the one throttle
+            for (int e = 0; e < m_engines; ++e) m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
         }
         const int cars = 14;
         for (int i = 0; i < cars; ++i)
