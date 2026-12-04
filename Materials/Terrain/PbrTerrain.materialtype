@@ -160,6 +160,17 @@
                         "type": "ShaderInput",
                         "id": "m_ihAutumn"
                     }
+                },
+                {
+                    "id": "ihWet",
+                    "displayName": "Wet (Iron Horizon)",
+                    "description": "How wet the ground is from rain, 0-1 (set by the game's weather)",
+                    "type": "Float",
+                    "defaultValue": 0.0,
+                    "connection": {
+                        "type": "ShaderInput",
+                        "id": "m_ihWet"
+                    }
                 }
             ]
         }

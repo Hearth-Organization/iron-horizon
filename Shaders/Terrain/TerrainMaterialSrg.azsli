@@ -43,4 +43,5 @@ ShaderResourceGroup TerrainMaterialSrg : SRG_PerMaterial
     // Iron Horizon: the ground's season, set by the game's calendar on the terrain's shared material (0-1)
     float m_ihSnow;
     float m_ihAutumn;
+    float m_ihWet;      // how wet the ground is (rain), 0-1
 }

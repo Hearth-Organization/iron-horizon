@@ -177,6 +177,17 @@ void IH_Season(inout float3 albedo, inout float roughness, float3 normal, float2
         float3 straw = luma * float3(1.35, 1.0, 0.5);
         albedo = lerp(albedo, straw, autumn * green * 0.8);
     }
+    // wet ground (Dec 4): soaked soil and grass go darker (water fills the pores: soils lose ~30-50% of their
+    // brightness) and shinier, and once it's soaking, water stands in puddles in the flattest spots
+    float wet = saturate(TerrainMaterialSrg::m_ihWet);
+    if (wet > 0.0)
+    {
+        float level = smoothstep(0.9, 0.98, normal.z);
+        float puddle = saturate((IH_Noise(position / 3.0) * 0.7 + IH_Noise(position / 0.9) * 0.3 - (1.2 - wet * 0.55)) * 6.0) * level;
+        albedo *= lerp(1.0, 0.62, wet) * lerp(1.0, 0.7, puddle);
+        roughness = lerp(roughness, 0.32, wet * 0.7);
+        roughness = lerp(roughness, 0.04, puddle);
+    }
     float snow = IH_SnowAmount();
     if (snow > 0.0)
     {

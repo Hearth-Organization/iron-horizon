@@ -147,7 +147,7 @@ namespace IronHorizon
         double m_day = 180;                      // game days since 1 January of year 0 (the living ground grows by it)
         double m_seasonSeconds = 0;              // ih_seasons: real seconds a season lasts (0: the calendar only moves with the clock)
         int m_shownSeason = 1;                   // the season the trees and grass are wearing
-        float m_groundSnow = -1, m_groundAutumn = -1;  // the ground's season last given to the terrain's material (0-1)
+        float m_groundSnow = -1, m_groundAutumn = -1, m_groundWet = -1;  // the ground's season last given to the terrain's material (0-1)
         // ih_fps: frame times over the last few seconds (for the 60 fps minimum)
         AZStd::vector<float> m_frameTimes;
         size_t m_frameAt = 0;
