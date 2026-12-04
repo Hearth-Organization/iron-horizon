@@ -921,6 +921,54 @@ namespace IronHorizon
             m_signalViews.push_back(view);
         }
         AZ_Printf("IronHorizon", "Signals: %zu", m_signalViews.size());
+        // the lineside signs (Dec 4: "realism"; Tools/make_signs.py): a speed board on the right where each limit starts,
+        // for each way (the same limits the autopilot keeps, SpeedLimitMph), and a milepost every mile, numbered both
+        // ways
+        {
+            const double end = m_geometry->Length() / MetresPerMile;
+            struct Change { double mile; int west, east; };   // the limit on the west side, and on the east side
+            const Change changes[] = {{0.6, 20, 50}, {9.5, 50, 40}, {12.5, 40, 50}, {end - 0.6, 50, 20}};
+            auto place = [&](double metres, bool westbound, float outward, const char* post, const char* postMat, const char* face,
+                             const AZStd::string& faceMat)
+            {
+                const Sim::TrackPoint p = m_geometry->Main().At(AZ::GetClamp(metres, 0.0, m_geometry->Main().Length()));
+                AZ::Vector3 forward = V(p.forward);
+                forward.SetZ(0);
+                forward.Normalize();
+                if (westbound) forward = -forward;
+                const AZ::Vector3 right = forward.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
+                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(forward, AZ::Vector3::CreateAxisZ()),
+                    V(p.position) + right * outward - AZ::Vector3(0, 0, 0.2f));
+                for (const auto& [model, material] : {AZStd::pair<const char*, AZStd::string>{post, postMat}, {face, faceMat}})
+                {
+                    if (!model) continue;
+                    if (AZ::Entity* e = Spawn("Sign", model, material.c_str()))
+                    {
+                        AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
+                        m_world.push_back(e);
+                    }
+                }
+            };
+            int boards = 0, posts = 0;
+            for (const Change& c : changes)
+            {
+                place(c.mile * MetresPerMile, false, 3.6f, "assets/models/signs/speedboardpost/speedboardpost.fbx.azmodel", "assets/materials/signpost.azmaterial",
+                      "assets/models/signs/speedboard/speedboard.fbx.azmodel", AZStd::string::format("assets/materials/speedboard%d.azmaterial", c.east));
+                place(c.mile * MetresPerMile, true, 3.6f, "assets/models/signs/speedboardpost/speedboardpost.fbx.azmodel", "assets/materials/signpost.azmaterial",
+                      "assets/models/signs/speedboard/speedboard.fbx.azmodel", AZStd::string::format("assets/materials/speedboard%d.azmaterial", c.west));
+                boards += 2;
+            }
+            for (int mile = 0; mile <= int(end) && mile <= 25; ++mile)
+            {
+                const AZStd::string mat = AZStd::string::format("assets/materials/milepost%d.azmaterial", mile);
+                place(mile * MetresPerMile, false, 4.2f, "assets/models/signs/milepostpost/milepostpost.fbx.azmodel", "assets/materials/signpost.azmaterial",
+                      "assets/models/signs/milepost/milepost.fbx.azmodel", mat);
+                // the same post's other face, for the trains coming the other way (on their left)
+                place(mile * MetresPerMile, true, -4.2f, nullptr, "", "assets/models/signs/milepost/milepost.fbx.azmodel", mat);
+                ++posts;
+            }
+            AZ_Printf("IronHorizon", "Signs: %d speed boards, %d mileposts", boards, posts);
+        }
     }
 
     void TestLineComponent::ShowSignals()
