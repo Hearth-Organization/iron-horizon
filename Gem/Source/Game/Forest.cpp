@@ -5,6 +5,7 @@
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelLodAsset.h>
 #include <Atom/RPI.Reflect/Buffer/BufferAsset.h>
+#include <AzCore/JSON/document.h>
 #include <AzCore/Asset/AssetManager.h>
 #include <AzCore/Asset/AssetManagerBus.h>
 #include <AzCore/IO/FileIO.h>
@@ -126,6 +127,7 @@ namespace IronHorizon
         for (int s = 0; s < Seasons; ++s)
         {
             m_farAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/trees/fartrees%s.azmaterial", ForestSeasons[s]));
+            m_impAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/trees/impostor%s.azmaterial", ForestSeasons[s]));
         }
         {
             static const char* const litter[LitterModels] = {"flower0", "flower1", "flower2", "pebbles0", "pebbles1", "pebbles2", "debris0", "debris1"};
@@ -215,10 +217,245 @@ namespace IronHorizon
         {
             if (mid.built) m_meshes->ReleaseMesh(mid.mesh);
         }
+        for (auto& [block, imp] : m_imp)
+        {
+            if (imp.built) m_meshes->ReleaseMesh(imp.mesh);
+        }
+    }
+
+    bool Forest::LoadImpostors(const char* path)
+    {
+        char resolved[1024] = {};
+        if (auto* io = AZ::IO::FileIOBase::GetInstance()) io->ResolvePath(path, resolved, sizeof(resolved));
+        AZ::IO::SystemFile file;
+        if (!file.Open(resolved, AZ::IO::SystemFile::SF_OPEN_READ_ONLY))
+        {
+            AZ_Warning("IronHorizon", false, "Forest: no impostors (%s)", resolved);
+            return false;
+        }
+        AZStd::string text(file.Length(), '\0');
+        file.Read(text.size(), text.data());
+        rapidjson::Document doc;
+        doc.Parse(text.c_str());
+        if (doc.HasParseError() || !doc.IsObject() || !doc.HasMember("sizes") || !doc.HasMember("kinds"))
+        {
+            return false;
+        }
+        if (doc.HasMember("cols")) m_impCols = doc["cols"].GetInt();
+        if (doc.HasMember("views")) m_impViews = doc["views"].GetInt();
+        if (doc.HasMember("atlas") && doc.HasMember("cell"))
+        {
+            m_impRows = doc["atlas"][1].GetInt() / doc["cell"][1].GetInt();
+        }
+        const auto& kinds = doc["kinds"];
+        for (rapidjson::SizeType k = 0; k < kinds.Size() && int(k) < ImpKinds; ++k)
+        {
+            const auto& size = doc["sizes"][kinds[k].GetString()];
+            m_impSize[k][0] = float(size["height"].GetDouble());
+            m_impSize[k][1] = float(size["width"].GetDouble());
+        }
+        m_impLoaded = true;
+        AZ_Printf("IronHorizon", "Forest: impostors for %u kinds, %d views", kinds.Size(), m_impViews);
+        return true;
+    }
+
+    uint32_t Forest::NearMask(int block) const
+    {
+        const int blocksX = (m_cellsX + ImpBlock - 1) / ImpBlock;
+        const int bx = block % blocksX, by = block / blocksX;
+        uint32_t mask = 0;
+        for (int j = 0; j < ImpBlock; ++j)
+        {
+            for (int i = 0; i < ImpBlock; ++i)
+            {
+                const int cx = bx * ImpBlock + i, cy = by * ImpBlock + j;
+                if (cx >= m_cellsX || cy >= m_cellsY) continue;
+                auto it = m_cells.find(cy * m_cellsX + cx);
+                if (it != m_cells.end() && !it->second.busy && it->second.ring == 2) mask |= 1u << (j * ImpBlock + i);
+            }
+        }
+        return mask;
+    }
+
+    void Forest::BuildImpostors(int block, uint32_t skip)
+    {
+        ImpBlock_& imp = m_imp[block];
+        if (imp.built)
+        {
+            m_meshes->ReleaseMesh(imp.mesh);
+            imp.built = false;
+        }
+        imp.skip = skip;
+        const int blocksX = (m_cellsX + ImpBlock - 1) / ImpBlock;
+        const int bx = block % blocksX, by = block / blocksX;
+        AZStd::vector<float> positions, normals, tangents, bitangents, uvs;
+        AZStd::vector<uint32_t> indices;
+        AZ::Aabb box = AZ::Aabb::CreateNull();
+        const float cellU = 1.0f / m_impCols, cellV = 1.0f / m_impRows;
+        for (int j = 0; j < ImpBlock; ++j)
+        {
+            for (int i = 0; i < ImpBlock; ++i)
+            {
+                if (skip & (1u << (j * ImpBlock + i))) continue;
+                const int cx = bx * ImpBlock + i, cy = by * ImpBlock + j;
+                if (cx >= m_cellsX || cy >= m_cellsY) continue;
+                const int cell = cy * m_cellsX + cx;
+                const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+                for (uint32_t t = m_offsets[cell]; t < m_offsets[cell + 1]; ++t)
+                {
+                    const Tree& tree = m_trees[t];
+                    const int kind = tree.kindVariant / 4;
+                    if (kind >= ImpKinds || m_impSize[kind][0] <= 0) continue;   // shrubs, rocks, logs, ferns: too small to see out here
+                    const float size = 0.55f + 0.04f * (tree.yawSize & 15);
+                    const float h = m_impSize[kind][0] * size, w = m_impSize[kind][1] * size;
+                    const AZ::Vector3 foot(x0 + tree.x / 65535.0f * m_cellSize, y0 + tree.y / 65535.0f * m_cellSize, tree.z / 50.0f - 100.0f);
+                    // the same turn the real tree has (Step), so a tree coming close doesn't spin round
+                    const float yaw = (tree.yawSize >> 4) / 16.0f * 6.2831853f + (t % 7) * 0.05f;
+                    for (int view = 0; view < m_impViews; ++view)
+                    {
+                        // as Tools/make_tree_impostors.py photographed it: looking along d, the picture's x along right
+                        const float a = yaw + float(view) * 3.14159265f / m_impViews;
+                        const AZ::Vector3 right(std::sin(a), -std::cos(a), 0.0f), toward(-std::cos(a), -std::sin(a), 0.0f);
+                        const int c = kind * m_impViews + view;
+                        const float u0 = (c % m_impCols) * cellU, u1 = u0 + cellU;
+                        const float v0 = (c / m_impCols) * cellV, v1 = v0 + cellV;
+                        const AZ::Vector3 corners[4] = {foot - right * (w * 0.5f), foot + right * (w * 0.5f),
+                                                        foot + right * (w * 0.5f) + AZ::Vector3(0, 0, h), foot - right * (w * 0.5f) + AZ::Vector3(0, 0, h)};
+                        const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v1, v1, v0, v0};
+                        const uint32_t base = uint32_t(positions.size() / 3);
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            positions.insert(positions.end(), {corners[k].GetX(), corners[k].GetY(), corners[k].GetZ()});
+                            normals.insert(normals.end(), {toward.GetX(), toward.GetY(), toward.GetZ()});
+                            tangents.insert(tangents.end(), {right.GetX(), right.GetY(), right.GetZ(), 1.0f});
+                            bitangents.insert(bitangents.end(), {0.0f, 0.0f, 1.0f});
+                            uvs.insert(uvs.end(), {cu[k], cv[k]});
+                            box.AddPoint(corners[k]);
+                        }
+                        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                    }
+                }
+            }
+        }
+        if (indices.empty() || !m_impLive)
+        {
+            return;
+        }
+        const uint32_t verts = uint32_t(positions.size() / 3), icount = uint32_t(indices.size());
+        const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
+        AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
+            azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelLodAssetCreator lodCreator;
+        lodCreator.Begin(lodId);
+        lodCreator.BeginMesh();
+        lodCreator.SetMeshAabb(box);
+        lodCreator.SetMeshMaterialSlot(0);
+        lodCreator.SetMeshIndexBuffer({MakeBuffer(indices.data(), icount, sizeof(uint32_t)),
+                                       AZ::RHI::BufferViewDescriptor::CreateTyped(0, icount, AZ::RHI::Format::R32_UINT)});
+        auto stream = [&](const char* semantic, const AZStd::vector<float>& data, uint32_t floats, AZ::RHI::Format format)
+        {
+            lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
+                {MakeBuffer(data.data(), verts, floats * sizeof(float)), AZ::RHI::BufferViewDescriptor::CreateTyped(0, verts, format)});
+        };
+        stream("POSITION", positions, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("NORMAL", normals, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("TANGENT", tangents, 4, AZ::RHI::Format::R32G32B32A32_FLOAT);
+        stream("BITANGENT", bitangents, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+        stream("UV", uvs, 2, AZ::RHI::Format::R32G32_FLOAT);
+        lodCreator.EndMesh();
+        lodCreator.End(lod);
+        const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
+        AZ::Data::Asset<AZ::RPI::ModelAsset> model = AZ::Data::AssetManager::Instance().CreateAsset(modelId,
+            azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelAssetCreator modelCreator;
+        modelCreator.Begin(modelId);
+        modelCreator.SetName(AZStd::string::format("Impostors%d", block));
+        AZ::RPI::ModelMaterialSlot slot;
+        slot.m_stableId = 0;
+        slot.m_displayName = AZ::Name("impostors");
+        slot.m_defaultMaterialAsset = m_impAsset[1];
+        modelCreator.AddMaterialSlot(slot);
+        modelCreator.AddLodAsset(AZStd::move(lod));
+        modelCreator.End(model);
+        AZ::Render::MeshHandleDescriptor desc(model, m_impLive);
+        desc.m_isRayTracingEnabled = false;
+        imp.mesh = m_meshes->AcquireMesh(desc);
+        m_meshes->SetTransform(imp.mesh, AZ::Transform::CreateIdentity());
+        imp.built = true;
+        ++m_impMade;
+    }
+
+    void Forest::UpdateImpostors(const AZ::Vector3& camera)
+    {
+        if (!m_impLoaded || !m_impLive || m_trees.empty())
+        {
+            return;
+        }
+        const float blockSize = m_cellSize * ImpBlock;
+        const int blocksX = (m_cellsX + ImpBlock - 1) / ImpBlock, blocksY = (m_cellsY + ImpBlock - 1) / ImpBlock;
+        const float fx = (camera.GetX() - m_originX) / blockSize, fy = (camera.GetY() - m_originY) / blockSize;
+        const int reach = int(std::ceil(m_impFar / blockSize)) + 1;
+        struct Want { float d; int block; bool keep; uint32_t skip; };
+        AZStd::vector<Want> changes;
+        for (int by = int(fy) - reach; by <= int(fy) + reach; ++by)
+        {
+            for (int bx = int(fx) - reach; bx <= int(fx) + reach; ++bx)
+            {
+                if (bx < 0 || by < 0 || bx >= blocksX || by >= blocksY) continue;
+                const float dx = AZStd::max(0.0f, std::fabs(bx + 0.5f - fx) - 0.5f) * blockSize;
+                const float dy = AZStd::max(0.0f, std::fabs(by + 0.5f - fy) - 0.5f) * blockSize;
+                const float d = std::sqrt(dx * dx + dy * dy);
+                const int block = by * blocksX + bx;
+                const bool want = d < m_impFar;
+                auto it = m_imp.find(block);
+                if (!want)
+                {
+                    if (it != m_imp.end()) changes.push_back({-1.0f, block, false, 0});
+                    continue;
+                }
+                const uint32_t skip = d < m_near + blockSize ? NearMask(block) : 0;
+                if (it == m_imp.end() || it->second.skip != skip)
+                {
+                    // the blocks round the camera first (their near cells change as it moves)
+                    changes.push_back({d, block, true, skip});
+                }
+            }
+        }
+        for (auto& [block, imp] : m_imp)
+        {
+            const int bx = block % blocksX, by = block / blocksX;
+            if (std::abs(bx - int(fx)) > reach || std::abs(by - int(fy)) > reach) changes.push_back({-1.0f, block, false, 0});
+        }
+        AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        const int most = m_updates < 600 ? 30 : m_impPerFrame;
+        int done = 0;
+        for (const Want& w : changes)
+        {
+            if (done++ >= most) break;
+            if (w.keep)
+            {
+                BuildImpostors(w.block, w.skip);
+            }
+            else
+            {
+                auto it = m_imp.find(w.block);
+                if (it != m_imp.end())
+                {
+                    if (it->second.built) m_meshes->ReleaseMesh(it->second.mesh);
+                    m_imp.erase(it);
+                }
+            }
+        }
     }
 
     void Forest::ApplySeason()
     {
+        if (m_impLive && m_impSeason[m_season])
+        {
+            const auto& values = m_impSeason[m_season]->GetPropertyValues();
+            for (size_t i = 0; i < values.size(); ++i) m_impLive->SetPropertyValue(AZ::RPI::MaterialPropertyIndex(uint32_t(i)), values[i]);
+            m_impLive->Compile();
+        }
         for (int k = 0; k < Kinds; ++k)
         {
             const auto& source = m_leaves[k][m_season];
@@ -512,7 +749,7 @@ namespace IronHorizon
         };
         for (int s = 0; s < Seasons; ++s)
         {
-            if (!settled(m_farAsset[s]) || !settled(m_grassAsset[s])) return false;
+            if (!settled(m_farAsset[s]) || !settled(m_grassAsset[s]) || !settled(m_impAsset[s])) return false;
         }
         for (int k = 0; k < Kinds; ++k)   // the models too: their levels of detail are needed for AllLevels
         {
@@ -569,6 +806,11 @@ namespace IronHorizon
                 StillMaterial(m_midBark[k]);
             }
         }
+        for (int s = 0; s < Seasons; ++s)
+        {
+            if (m_impAsset[s].IsReady()) m_impSeason[s] = AZ::RPI::Material::FindOrCreate(m_impAsset[s]);
+        }
+        if (m_impAsset[1].IsReady()) m_impLive = AZ::RPI::Material::Create(m_impAsset[1]);
         m_ready = true;
         ApplySeason();
         AZ_Printf("IronHorizon", "Forest: materials loaded");
@@ -725,6 +967,7 @@ namespace IronHorizon
         }
         if (!(m_hold & 4)) UpdateFar(camera);
         if (!(m_hold & 4)) UpdateMid(camera);
+        if (!(m_hold & 4)) UpdateImpostors(camera);
         if (!(m_hold & 2)) UpdateGrass(camera);
         // the trees have their own, smaller budget: a tree moved into place costs the renderer ~1 ms, a grass
         // clump ~0.05 (Dec 3, measured)
@@ -900,6 +1143,13 @@ namespace IronHorizon
             if (args.size() > 3) m_treesPerFrame = AZStd::clamp(atoi(args[3].c_str()), 1, 5000);
             return AZStd::string::format("up to %d meshes a frame (%d of them trees) and %d season changes", m_meshesPerFrame, m_treesPerFrame, m_restylePerFrame);
         }
+        if (args.size() > 1 && args[0] == "imp")
+        {
+            // ih_forest imp <to m>: how far the impostors reach (the flat stand-ins start just inside it)
+            m_impFar = AZStd::clamp(float(atof(args[1].c_str())), 0.0f, 9000.0f);
+            m_farStart = AZStd::max(m_near, m_impFar - 100.0f);
+            return AZStd::string::format("impostors to %.0f m, stand-ins from %.0f m", m_impFar, m_farStart);
+        }
         if (args.size() > 1 && args[0] == "mid")
         {
             // ih_forest mid <every tree to m> [one in thin crowns to m] [thin]: the merged middle distance
@@ -915,9 +1165,9 @@ namespace IronHorizon
             for (auto& [key, list] : m_pool) pooled += list.size();
             size_t midCells = 0;
             for (auto& [cell, mid] : m_mid) midCells += mid.built ? 1 : 0;
-            const AZStd::string out = AZStd::string::format("%d trees drawn, %zu merged cells, %zu grass patches; since last asked %d meshes made, %d taken over, %d merged cells built; %zu put by",
-                m_drawn, midCells, m_grassCells.size(), m_made, m_reused, m_midMade, pooled);
-            m_made = m_reused = m_midMade = 0;
+            const AZStd::string out = AZStd::string::format("%d trees drawn, %zu merged cells, %zu impostor blocks, %zu grass patches; since last asked %d meshes made, %d taken over, %d merged cells, %d impostor blocks built; %zu put by",
+                m_drawn, midCells, m_imp.size(), m_grassCells.size(), m_made, m_reused, m_midMade, m_impMade, pooled);
+            m_made = m_reused = m_midMade = m_impMade = 0;
             return out;
         }
         if (args.size() > 1 && args[0] == "hold")

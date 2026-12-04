@@ -124,7 +124,7 @@ namespace IronHorizon
         const LowMesh& Low(int kind, int variant, bool foliage);
         struct MidCell { int level = 0; bool built = false; MeshHandle mesh; };
         AZStd::unordered_map<int, MidCell> m_mid;
-        float m_midAll = 600.0f, m_midFar = 1500.0f;
+        float m_midAll = 0.0f, m_midFar = 0.0f;   // off by default (Dec 3: too heavy to draw); impostors instead
         int m_midThin = 3, m_midPerFrame = 2;
         void UpdateMid(const AZ::Vector3& camera);
         void BuildMid(int cell, int level);
@@ -133,6 +133,27 @@ namespace IronHorizon
         // vertices are in world space): a season change copies that season's leaves into them, nothing per tree
         AZ::Data::Instance<AZ::RPI::Material> m_liveLeaves[Kinds], m_midLeaves[Kinds], m_midBark[Kinds];
         void ApplySeason();
+
+        // Impostors (Dec 3, Tools/make_tree_impostors.py): past the real trees, each tree is 4 crossed cards showing
+        // photos of its kind from 8 sides, with normal maps so the game's sun lights them. Merged into one mesh per
+        // block of 4 x 4 cells (~840 ft), each block leaving out the cells whose real trees are drawn.
+    public:
+        bool LoadImpostors(const char* path);
+    private:
+        static constexpr int ImpKinds = 11, ImpBlock = 4;
+        float m_impSize[ImpKinds][2] = {};   // card height, width (m)
+        int m_impCols = 8, m_impRows = 6, m_impViews = 4;
+        bool m_impLoaded = false;
+        float m_impFar = 3000.0f;            // m: impostors to here, the flat stand-ins beyond
+        int m_impPerFrame = 2;
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_impAsset[Seasons];
+        AZ::Data::Instance<AZ::RPI::Material> m_impSeason[Seasons], m_impLive;
+        struct ImpBlock_ { bool built = false; uint32_t skip = 0; MeshHandle mesh; };
+        AZStd::unordered_map<int, ImpBlock_> m_imp;   // by block index
+        void UpdateImpostors(const AZ::Vector3& camera);
+        void BuildImpostors(int block, uint32_t skip);
+        uint32_t NearMask(int block) const;   // the block's cells whose real trees are all drawn (bit per cell)
+        int m_impMade = 0;
         int m_budget = 0;
         bool m_restyle = false;
         void Restyle();
@@ -178,6 +199,6 @@ namespace IronHorizon
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         AZStd::unordered_map<int64_t, float> m_lineDistance;   // 2 m cells near the track: distance to its centre
-        float m_farStart = 1300.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
+        float m_farStart = 2900.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
     };
 }

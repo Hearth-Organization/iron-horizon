@@ -719,6 +719,7 @@ namespace IronHorizon
                 const bool near = m_forest->Load("@projectroot@/Assets/World/forest.bin");
                 const bool far = m_forest->LoadFar("@projectroot@/Assets/World/far_forest.bin");
                 m_forest->LoadGrass("@projectroot@/Assets/World/grass.bin");
+                m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
                 {
                     // the right-of-way along every track: mown short, the shoulder worn
                     AZStd::vector<AZ::Vector3> line;

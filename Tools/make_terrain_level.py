@@ -147,8 +147,9 @@ def main():
         # virtual texturing for the ground (the owner's OK, Dec 2): the engine's clipmaps bake the ground's layers
         # into a stack of textures around the camera once, sharp up close (up to 2048 texels a metre) and cheaper to
         # read than blending every material in every pixel, every frame
-        # Dec 3: tried 1024 at 512 a metre while hunting a slowdown (it wasn't this); it striped the ground, so back
-        "ClipmapConfiguration": {"ClipmapEnabled": True, "ClipmapSize": 2048, "MacroClipmapMaxResolution": 2.0,
+        # Dec 3 night: off again. Moving at train speed the clipmaps fell behind redrawing and left stripes across
+        # the ground (the owner: "whats going on with the ground?"); the ground blends its materials per pixel instead
+        "ClipmapConfiguration": {"ClipmapEnabled": False, "ClipmapSize": 2048, "MacroClipmapMaxResolution": 2.0,
                                  "DetailClipmapMaxResolution": 2048.0, "MacroClipmapScaleBase": 2.0,
                                  "DetailClipmapScaleBase": 2.0, "MacroClipmapMarginSize": 4, "DetailClipmapMarginSize": 4}})
     for c in (world, renderer):
