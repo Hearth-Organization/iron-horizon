@@ -108,7 +108,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
-        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
         foot = rootW;
@@ -287,7 +287,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
-        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
         foot = rootW;
@@ -405,7 +405,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
-        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
         foot = rootW;

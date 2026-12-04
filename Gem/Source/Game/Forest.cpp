@@ -993,15 +993,18 @@ namespace IronHorizon
             step.SetZ(0.0f);
             const float len = step.GetLength();
             // the grass reaches up to 4 times farther ahead once the camera is moving a good pace (~1 m a frame)
-            const float stretch = 1.0f + 3.0f * AZStd::clamp((len - 0.05f) / 0.6f, 0.0f, 1.0f);
-            const AZ::Vector3 dir = len > 0.001f ? step / len : AZ::Vector3(m_grassAhead.GetX(), m_grassAhead.GetY(), 0.0f);
+            const float want = 1.0f + 3.0f * AZStd::clamp((len - 0.05f) / 0.6f, 0.0f, 1.0f);
+            // the reach eases toward what the speed asks (a few seconds), so tiles don't pop in and out with it
+            const float stretch = m_grassAhead.GetZ() + (want - m_grassAhead.GetZ()) * 0.01f;
+            const AZ::Vector3 dir = len > 0.05f ? step / len : AZ::Vector3(m_grassAhead.GetX(), m_grassAhead.GetY(), 0.0f);
             m_grassAhead = AZ::Vector3(dir.GetX(), dir.GetY(), stretch);
             m_grassLead = camera + dir * (GrassReach * (stretch - 1.0f));
         }
         else
         {
+            // a jump (the camera cut to another shot): keep the reach as it was, so the far grass doesn't vanish and
+            // come back (the owner, Dec 4: flashing in the distance)
             m_grassLead = camera;
-            m_grassAhead.SetZ(1.0f);
         }
         if (m_updates % 60 == 0) Memory();
         m_lastCamera = camera;
@@ -1856,10 +1859,16 @@ namespace IronHorizon
             {
                 // the nearest part of the tile decides (its far corner may be a ring out)
                 const float d = AZStd::max(0.0f, Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera) - halfDiagonal);
-                const int lod = m_season == 3 ? -1 : (d < m_gpuNear ? 0 : (d < m_gpuMid ? 1 : (d < m_gpuFar ? 2 : -1)));
+                int lod = m_season == 3 ? -1 : (d < m_gpuNear ? 0 : (d < m_gpuMid ? 1 : (d < m_gpuFar ? 2 : -1)));
                 const int64_t key = (int64_t(ty) << 32) | uint32_t(tx);
                 auto it = m_tiles.find(key);
                 const int now = it == m_tiles.end() ? -1 : it->second.lod;
+                // a tile keeps the detail it has till it's well past the edge (no flicker as the camera bobs about one)
+                if (m_season != 3 && now >= 0 && (lod > now || lod < 0))
+                {
+                    const float edge = now == 0 ? m_gpuNear : (now == 1 ? m_gpuMid : m_gpuFar);
+                    if (d < edge + 10.0f) lod = now;
+                }
                 if (lod != now || (it != m_tiles.end() && it->second.season != m_season)) changes.push_back({d, key, tx, ty, lod});
             }
         }

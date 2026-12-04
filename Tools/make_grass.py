@@ -125,7 +125,7 @@ def tuft(rng, cx, cy, blades, segs, spread, v, f, uv, nrm, cell):
         r = math.sqrt(rng.random()) * reach
         a = rng.uniform(0, 2 * math.pi)
         base = np.array([cx + math.cos(a) * r, cy + math.sin(a) * r, -0.02])
-        height = rng.uniform(0.25, 0.6)
+        height = rng.uniform(0.24, 0.5)   # Dec 4, the owner: real-life size, a hair bigger for looks (cars come later)
         lean = rng.uniform(0, 2 * math.pi)
         bend = rng.uniform(0.1, 0.45)
         width = rng.uniform(0.008, 0.016) * (1.0 + 0.6 * (spread - 1.0))   # far blades wider: fewer cover as much
