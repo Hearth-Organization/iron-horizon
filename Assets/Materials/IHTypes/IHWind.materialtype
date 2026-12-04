@@ -187,6 +187,17 @@
                             "type": "ShaderInput",
                             "name": "m_windFadeLength"
                         }
+                    },
+                    {
+                        "name": "camera",
+                        "displayName": "Camera",
+                        "description": "Set by the game each frame: where the camera is (the fade is measured from it)",
+                        "type": "Vector3",
+                        "defaultValue": [0.0, 0.0, 0.0],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_windCamera"
+                        }
                     }
                 ]
             },

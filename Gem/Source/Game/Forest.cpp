@@ -18,6 +18,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 namespace IronHorizon
 {
@@ -960,7 +964,27 @@ namespace IronHorizon
             return;
         }
         // the first few seconds are the load: fill round the camera at once; after that, a budget a frame
-        m_budget = m_updates++ < 240 ? 3000 : m_meshesPerFrame;
+        // a jump (a teleport, the camera cut to another shot): fill round the new spot fast for a couple of
+        // seconds (the frames are slower, but the real trees are back at once; the impostors cover till then)
+        if (m_updates > 0 && camera.GetDistance(m_lastCamera) > 40.0f) m_catchUp = 120;
+        if (m_updates % 60 == 0) Memory();
+        m_lastCamera = camera;
+        // the grass shrinks into the ground by its distance from the camera (our wind material type's fade)
+        if (const auto& grass = m_grassMaterial[m_season])
+        {
+            if (!m_grassCameraIndex.IsValid()) m_grassCameraIndex = grass->FindPropertyIndex(AZ::Name("wind.camera"));
+            if (m_grassCameraIndex.IsValid() && camera.GetDistance(m_grassCameraAt) > 0.5f)
+            {
+                for (const auto& g : m_grassMaterial)
+                {
+                    if (g) { g->SetPropertyValue(m_grassCameraIndex, camera); g->Compile(); }
+                }
+                m_grassCameraAt = camera;
+            }
+        }
+        const bool hurry = m_updates++ < 240 || m_catchUp > 0;
+        if (m_catchUp > 0) --m_catchUp;
+        m_budget = hurry ? 3000 : m_meshesPerFrame;
         if (m_restyle)
         {
             Restyle();
@@ -971,7 +995,7 @@ namespace IronHorizon
         if (!(m_hold & 2)) UpdateGrass(camera);
         // the trees have their own, smaller budget: a tree moved into place costs the renderer ~1 ms, a grass
         // clump ~0.05 (Dec 3, measured)
-        if (m_updates > 240) m_budget = AZStd::min(m_budget, m_treesPerFrame);
+        if (!hurry) m_budget = AZStd::min(m_budget, m_treesPerFrame);
         if (m_trees.empty() || (m_hold & 1))
         {
             return;
@@ -1001,9 +1025,12 @@ namespace IronHorizon
                     continue;
                 }
                 float d = 0;
-                const int ring = ringAt(cx, cy, d);
+                int ring = ringAt(cx, cy, d);
                 auto it = m_cells.find(cell);
                 const int now = it == m_cells.end() ? 0 : it->second.ring;
+                // trees already drawn stay a while past the edge (memory for speed: going back, or the camera
+                // cutting about, doesn't bring them in again)
+                if (ring < now && d < m_near + m_keep) ring = now;
                 if (ring != now)
                 {
                     changes.push_back({d, cell, ring});
@@ -1014,7 +1041,7 @@ namespace IronHorizon
         for (auto& [cell, c] : m_cells)
         {
             float d = 0;
-            if (ringAt(cell % m_cellsX, cell / m_cellsX, d) == 0)
+            if (ringAt(cell % m_cellsX, cell / m_cellsX, d) == 0 && !(c.ring > 0 && d < m_near + m_keep))
             {
                 changes.push_back({-1.0f, cell, 0});   // drop these first: frees the most
             }
@@ -1061,6 +1088,77 @@ namespace IronHorizon
             {
                 m_busy.push_back(w.cell);
             }
+        }
+        // a spare frame (nothing streaming in): make a tree mesh ahead of time
+        if (!hurry && m_busy.empty() && changes.empty() && m_budget > 0) Prewarm();
+    }
+
+    void Forest::Memory()
+    {
+#if defined(__linux__)
+        if (FILE* f = fopen("/proc/self/statm", "r"))
+        {
+            unsigned long size = 0, resident = 0;
+            if (fscanf(f, "%lu %lu", &size, &resident) == 2)
+            {
+                m_rssGB = float(double(resident) * double(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0 * 1024.0));
+            }
+            fclose(f);
+        }
+#endif
+        if (!m_overCap && m_rssGB > m_memCapGB - 0.5f)
+        {
+            m_overCap = true;
+            m_keepWas = m_keep;
+            m_keep = 0.0f;   // drawn trees go as soon as they're past the edge
+            AZ_TracePrintf("Forest", "memory %.1f GB, near the %.0f GB cap: freeing put-by meshes, not keeping trees past the edge\n", m_rssGB, m_memCapGB);
+        }
+        else if (m_overCap && m_rssGB < m_memCapGB - 2.0f)
+        {
+            m_overCap = false;
+            m_keep = m_keepWas;
+        }
+        if (m_overCap)
+        {
+            // free the biggest stacks of put-by meshes first, a few each second (freeing costs the renderer too)
+            for (int n = 0; n < 40; ++n)
+            {
+                auto biggest = m_pool.end();
+                for (auto it = m_pool.begin(); it != m_pool.end(); ++it)
+                {
+                    if (!it->second.empty() && (biggest == m_pool.end() || it->second.size() > biggest->second.size())) biggest = it;
+                }
+                if (biggest == m_pool.end()) break;
+                m_meshes->ReleaseMesh(biggest->second.back().mesh);
+                biggest->second.pop_back();
+            }
+        }
+    }
+
+    void Forest::Prewarm()
+    {
+        if (m_overCap || m_rssGB > m_memCapGB - 2.0f || m_prewarmPerKey <= 0) return;
+        // round the tree kinds: the first one short of its stock gets one more
+        const int keys = Kinds * Variants * 2;
+        for (int n = 0; n < keys; ++n)
+        {
+            const int k = (m_prewarmNext + n) % keys;
+            const int kind = k / (Variants * 2), variant = (k / 2) % Variants;
+            const bool foliage = (k % 2) == 0;
+            const uint32_t key = TreeKey(kind, variant, foliage);
+            auto it = m_pool.find(key);
+            if (it != m_pool.end() && int(it->second.size()) >= m_prewarmPerKey) continue;
+            const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
+            if (!model.IsReady()) continue;
+            const auto& material = foliage ? (m_liveLeaves[kind] ? m_liveLeaves[kind] : m_leaves[kind][m_season]) : m_bark[kind];
+            AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
+            desc.m_isRayTracingEnabled = false;
+            MeshHandle mesh = m_meshes->AcquireMesh(desc);
+            m_meshes->SetMeshLodConfiguration(mesh, TreeLod());
+            PutBy(key, AZStd::move(mesh), m_season);
+            ++m_prewarmMade;
+            m_prewarmNext = k + 1;
+            return;   // one a frame
         }
     }
 
@@ -1158,6 +1256,16 @@ namespace IronHorizon
             if (args.size() > 3) m_midThin = AZStd::clamp(atoi(args[3].c_str()), 1, 50);
             for (auto& [cell, mid] : m_mid) mid.level = -1;   // rebuilt by the new distances, a couple a frame
             return AZStd::string::format("merged trees: all to %.0f m, one in %d crowns to %.0f m", m_midAll, m_midThin, m_midFar);
+        }
+        if (!args.empty() && args[0] == "mem")
+        {
+            if (args.size() > 1) m_memCapGB = AZStd::clamp(float(atof(args[1].c_str())), 4.0f, 28.0f);
+            if (args.size() > 2) m_prewarmPerKey = AZStd::clamp(atoi(args[2].c_str()), 0, 2000);
+            Memory();
+            size_t pooled = 0;
+            for (auto& [key, list] : m_pool) pooled += list.size();
+            return AZStd::string::format("memory %.1f GB of a %.0f GB cap%s; %zu meshes put by (%d made ahead), stock %d per tree kind",
+                m_rssGB, m_memCapGB, m_overCap ? " (OVER: freeing)" : "", pooled, m_prewarmMade, m_prewarmPerKey);
         }
         if (!args.empty() && args[0] == "stats")
         {

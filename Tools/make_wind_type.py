@@ -38,6 +38,8 @@ WIND_GROUP = {
         {"name": "fadeLength", "displayName": "Fade length", "description": "Metres over which it shrinks (no edge where the grass stops)",
          "type": "Float", "defaultValue": 15.0, "min": 0.1, "max": 200.0,
          "connection": {"type": "ShaderInput", "name": "m_windFadeLength"}},
+        {"name": "camera", "displayName": "Camera", "description": "Set by the game each frame: where the camera is (the fade is measured from it)",
+         "type": "Vector3", "defaultValue": [0.0, 0.0, 0.0], "connection": {"type": "ShaderInput", "name": "m_windCamera"}},
     ],
 }
 
@@ -131,10 +133,10 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
     float3 wp = mul(objectToWorld, float4(position, 1.0)).xyz;
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
-    // Dec 3: "the grass rendering needs to be fixed"); measured from the view, so in the sun's shadow view it's gone
+    // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
     if (params.m_windFadeEnd > 0.0)
     {
-        float dist = length(foot.xy - ViewSrg::m_worldPosition.xy);
+        float dist = length(foot.xy - params.m_windCamera.xy);   // set by the game each frame (Forest::Update)
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }

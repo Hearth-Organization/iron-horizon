@@ -89,7 +89,7 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
         bool m_ready = false;
         int m_season = 1;
-        float m_near = 200.0f, m_far = 200.0f;   // m_far > m_near brings back the old thinned ring of single crowns
+        float m_near = 120.0f, m_far = 120.0f, m_keep = 150.0f;   // m_keep: drawn trees stay this far past m_near   // m_far > m_near brings back the old thinned ring of single crowns
           // Dec 3: was 550 / 1500, then 400 / 900 (60 fps minimum: each tree streamed in costs ~1 ms)
         int m_thin = 4;
         // how soon trees step down to their simpler models (Atom's LOD quality decay, 0-1: higher is sooner) and the
@@ -98,7 +98,7 @@ namespace IronHorizon
         int m_drawn = 0;
         // Dec 3: moving the camera was building ~2000 meshes a frame (4 fps); now each frame gets a budget of new
         // meshes (trees and grass) and of season changes, so nothing builds all at once
-        int m_meshesPerFrame = 40, m_restylePerFrame = 30, m_treesPerFrame = 6;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
+        int m_meshesPerFrame = 40, m_restylePerFrame = 30, m_treesPerFrame = 8;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
         int m_hold = 0;   // ih_forest hold <0|1|mask>: 1 everything; else 2 grass + 4 far stand-ins, 8 trees only (testing)
         // Dec 3: making or freeing a mesh costs the renderer far more than moving one (a moving camera streamed the
         // forest at 7 fps; held still, 94). So nothing is freed while the game runs: a tree or a clump of grass going
@@ -112,8 +112,19 @@ namespace IronHorizon
         // a mesh of this kind: one put by if there is one (cheap), else a new one (costly: counts 10 against the budget)
         MeshHandle Take(uint32_t key, const AZ::Render::MeshHandleDescriptor& desc, int& season);
         void PutBy(uint32_t key, MeshHandle&& mesh, int season);
-        int m_updates = 0;   // the first fill round the camera, at load, isn't held to the budget
+        int m_updates = 0, m_catchUp = 0;
+        AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
+        AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
+        // Memory (the owner, Dec 3: "use up to 16 GB of ram out of my 32"): spare frames make tree meshes ahead of
+        // time and put them by, so a tree coming into reach is taken over (cheap) instead of made (costly). The
+        // game's memory is read every second; near the cap nothing more is made, and over it the oldest put-by
+        // meshes are freed a few a frame and drawn trees aren't kept past the edge. ih_forest mem [cap GB] [per kind]
+        float m_memCapGB = 16.0f, m_rssGB = 0.0f, m_keepWas = 150.0f;
+        int m_prewarmPerKey = 60, m_prewarmNext = 0, m_prewarmMade = 0;
+        bool m_overCap = false;
+        void Memory();
+        void Prewarm();
 
         // The middle distance (Dec 3): past the real trees, each 64 m cell's trees are merged into ONE mesh at their
         // simplest level of detail (one mesh brought in per cell, not one per tree: a tree costs the renderer ~1 ms
