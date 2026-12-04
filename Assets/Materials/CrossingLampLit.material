@@ -1,0 +1,22 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.6,
+            0.05,
+            0.03,
+            1.0
+        ],
+        "roughness.factor": 0.15,
+        "metallic.factor": 0.0,
+        "emissive.enable": true,
+        "emissive.color": [
+            1.0,
+            0.08,
+            0.03,
+            1.0
+        ],
+        "emissive.intensity": 9.0
+    }
+}

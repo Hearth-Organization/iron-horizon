@@ -10,7 +10,7 @@ rows running south to north:
   A  mowing: 1 wild meadow, down to 0.4 on the mown right-of-way within ~45 ft of the track, 0 on the ballast
 Run from the repo root: python3 Tools/make_grass_map.py
 """
-import json, re
+import json, re, sys
 from pathlib import Path
 import numpy as np
 import png
@@ -55,6 +55,13 @@ dist = np.minimum(dist, 40.0).reshape(h, w)
 
 mow = np.where(dist >= 18, 1.0, np.where(dist <= 14, 0.4, 0.4 + 0.6 * (dist - 14) / 4))
 mow = np.where(dist < 4.5, 0.0, np.where(dist < 6.5, mow * (dist - 4.5) / 2.0, mow))   # none on the ballast, thin on the shoulder
+sys.path.insert(0, str(ROOT / "Tools"))
+import make_crossings as mc  # noqa: E402
+rp, rh = mc.road_points()
+if len(rp):   # none on the crossing roads, short on their shoulders
+    rd, ri = cKDTree(rp).query(np.stack([X.ravel(), Y.ravel()], 1), distance_upper_bound=40.0)
+    edge = (rd - rh[np.minimum(ri, len(rh) - 1)]).reshape(h, w)
+    mow = np.where(edge < 0.3, 0.0, np.where(edge < 3.0, np.minimum(mow, 0.4), mow))
 dens = grass[j0:j1, i0:i1] / 255.0
 
 hq = height[j0:j1, i0:i1].astype(np.uint32)

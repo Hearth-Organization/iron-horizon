@@ -81,6 +81,14 @@ def fields(h, lo, cell, pts):
     density = smooth((TREE_LINE[1] - h) / (TREE_LINE[1] - TREE_LINE[0]))
     density *= smooth((0.95 - slope) / 0.25)
     density *= smooth((dist - 20.0) / 15.0)
+    import make_crossings as mc                                       # the crossing roads' own clearings
+    rp, rh = mc.road_points()
+    if len(rp):
+        GX, GY = np.meshgrid(xs, ys)
+        rd, ri = cKDTree(rp).query(np.c_[GX.ravel(), GY.ravel()], distance_upper_bound=200.0)
+        ri = np.minimum(ri, len(rh) - 1)
+        del GX, GY
+        density *= smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 6.0) / 10.0)
     density *= smooth((-inside - 12.0) / 25.0) * (inside < 0)
     density *= smooth((clear + 0.36 + edge * 0.10) / 0.12)          # meadows and clearings (about one tenth), ragged edges
     density *= np.where(h < LOW_MEADOW, smooth((h - 1.0) / 6.0), 1.0)   # the wet valley floor stays open grass

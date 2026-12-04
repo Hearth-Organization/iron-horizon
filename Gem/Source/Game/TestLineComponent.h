@@ -222,7 +222,20 @@ namespace IronHorizon
         Sim::LinePlan m_plan;
         std::vector<Sim::SpeedZone> m_zones;
         AZStd::vector<AZ::Entity*> m_trackPieces, m_speedBoards;
-        struct TrackPiece { AZStd::string model, material; AZ::Transform tm; AZ::Vector3 scale = AZ::Vector3::CreateOne(); int target = -1; };
+        struct TrackPiece { AZStd::string model, material; AZ::Transform tm; AZ::Vector3 scale = AZ::Vector3::CreateOne(); int target = -1; int live = -1; };
+        // grade crossings (Tools/make_crossings.py, Sim/CrossingData.h): the parts that move or light are 'live' pieces
+        struct CrossingArm { int live; AZ::Transform hub; AZ::Vector3 scale; };
+        struct CrossingView
+        {
+            double station = 0; int kind = 0; double warn = 400;
+            AZStd::vector<int> lit[2], dark[2];      // the two flashing sides' lit and dark lenses (live ids)
+            AZStd::vector<CrossingArm> arms;
+            bool active = false; float since = 0, down = 0; int shown = -1;
+        };
+        AZStd::vector<CrossingView> m_crossingViews;
+        int m_liveCount = 0;
+        void LayCrossings();
+        void UpdateCrossings(float dt);
         struct SwitchTarget { int siding; AZ::Transform normal, reversed; };
         AZStd::vector<SwitchTarget> m_switchTargets;   // the switch stands' targets (TrackPiece::target indexes them)
         AZStd::vector<TrackPiece> m_trackQueue;

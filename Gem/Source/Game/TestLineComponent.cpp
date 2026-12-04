@@ -6,6 +6,7 @@
 #include "../Render/RayTracing.h"
 #include "../Render/Sky.h"
 #include "../Sim/Turnout.h"
+#include "../Sim/CrossingData.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -69,6 +70,7 @@ namespace IronHorizon
         AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> models;
         AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
         AZStd::unordered_map<int, size_t> targets;   // switch target -> its handle's index
+        AZStd::unordered_map<int, size_t> live;      // live piece -> its handle's index
     };
 
     namespace LineCommands
@@ -1116,6 +1118,7 @@ namespace IronHorizon
             LayTrack(t, t.Length() - e, t.Length(), m_plan.SidingSpec(i), m_trackPieces, false);
         }
         LayTurnouts();
+        LayCrossings();
         if (m_geometry) PostSpeedBoards();
     }
 
@@ -1169,6 +1172,210 @@ namespace IronHorizon
         }
     }
 
+    void TestLineComponent::LayCrossings()
+    {
+        // Each county road crossing (Tools/make_crossings.py): the crossing's concrete panels, the road's blacktop and
+        // its lines out both ways along its profile, and the protection its kind calls for on each approach, on the
+        // road's right: crossbucks; flashing lights; lights and a gate; or a cantilever over the road. A whistle post a
+        // quarter mile out on the engineer's right each way. In the crossing's frame x runs with the track, y along the
+        // road (to the track's left), z up from the rail tops.
+        namespace CD = Sim::CrossingData;
+        const Sim::TrackSpline& main = m_track->Main();
+        auto model = [](const char* folder, const char* name)
+        {
+            const AZStd::string lower = AZStd::string(name);
+            AZStd::string l = lower;
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/models/%s/%s/%s.fbx.azmodel", folder, l.c_str(), l.c_str());
+        };
+        auto mat = [](const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/materials/%s.azmaterial", l.c_str());
+        };
+        for (int ci = 0; ci < CD::Count; ++ci)
+        {
+            const CD::Entry& c = CD::Crossings[ci];
+            if (c.station <= 0 || c.station >= main.Length()) continue;
+            const Sim::TrackPoint p = main.At(c.station);
+            AZ::Vector3 f = V(p.forward);
+            f.SetZ(0);
+            f.Normalize();
+            const AZ::Vector3 n = AZ::Vector3::CreateAxisZ().Cross(f).GetNormalized();   // along the road (track's left)
+            const AZ::Vector3 origin = V(p.position);
+            const AZ::Transform frame = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), origin);
+            const float hw = float(c.width * 0.5);
+
+            // the panels, stretched along the track to the road's width plus a foot each side
+            m_trackQueue.push_back({model("crossings", "CrossingPanels"), mat("CrossingConcrete"), frame, AZ::Vector3(float(c.width) + 0.6f, 1.0f, 1.0f)});
+
+            // the road both ways from the panels' edges, a piece between each pair of profile heights
+            auto roadZ = [&c](double y)
+            {
+                const double k = AZ::GetClamp((y + c.length) / CD::Step, 0.0, double(CD::Heights - 1));
+                const int i = AZ::GetMin(int(k), CD::Heights - 2);
+                return c.profile[i] + (c.profile[i + 1] - c.profile[i]) * (k - i);
+            };
+            for (const float side : {-1.0f, 1.0f})
+            {
+                AZStd::vector<double> ys = {2.35};
+                for (double y = CD::Step; y <= c.length + 0.01; y += CD::Step) ys.push_back(y);
+                for (size_t k = 0; k + 1 < ys.size(); ++k)
+                {
+                    const AZ::Vector3 a = origin + n * float(side * ys[k]);
+                    const AZ::Vector3 b = origin + n * float(side * ys[k + 1]);
+                    const AZ::Vector3 A(a.GetX(), a.GetY(), float(roadZ(side * ys[k])));
+                    const AZ::Vector3 B(b.GetX(), b.GetY(), float(roadZ(side * ys[k + 1])));
+                    const AZ::Vector3 dir = (B - A).GetNormalized();
+                    const AZ::Vector3 up = dir.Cross(f * -side).GetNormalized() * (side > 0 ? -1.0f : 1.0f);
+                    const AZ::Vector3 upFixed = up.GetZ() < 0 ? -up : up;
+                    const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(dir, upFixed), A - dir * 0.05f);
+                    const AZ::Vector3 scale(float((B - A).GetLength()) + 0.1f, float(c.width), 1.0f);
+                    m_trackQueue.push_back({model("crossings", "RoadSegment"), mat("Asphalt"), tm, scale});
+                    m_trackQueue.push_back({model("crossings", "RoadPaintWhite"), mat("RoadPaintWhite"), tm, scale});
+                    m_trackQueue.push_back({model("crossings", "RoadPaintYellow"), mat("RoadPaintYellow"), tm, scale});
+                }
+            }
+
+            CrossingView view;
+            view.station = c.station;
+            view.kind = c.kind;
+            // warning: about 30 s at the track speed there (federal minimum 20 s), never under 1,000 ft
+            const double mph = m_zones.empty() ? 40.0 : Sim::ZoneMph(m_zones, c.station);
+            view.warn = AZ::GetMax(305.0, mph * 0.44704 * 30.0);
+
+            // each approach: traffic coming from -y (side -1) has its signal on its right, +x; from +y, turned round
+            for (const float side : {-1.0f, 1.0f})
+            {
+                const float x = (hw + 1.0f) * -side;
+                const float y = 4.6f * side;                                 // 15 ft from the track's centre
+                const float groundZ = float(roadZ(y)) - float(origin.GetZ());
+                AZ::Transform at = frame * AZ::Transform::CreateTranslation(AZ::Vector3(x, y, groundZ));
+                if (side > 0) at = at * AZ::Transform::CreateRotationZ(AZ::Constants::Pi);
+                auto put = [&](const char* m, const char* material, int* live = nullptr, const AZ::Transform* tm = nullptr)
+                {
+                    TrackPiece piece{model("crossings", m), mat(material), tm ? *tm : at};
+                    if (live) { piece.live = m_liveCount++; *live = piece.live; }
+                    m_trackQueue.push_back(piece);
+                };
+                if (c.kind == 0)
+                {
+                    put("CrossbuckPost", "CrossingSteel");
+                    put("CrossbuckRailroad", "CrossbuckRailroad");
+                    put("CrossbuckCrossing", "CrossbuckCrossing");
+                    continue;
+                }
+                const bool canti = c.kind == 3;
+                put(canti ? "CantileverMast" : "FlasherMast", "CrossingBlack");
+                put(canti ? "CantileverBuckRailroad" : "FlasherBuckRailroad", canti ? "CantileverBuckRailroad" : "FlasherBuckRailroad");
+                put(canti ? "CantileverBuckCrossing" : "FlasherBuckCrossing", canti ? "CantileverBuckCrossing" : "FlasherBuckCrossing");
+                for (int lr = 0; lr < 2; ++lr)
+                {
+                    const char* lens = canti ? (lr == 0 ? "CantileverLampL" : "CantileverLampR") : (lr == 0 ? "FlasherLampL" : "FlasherLampR");
+                    int id = -1;
+                    put(lens, "CrossingLampDark", &id);
+                    view.dark[lr].push_back(id);
+                    put(lens, "CrossingLampLit", &id);
+                    view.lit[lr].push_back(id);
+                }
+                if (c.kind == 2 || canti)
+                {
+                    put("GateMechanism", "CrossingBlack");
+                    // the arm reaches back across the approach lane to the road's centre line
+                    const AZ::Transform hub = at * AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, -0.31f, 0.95f)) *
+                                              AZ::Transform::CreateRotationZ(AZ::Constants::Pi);
+                    const AZ::Vector3 scale(AZ::GetMax(0.3f, (hw + 0.7f) / 9.75f), 1.0f, 1.0f);
+                    const AZ::Transform raised = hub * AZ::Transform::CreateRotationY(-AZ::Constants::HalfPi);
+                    int arm = -1, lamps = -1, lampsLit = -1;
+                    TrackPiece a{model("crossings", "GateArm"), mat("GateStripes"), raised, scale};
+                    a.live = arm = m_liveCount++;
+                    m_trackQueue.push_back(a);
+                    TrackPiece l{model("crossings", "GateLamps"), mat("CrossingLampDark"), raised, scale};
+                    l.live = lamps = m_liveCount++;
+                    m_trackQueue.push_back(l);
+                    TrackPiece ll{model("crossings", "GateLamps"), mat("CrossingLampLit"), raised, scale};
+                    ll.live = lampsLit = m_liveCount++;
+                    m_trackQueue.push_back(ll);
+                    view.arms.push_back({arm, hub, scale});
+                    view.arms.push_back({lamps, hub, scale});
+                    view.arms.push_back({lampsLit, hub, scale});
+                    view.dark[0].push_back(lamps);
+                    view.lit[0].push_back(lampsLit);
+                }
+            }
+            m_crossingViews.push_back(view);
+
+            // whistle posts a quarter mile out, on the engineer's right each way, facing the trains
+            for (const bool west : {false, true})
+            {
+                const double at = c.station + (west ? 402.3 : -402.3);
+                if (at <= 0 || at >= main.Length()) continue;
+                const Sim::TrackPoint q = main.At(at);
+                AZ::Vector3 fw = V(q.forward);
+                fw.SetZ(0);
+                fw.Normalize();
+                if (west) fw = -fw;
+                const AZ::Vector3 right = fw.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
+                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(fw, AZ::Vector3::CreateAxisZ()),
+                    V(q.position) + right * 3.6f - AZ::Vector3(0, 0, 0.2f));
+                m_trackQueue.push_back({model("signs", "WhistlePostPost"), mat("SignPost"), tm});
+                m_trackQueue.push_back({model("signs", "WhistlePost"), mat("WhistlePost"), tm});
+            }
+        }
+        AZ_Printf("IronHorizon", "Crossings: %zu", m_crossingViews.size());
+    }
+
+    void TestLineComponent::UpdateCrossings(float dt)
+    {
+        // A crossing's circuit picks the train up about 30 s out; the lights wig-wag (45 flashes a minute each side),
+        // the gates start down 4 s later and take 10 s, and go back up (8 s) once the train has cleared the road.
+        if (m_crossingViews.empty() || !m_train || !m_trackRender || !m_trackRender->fp) return;
+        TrackRender& r = *m_trackRender;
+        const double head = m_train->HeadPosition(), tail = m_train->TailPosition();
+        const double lo = AZ::GetMin(head, tail) - 20.0, hi = AZ::GetMax(head, tail) + 20.0;
+        const double v = m_train->Speed();
+        const double lead = v >= 0 ? hi : lo;
+        auto handle = [&r](int live) -> AZ::Render::MeshFeatureProcessorInterface::MeshHandle*
+        {
+            auto it = r.live.find(live);
+            return it == r.live.end() || it->second >= r.handles.size() ? nullptr : &r.handles[it->second];
+        };
+        for (CrossingView& c : m_crossingViews)
+        {
+            const bool on = (lo < c.station + 12.0 && hi > c.station - 12.0) ||
+                            (v > 0.3 && lead < c.station && c.station - lead < c.warn) ||
+                            (v < -0.3 && lead > c.station && lead - c.station < c.warn);
+            if (on && !c.active) c.since = 0;
+            c.active = on;
+            c.since += dt;
+            const float target = c.active && c.since > 4.0f ? 1.0f : 0.0f;
+            const float rate = target > c.down ? dt / 10.0f : dt / 8.0f;
+            const float before = c.down;
+            c.down = target > c.down ? AZ::GetMin(1.0f, c.down + rate) : AZ::GetMax(0.0f, c.down - rate);
+            const bool flashing = c.active || c.down > 0.0f;
+            const int phase = flashing ? (int(c.since / 0.667f) % 2) : -1;
+            if (phase != c.shown)
+            {
+                for (int side = 0; side < 2; ++side)
+                {
+                    const bool litNow = phase == side;
+                    for (int id : c.lit[side]) if (auto* h = handle(id)) r.fp->SetVisible(*h, litNow);
+                    for (int id : c.dark[side]) if (auto* h = handle(id)) r.fp->SetVisible(*h, !litNow);
+                }
+                c.shown = phase;
+            }
+            if (c.down != before || c.down > 0.0f)
+            {
+                // the arm swings down from upright about the hub (an eased motion, as the motor's gearing gives)
+                const float e = c.down * c.down * (3.0f - 2.0f * c.down);
+                const float angle = -AZ::Constants::HalfPi * (1.0f - e);
+                for (const CrossingArm& a : c.arms)
+                    if (auto* h = handle(a.live)) r.fp->SetTransform(*h, a.hub * AZ::Transform::CreateRotationY(angle), a.scale);
+            }
+        }
+    }
+
     void TestLineComponent::ShowSwitchTargets()
     {
         // the stands' targets turn with the points (face-on to the trains when lined for the siding)
@@ -1187,9 +1394,11 @@ namespace IronHorizon
         {
             for (auto& h : m_trackRender->handles) m_trackRender->fp->ReleaseMesh(h);
         }
-        if (m_trackRender) { m_trackRender->handles.clear(); m_trackRender->targets.clear(); }
+        if (m_trackRender) { m_trackRender->handles.clear(); m_trackRender->targets.clear(); m_trackRender->live.clear(); }
         m_trackQueue.clear();
         m_switchTargets.clear();
+        m_crossingViews.clear();
+        m_liveCount = 0;
     }
 
     void TestLineComponent::PlaceTrackPieces()
@@ -1234,6 +1443,11 @@ namespace IronHorizon
             auto handle = r.fp->AcquireMesh(desc);
             r.fp->SetTransform(handle, piece.tm, piece.scale);
             if (piece.target >= 0 && piece.target < int(m_switchTargets.size())) r.targets[piece.target] = r.handles.size();
+            if (piece.live >= 0)
+            {
+                r.live[piece.live] = r.handles.size();
+                if (piece.material.find("crossinglamplit") != AZStd::string::npos) r.fp->SetVisible(handle, false);
+            }
             r.handles.push_back(AZStd::move(handle));
             ++placed;
         }
@@ -2000,6 +2214,7 @@ namespace IronHorizon
         if (m_frameTimes.empty()) m_frameTimes.assign(4000, 0.0f);
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
         PlaceTrackPieces();
+        UpdateCrossings(deltaTime);
         // ih_gpu: gathering each pass's GPU time (the leaves, and the top-level groups)
         if (m_gpuFrames > 0)
         {

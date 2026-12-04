@@ -411,7 +411,39 @@ class Mountain:
         cover = z + PORTAL_HEIGHT + 0.5 - np.maximum(dist - (PORTAL_WIDTH + 3.0), 0) * 1.2
         h = np.where(in_tunnel, np.maximum(nat, cover), h)
         h = lake_bed(P, h, dist)
+        h = road_beds(P, h)
         return h, dist, z, st
+
+
+# ---------------------------------------------------------------- the crossing roads
+
+_ROADS = None
+
+
+def road_beds(P, h):
+    """The county roads that cross the line at grade (Tools/make_crossings.py): each road's bed graded to its profile,
+    a shoulder each side, then cut or fill slopes back to the ground, and the grading fading out past the road's ends.
+    The track's own ballast and ditches (within 5 m of the rails) are left as they are: the crossing panels cover them."""
+    import make_crossings as mc
+    global _ROADS
+    if _ROADS is None:
+        _ROADS = mc.roads()
+    for c, n, hw, length, prof in _ROADS:
+        d = np.array([n[1], -n[0]])                     # along the track
+        rel = P - c
+        along = rel @ n
+        across = np.abs(rel @ d)
+        near = (np.abs(along) < length + 25.0) & (across < hw + 20.0)
+        if not near.any():
+            continue
+        ys = np.arange(-length, length + 0.1, mc.STEP)
+        bed = np.interp(along[near], ys, prof) - 0.08
+        e = np.maximum(across[near] - (hw + 2.0), 0.0)
+        hn = h[near]
+        graded = bed + np.clip(hn - bed, -e * 0.5, e * 0.6)
+        w = np.clip((length + 20.0 - np.abs(along[near])) / 20.0, 0, 1) * np.clip((np.abs(along[near]) - 4.5) / 1.5, 0, 1)
+        h[near] = hn + (graded - hn) * w
+    return h
 
 
 # ---------------------------------------------------------------- the lake
