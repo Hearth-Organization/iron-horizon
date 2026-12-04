@@ -31,6 +31,8 @@ set(FILES
     Source/Sim/TrackKind.cpp
     Source/Sim/LinePlan.h
     Source/Sim/LinePlan.cpp
+    Source/Sim/Turnout.h
+    Source/Sim/Turnout.cpp
     Source/Sim/Ground.cpp
     Source/Sim/Ground.h
     Source/Sim/Industry.cpp

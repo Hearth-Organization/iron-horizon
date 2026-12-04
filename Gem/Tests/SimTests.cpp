@@ -11,6 +11,7 @@
 #include "Sim/Industry.h"
 #include "Sim/TrackKind.h"
 #include "Sim/LinePlan.h"
+#include "Sim/Turnout.h"
 
 #include <cmath>
 #include <cstdio>
@@ -982,6 +983,30 @@ int main()
         Check(AllowedMph(test, 6000, 5200, 1) == 60.0, "rear clear: back to 60");
         Check(AllowedMph(test, 4900, 5700, -1) == 40.0, "westbound in the 40 too");
         Check(TurnoutMph(10) == 20.0 && TurnoutMph(20) == 40.0, "No. 10 turnout 20 mph, No. 20 40 mph");
+    }
+
+    // Turnouts by number (track plan step 2)
+    {
+        const TurnoutGeometry t10 = TurnoutFor(10);
+        Check(std::fabs(t10.frogAngleDeg - 5.725) < 0.01, "a No. 10 frog is 5 deg 43 min", t10.frogAngleDeg);
+        Check(t10.leadRadiusFt > 850.0 && t10.leadRadiusFt < 1050.0, "a No. 10's lead curve is about 950 ft (6 degrees)", t10.leadRadiusFt);
+        Check(t10.divergingMph == 20.0, "No. 10: 20 mph diverging");
+        double last = 0;
+        bool gentler = true;
+        for (int n : TurnoutNumbers()) { const TurnoutGeometry t = TurnoutFor(n); gentler = gentler && t.leadRadiusFt > last; last = t.leadRadiusFt; }
+        Check(gentler, "each bigger number is a gentler curve");
+        Check(TurnoutFor(6).degreeOfCurve > 10.0 && TurnoutFor(20).degreeOfCurve < 2.5, "a No. 6 is a yard-tight curve, a No. 20 main-line gentle");
+        // the diverging rail reaches the gauge's width out at the frog
+        Check(std::fabs(TurnoutOffsetFt(t10, t10.leadFt) - 56.5 / 12.0) < 0.15, "the diverging rail is a gauge out at the frog", TurnoutOffsetFt(t10, t10.leadFt));
+        const double fouling = FoulingPointFt(t10);
+        Check(fouling > t10.leadFt && fouling < 250.0, "a No. 10's fouling point is past the frog, under 250 ft", fouling);
+        const double x10 = CrossoverLengthFt(10);
+        Check(x10 > 2.0 * t10.leadFt && x10 < 300.0, "a No. 10 crossover between 14 ft centres is under 300 ft", x10);
+        Check(DiamondFor(90.0) == DiamondKind::Rigid && DiamondFor(8.0) == DiamondKind::MovablePoint && DiamondFor(3.0) == DiamondKind::TooFlat,
+              "rigid diamonds down to 14 degrees, movable points below, none flatter than about 5.5");
+        // the test line's 80 m siding turnouts: about what a No. 10 needs to reach 14 ft centres
+        const double reach = FoulingPointFt(t10, 14.0);
+        Check(reach * 0.3048 > 55.0 && reach * 0.3048 < 90.0, "a No. 10 reaches 14 ft centres in about 80 m, as the test line's sidings do", reach * 0.3048);
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);
