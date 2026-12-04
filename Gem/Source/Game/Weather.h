@@ -44,7 +44,11 @@ namespace IronHorizon
         float Fog() const { return m_fog; }
         float Rain() const { return m_rain; }
         float Snow() const { return m_snow; }
-        bool WetRail() const { return m_rain > 0.3f || m_snow > 0.3f; }
+        //! the rail heads wet: rain, falling snow, or dew (frost below freezing) on a clear calm night until the sun dries it
+        bool WetRail() const { return m_rain > 0.3f || m_snow > 0.3f || m_dew > 0.5f; }
+        //! dew (or frost) on the ground, the grass and the rails, 0..1 (Dec 4, realism: clear, calm nights cool the
+        //! ground below the air's dew point; it's gone a couple of hours after the sun's up)
+        float Dew() const { return m_dew; }
         //! metres of snow lying: builds up the longer it snows (about 3 ft in 20 minutes of heavy snow, no limit while it snows), settles and
         //! melts slowly once it stops (the owner, Dec 4: "it can build up over everything the longer it snows")
         float SnowDepth() const { return m_snowDepth; }
@@ -115,6 +119,7 @@ namespace IronHorizon
         AZStd::vector<Rumble> m_rumbles;
         double m_dayOfYear = 180.0, m_hours = 12.0;
         float m_temp = 15.0f, m_ice = 0.0f;
+        float m_dew = 0.0f;
         float m_wind = 3.0f, m_windMean = 3.0f, m_windDir = 0.65f;
         double m_clock = 0.0;
         bool m_lens = true;

@@ -119,6 +119,21 @@ namespace IronHorizon
             if (m_temp < 0.0f) m_ice = std::sqrt(m_ice * m_ice + 7.29e-4f * (-m_temp) * days);
             else m_ice = AZStd::max(0.0f, m_ice - 0.01f * m_temp * days - (m_rain > 0.1f ? 0.002f * days : 0.0f));
         }
+        // dew (Dec 4, realism): on a clear, calm night the ground and the rails radiate their warmth to the sky and cool
+        // below the air's dew point, more so in damp air (after rain, with the ground water up); cloud keeps the warmth
+        // in, a breeze keeps the air stirred. It forms through the night and the morning sun dries it in a couple of
+        // hours. Below freezing it's frost. (On the weather's 60x clock.)
+        {
+            const double daily = std::cos((m_hours - 15.0) / 24.0 * 6.2832);   // -1 at 3 am
+            const bool night = m_hours < 7.5 || m_hours > 19.5;
+            const float clear = 1.0f - m_cloud, calm = AZStd::clamp((4.5f - m_wind) / 3.0f, 0.0f, 1.0f);
+            const float damp = 0.4f + 0.4f * m_groundwater + 0.4f * m_wet;
+            const float forms = night ? clear * calm * damp * float(0.5 - 0.5 * daily) : 0.0f;
+            const float dries = (m_hours > 6.5 && m_hours < 18.0) ? float(0.5 + 0.5 * daily) * (0.4f + 0.6f * clear) : 0.0f;
+            const float minutes = float(dt) * 60.0f / 60.0f;   // game minutes this step
+            m_dew = AZStd::clamp(m_dew + forms * minutes / 120.0f - dries * minutes / 50.0f - (m_wind > 6.0f ? minutes / 60.0f : 0.0f), 0.0f, 1.0f);
+            if (m_rain > 0.3f) m_dew = 0.0f;   // rain's wetter than dew: the rails are wet anyway
+        }
         if (m_rain > 0.05f) m_wet = AZStd::min(1.0f, m_wet + m_rain * float(dt) / 150.0f);
         else m_wet = AZStd::max(0.0f, m_wet - float(dt) / 900.0f);
         // Water. The game runs weather about 60x faster than life (a heavy storm here drops in a minute what a real one
@@ -355,6 +370,6 @@ namespace IronHorizon
     {
         return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%), %.1f in of snow lying, ground %.0f%% wet, streams %.1f ft (gullies) and %.1f ft (rivers) up, ground water %.0f%%, lake %+.1f ft, wind %.0f mph, %.0f F, lake ice %.1f in%s", Name(m_want),
             m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, m_snowDepth * 39.37f, m_wet * 100, m_flood * 3.281f, m_floodRiver * 3.281f * 36.0f, m_groundwater * 100.0f, m_lake * 3.281f, m_wind * 2.237f, m_temp * 1.8f + 32.0f, m_ice * 39.37f,
-            WetRail() ? ", rails wet" : "");
+            WetRail() ? (m_rain > 0.3f || m_snow > 0.3f ? ", rails wet" : (m_temp < 0.0f ? ", frost on the rails" : ", dew on the rails")) : "");
     }
 }
