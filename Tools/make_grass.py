@@ -106,7 +106,7 @@ def materials():
         mw.material(f"Grass{season}", "grass_blade.png", col, rough=0.9,
                     extra={"general.doubleSided": True, "specularF0.factor": 0.12, "wind.bend": 0.25, "wind.flutter": 0.015,
                            # shrinks into the ground from 40 to 58 m: no edge where the grass stops (Forest::GrassFull 60 m)
-                           "wind.fadeEnd": 58.0, "wind.fadeLength": 18.0},
+                           "wind.fadeEnd": 48.0, "wind.fadeLength": 14.0},
                     material_type="IHTypes/IHWind.materialtype", version=6)
 
 

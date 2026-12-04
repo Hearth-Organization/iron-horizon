@@ -967,19 +967,43 @@ namespace IronHorizon
         // a jump (a teleport, the camera cut to another shot): fill round the new spot fast for a couple of
         // seconds (the frames are slower, but the real trees are back at once; the impostors cover till then)
         if (m_updates > 0 && camera.GetDistance(m_lastCamera) > 40.0f) m_catchUp = 120;
+        // where the camera is heading: the grass is built ahead of it (the owner, Dec 3: the grass didn't come in fast
+        // enough in front of the train). The camera's step a frame, smoothed, projected ~90 frames on (at most 160 m).
+        if (m_updates > 0 && camera.GetDistance(m_lastCamera) < 40.0f)
+        {
+            m_camStep = m_camStep * 0.9f + (camera - m_lastCamera) * 0.1f;
+            AZ::Vector3 step = m_camStep;
+            step.SetZ(0.0f);
+            const float len = step.GetLength();
+            // the grass reaches up to 4 times farther ahead once the camera is moving a good pace (~1 m a frame)
+            const float stretch = 1.0f + 3.0f * AZStd::clamp((len - 0.05f) / 0.6f, 0.0f, 1.0f);
+            const AZ::Vector3 dir = len > 0.001f ? step / len : AZ::Vector3(m_grassAhead.GetX(), m_grassAhead.GetY(), 0.0f);
+            m_grassAhead = AZ::Vector3(dir.GetX(), dir.GetY(), stretch);
+            m_grassLead = camera + dir * (GrassReach * (stretch - 1.0f));
+        }
+        else
+        {
+            m_grassLead = camera;
+            m_grassAhead.SetZ(1.0f);
+        }
         if (m_updates % 60 == 0) Memory();
         m_lastCamera = camera;
         // the grass shrinks into the ground by its distance from the camera (our wind material type's fade)
         if (const auto& grass = m_grassMaterial[m_season])
         {
             if (!m_grassCameraIndex.IsValid()) m_grassCameraIndex = grass->FindPropertyIndex(AZ::Name("wind.camera"));
-            if (m_grassCameraIndex.IsValid() && camera.GetDistance(m_grassCameraAt) > 0.5f)
+            if (!m_grassAheadIndex.IsValid()) m_grassAheadIndex = grass->FindPropertyIndex(AZ::Name("wind.ahead"));
+            if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > 0.5f || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.05f))
             {
                 for (const auto& g : m_grassMaterial)
                 {
-                    if (g) { g->SetPropertyValue(m_grassCameraIndex, camera); g->Compile(); }
+                    if (!g) continue;
+                    g->SetPropertyValue(m_grassCameraIndex, camera);
+                    if (m_grassAheadIndex.IsValid()) g->SetPropertyValue(m_grassAheadIndex, m_grassAhead);
+                    g->Compile();
                 }
                 m_grassCameraAt = camera;
+                m_grassAheadSent = m_grassAhead.GetZ();
             }
         }
         const bool hurry = m_updates++ < 240 || m_catchUp > 0;
@@ -992,7 +1016,16 @@ namespace IronHorizon
         if (!(m_hold & 4)) UpdateFar(camera);
         if (!(m_hold & 4)) UpdateMid(camera);
         if (!(m_hold & 4)) UpdateImpostors(camera);
-        if (!(m_hold & 2)) UpdateGrass(camera);
+        if (!(m_hold & 2))
+        {
+            // moving along: the grass gets a bigger share (a clump costs the renderer ~0.05 ms; a tree ~1 ms)
+            const int was = m_budget;
+            const int start = camera.GetDistance(m_grassLead) > 20.0f ? AZStd::max(m_budget, m_grassPerFrame) : m_budget;
+            m_budget = start;
+            UpdateGrass(camera);
+            const int used = start - m_budget;
+            m_budget = start > was ? AZStd::max(0, was - used) : m_budget;   // the extra share doesn't carry on to the trees
+        }
         // the trees have their own, smaller budget: a tree moved into place costs the renderer ~1 ms, a grass
         // clump ~0.05 (Dec 3, measured)
         if (!hurry) m_budget = AZStd::min(m_budget, m_treesPerFrame);
@@ -1556,8 +1589,13 @@ namespace IronHorizon
     int Forest::GrassBand(int gx, int gy, const AZ::Vector3& camera) const
     {
         // how thin a patch is, by how far its middle is from the camera: band 0 full, then thinner every 10 m
+        // measured in an oval reaching m_grassAhead.z times farther the way the camera is heading (as the grass
+        // material's fade does), so the grass stands far out in front of a moving train
         const float dx = (gx + 0.5f) * GrassCell - camera.GetX(), dy = (gy + 0.5f) * GrassCell - camera.GetY();
-        const float d = std::sqrt(dx * dx + dy * dy);
+        float along = dx * m_grassAhead.GetX() + dy * m_grassAhead.GetY();
+        const float sx = dx - along * m_grassAhead.GetX(), sy = dy - along * m_grassAhead.GetY();
+        if (along > 0.0f) along /= AZStd::max(m_grassAhead.GetZ(), 1.0f);
+        const float d = std::sqrt(along * along + sx * sx + sy * sy);
         return d < GrassFull ? 0 : 1 + int((d - GrassFull) / 10.0f);
     }
 
@@ -1811,15 +1849,9 @@ namespace IronHorizon
             return;
         }
         const int cx = int(std::floor(camera.GetX() / GrassCell)), cy = int(std::floor(camera.GetY() / GrassCell));
-        const int reach = int(GrassReach / GrassCell) + 1;
-        // grass gone out of reach is put by a few clumps a frame; patches part-way built carry on
-        while (!m_putQueue.empty() && m_budget > 0)
-        {
-            Queued& q = m_putQueue.back();
-            PutBy(q.key, AZStd::move(q.mesh), q.season);
-            m_putQueue.pop_back();
-            --m_budget;
-        }
+        const int reach = int(GrassReach * AZStd::max(m_grassAhead.GetZ(), 1.0f) / GrassCell) + 1;   // the oval's far end
+        // patches part-way built carry on (first: they're what's coming into view); grass gone out of reach is put
+        // by with what's left (it stands where it is till then, out behind)
         for (size_t k = 0; k < m_grassBusy.size() && m_budget > 0;)
         {
             if (BuildGrass(m_grassBusy[k]))
@@ -1891,7 +1923,25 @@ namespace IronHorizon
             }
             ++it;
         }
-        for (int r = 0; r <= reach && m_budget > 0; ++r)   // new patches, nearest first, a few a frame
+        // new patches, nearest first, a few a frame: round where the camera is heading first, then round the camera
+        const int lcx = int(std::floor(m_grassLead.GetX() / GrassCell)), lcy = int(std::floor(m_grassLead.GetY() / GrassCell));
+        if (lcx != cx || lcy != cy)
+        {
+            for (int r = 0; r <= reach && m_budget > 0; ++r)
+            {
+                for (int gy = lcy - r; gy <= lcy + r && m_budget > 0; ++gy)
+                {
+                    for (int gx = lcx - r; gx <= lcx + r && m_budget > 0; ++gx)
+                    {
+                        if (AZStd::max(std::abs(gx - lcx), std::abs(gy - lcy)) != r) continue;
+                        const int band = GrassBand(gx, gy, camera);
+                        if (band * 10.0f >= GrassReach - GrassFull) continue;
+                        if (m_grassCells.find((int64_t(gy) << 32) | uint32_t(gx)) == m_grassCells.end()) ShowGrass(gx, gy, band);
+                    }
+                }
+            }
+        }
+        for (int r = 0; r <= reach && m_budget > 0; ++r)
         {
             for (int gy = cy - r; gy <= cy + r && m_budget > 0; ++gy)
             {
@@ -1912,6 +1962,13 @@ namespace IronHorizon
                     }
                 }
             }
+        }
+        while (!m_putQueue.empty() && (m_budget > 0 || m_putQueue.size() > 4000))
+        {
+            Queued& q = m_putQueue.back();
+            PutBy(q.key, AZStd::move(q.mesh), q.season);
+            m_putQueue.pop_back();
+            --m_budget;
         }
     }
 }

@@ -15,7 +15,7 @@
         "specularF0.factor": 0.12,
         "wind.bend": 0.25,
         "wind.flutter": 0.015,
-        "wind.fadeEnd": 58.0,
-        "wind.fadeLength": 18.0
+        "wind.fadeEnd": 48.0,
+        "wind.fadeLength": 14.0
     }
 }

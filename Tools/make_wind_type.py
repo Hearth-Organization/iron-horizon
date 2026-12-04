@@ -40,6 +40,8 @@ WIND_GROUP = {
          "connection": {"type": "ShaderInput", "name": "m_windFadeLength"}},
         {"name": "camera", "displayName": "Camera", "description": "Set by the game each frame: where the camera is (the fade is measured from it)",
          "type": "Vector3", "defaultValue": [0.0, 0.0, 0.0], "connection": {"type": "ShaderInput", "name": "m_windCamera"}},
+        {"name": "ahead", "displayName": "Ahead", "description": "Set by the game each frame: the way the camera is heading (x, y) and how many times farther the grass reaches that way (z)",
+         "type": "Vector3", "defaultValue": [1.0, 0.0, 1.0], "connection": {"type": "ShaderInput", "name": "m_windAhead"}},
     ],
 }
 
@@ -136,7 +138,14 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
     if (params.m_windFadeEnd > 0.0)
     {
-        float dist = length(foot.xy - params.m_windCamera.xy);   // set by the game each frame (Forest::Update)
+        // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
+        // to be far out infront of the train"); both set by the game each frame (Forest::Update)
+        float2 d = foot.xy - params.m_windCamera.xy;
+        float2 ahead = params.m_windAhead.xy;
+        float along = dot(d, ahead);
+        float2 side = d - along * ahead;
+        along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
+        float dist = sqrt(along * along + dot(side, side));
         float keep = saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         wp = foot + (wp - foot) * keep;
     }

@@ -113,6 +113,11 @@ namespace IronHorizon
         MeshHandle Take(uint32_t key, const AZ::Render::MeshHandleDescriptor& desc, int& season);
         void PutBy(uint32_t key, MeshHandle&& mesh, int season);
         int m_updates = 0, m_catchUp = 0;
+        AZ::Vector3 m_camStep = AZ::Vector3::CreateZero(), m_grassLead = AZ::Vector3::CreateZero();
+        AZ::Vector3 m_grassAhead = AZ::Vector3(1.0f, 0.0f, 1.0f);   // the way the camera heads (x, y), how much farther the grass reaches that way (z)
+        float m_grassAheadSent = 1.0f;
+        AZ::RPI::MaterialPropertyIndex m_grassAheadIndex;
+        int m_grassPerFrame = 130;   // the grass's share a frame while moving
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
@@ -183,7 +188,7 @@ namespace IronHorizon
         // Dec 3: was full to 40 m, thinning to 150 m, a clump every 0.6 m: at train speed that rebuilt ~28,000 clumps
         // a second (each costs the renderer ~0.1 ms). Now one even meadow to 60 m, a clump every 0.85 m (wider), built
         // once as it comes into reach; the ground's own grass picture carries on beyond.
-        static constexpr float GrassCell = 8.0f, GrassReach = 70.0f, GrassFull = 60.0f, GrassSpacing = 0.85f, GrassWiden = 1.35f;
+        static constexpr float GrassCell = 8.0f, GrassReach = 55.0f, GrassFull = 45.0f, GrassSpacing = 1.2f, GrassWiden = 1.75f;   // Dec 3: half the clumps, each bigger, so a train at speed outruns it less
         int m_grassN = 0;
         float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
         AZStd::vector<uint8_t> m_grassMap;

@@ -12,6 +12,7 @@
 #include <AzCore/Component/TickBus.h>
 #include <AzCore/Math/Color.h>
 #include <AzCore/Math/Transform.h>
+#include <AzCore/Math/Vector2.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/functional.h>
@@ -108,6 +109,28 @@ namespace IronHorizon
         void UpdateCamera(float dt);
         void UpdateSound(float dt);
         void DrawHud();
+        double SpeedLimitMph() const;
+        // the HUD's buttons (screen units of a 1080-high screen) for the mouse: id 0-6 driver commands, 100-102 back/stop/forward
+        struct HudButton { float x, y, w, h; int id; };
+        AZStd::vector<HudButton> m_hudButtons;
+        AZ::Vector2 m_dialCentre = AZ::Vector2::CreateZero();
+        float m_dialRadius = 0.0f;
+        int m_driverCommand = -1;          // the driver command running (0 Drive to ... 6 Stop), -1 none
+        AZStd::string m_driverStatus;
+        AZStd::string m_commandPlace;
+        double m_commandTarget = 0, m_commandTime = 0, m_commandFrom = 0;
+        size_t m_commandCuts = 0;
+        Sim::AutoDriver m_playerDriver;    // the autopilot for the player's train (keeps the speed limits and signals)
+        bool m_easyBack = false, m_dialDrag = false, m_cursorShown = false;
+        float m_hudW = 1920.0f;
+        AZ::Vector2 CursorInHud() const;
+        void ShowCursor(bool show);
+        void DialTo(const AZ::Vector2& at);
+        void HudClick(int id);
+        void StartDriverCommand(int command);
+        void EndDriverCommand(bool finished);
+        void Say(const AZStd::string& text);
+        Sim::Controls RunDriverCommand(double dt);
         void PlaceLights(const AZ::Transform& loco);
         AZ::Transform OnTrack(double distance, double up) const;
         static AZ::Transform OnTrackOf(const Sim::Track& track, double distance, double up);
@@ -185,7 +208,7 @@ namespace IronHorizon
         float m_lookYaw = 0, m_lookPitch = 0;
         bool m_looking = false;
 
-        View m_view = View::Cab;
+        View m_view = View::Chase;
         Power m_power = Power::Diesel;
         // held steam keys
         bool m_regUp = false, m_regDown = false, m_cutFwd = false, m_cutBack = false, m_fireUp = false, m_fireDown = false;

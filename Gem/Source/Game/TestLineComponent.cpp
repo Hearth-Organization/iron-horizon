@@ -40,6 +40,7 @@
 #include <AzFramework/Input/Devices/Gamepad/InputDeviceGamepad.h>
 #include <AzFramework/Input/Devices/Keyboard/InputDeviceKeyboard.h>
 #include <AzFramework/Input/Devices/Mouse/InputDeviceMouse.h>
+#include <AzFramework/Input/Buses/Requests/InputSystemCursorRequestBus.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -289,7 +290,7 @@ namespace IronHorizon
         auto& c = m_controls;
         if (name == "ih_view")
         {
-            m_view = View(AZ::GetClamp(int(value), 0, int(View::Count) - 1));
+            m_view = View(AZ::GetClamp(int(value), 1, int(View::Count) - 1));   // no cab view (no inside model yet)
             m_linesideAt = -1;
             m_linesideSide = 11.0f;
             m_linesideHeight = 2.2f;
@@ -434,6 +435,7 @@ namespace IronHorizon
         else if (name == "ih_speed")
         {
             if (!m_easyMode) { m_easyMode = true; }
+            ShowCursor(!m_looking);
             m_easySpeed = value / Mph;
             m_easyBrake = 0;
             // ih_speed <mph> now: already rolling at that speed (for filming; a heavy freight takes minutes to get there)
@@ -1342,9 +1344,30 @@ namespace IronHorizon
 
         if (id == Mouse::Movement::X && m_looking) { m_lookYaw -= input.GetValue() * 0.0025f; return false; }
         if (id == Mouse::Movement::Y && m_looking) { m_lookPitch = AZ::GetClamp(m_lookPitch - input.GetValue() * 0.0025f, -1.2f, 1.0f); return false; }
-        if (id == Mouse::Button::Right) { m_looking = held; return false; }
+        if (id == Mouse::Button::Right) { m_looking = held; ShowCursor(!held); return false; }
+        if (m_easyMode && id == Mouse::Button::Left)
+        {
+            if (!held) { m_dialDrag = false; return false; }
+            if (!began) return false;
+            const AZ::Vector2 at = CursorInHud();
+            for (const HudButton& b : m_hudButtons)
+            {
+                if (at.GetX() < b.x || at.GetX() > b.x + b.w || at.GetY() < b.y || at.GetY() > b.y + b.h) continue;
+                HudClick(b.id);
+                return true;
+            }
+            const float d = at.GetDistance(m_dialCentre);
+            if (m_dialRadius > 0 && d > m_dialRadius - 45 && d < m_dialRadius + 25)
+            {
+                m_dialDrag = true;
+                DialTo(at);
+                return true;
+            }
+            return false;
+        }
+        if (m_dialDrag && (id == Mouse::Movement::X || id == Mouse::Movement::Y)) { DialTo(CursorInHud()); return false; }
 
-        if (id == Key::Function01 && began) { m_easyMode = !m_easyMode; m_easySpeed = std::fabs(m_train->Speed()); return true; }
+        if (id == Key::Function01 && began) { m_easyMode = !m_easyMode; m_easySpeed = std::fabs(m_train->Speed()); EndDriverCommand(false); ShowCursor(!m_looking); return true; }
         if (id == Key::Function02 && began && std::fabs(m_train->Speed()) < 0.1)
         {
             // Change engines, standing still: the 4-8-8-4 or the AC diesel on the same train.
@@ -1363,7 +1386,8 @@ namespace IronHorizon
         }
         if ((id == Key::EditTab || id == Key::AlphanumericC) && began)
         {
-            m_view = View((int(m_view) + 1) % int(View::Count));
+            // chase, lineside (and the ground patch when there is one); no cab view till there's an inside model
+            m_view = m_view == View::Chase ? View::Lineside : (m_view == View::Lineside && m_patch ? View::Ground : View::Chase);
             m_linesideAt = -1;
             return true;
         }
@@ -1379,10 +1403,10 @@ namespace IronHorizon
 
         if (m_easyMode)
         {
-            if (id == Key::AlphanumericW) { m_speedUp = held; return true; }
-            if (id == Key::AlphanumericS) { m_speedDown = held; return true; }
-            if (id == Key::AlphanumericD && began) { m_easySpeed = std::fabs(m_easySpeed); return true; }
-            if (id == Key::AlphanumericA && began) { m_easySpeed = -std::fabs(m_easySpeed); return true; }
+            if (id == Key::AlphanumericW) { m_speedUp = held; if (held) EndDriverCommand(false); return true; }
+            if (id == Key::AlphanumericS) { m_speedDown = held; if (held) EndDriverCommand(false); return true; }
+            if (id == Key::AlphanumericD && began) { m_easyBack = false; m_easySpeed = std::fabs(m_easySpeed); EndDriverCommand(false); return true; }
+            if (id == Key::AlphanumericA && began) { m_easyBack = true; m_easySpeed = -std::fabs(m_easySpeed); EndDriverCommand(false); return true; }
             if (id == Key::PunctuationBracketR) { m_brakeMore = held; return true; }
             if (id == Key::PunctuationBracketL) { m_brakeLess = held; return true; }
             return false;
@@ -1462,11 +1486,11 @@ namespace IronHorizon
         if (m_easyMode)
         {
             const double accel = 2.0 / Mph;  // the lever moves the asked-for speed 2 mph a second
-            if (m_speedUp) m_easySpeed += (m_easySpeed >= 0 ? accel : -accel) * dt;
+            if (m_speedUp) m_easySpeed += ((m_easySpeed > 0 || (m_easySpeed == 0 && !m_easyBack)) ? accel : -accel) * dt;
             if (m_speedDown) m_easySpeed -= (m_easySpeed >= 0 ? accel : -accel) * dt;
-            m_easySpeed = AZ::GetClamp(m_easySpeed, -10.0 / Mph, 60.0 / Mph);
+            m_easySpeed = AZ::GetClamp(m_easySpeed, -10.0 / Mph, (m_train->Steam() ? 80.0 : 70.0) / Mph);   // up to the engine's top speed
             move(m_easyBrake, m_brakeMore, m_brakeLess, 0.5);
-            drive = m_easy.Drive(*m_train, m_easySpeed, m_easyBrake, dt);
+            drive = m_driverCommand >= 0 ? RunDriverCommand(dt) : m_easy.Drive(*m_train, m_easySpeed, m_easyBrake, dt);
             drive.horn = c.horn; drive.bell = c.bell; drive.headlight = c.headlight; drive.sand = c.sand; drive.emergency = c.emergency;
         }
         else
@@ -1664,9 +1688,8 @@ namespace IronHorizon
             {
                 // cab, chase, low beside the line (the train runs past), chase, high on the bank looking down
                 struct Shot { View view; float side, height; };
-                static const Shot shots[] = {{View::Cab, 0, 0}, {View::Chase, 0, 0}, {View::Lineside, 6.5f, 1.6f},
-                                             {View::Chase, 0, 0}, {View::Lineside, 28.0f, 14.0f}};
-                const Shot& shot = shots[m_tourStep++ % 5];
+                static const Shot shots[] = {{View::Chase, 0, 0}, {View::Lineside, 6.5f, 1.6f}, {View::Chase, 0, 0}, {View::Lineside, 28.0f, 14.0f}};
+                const Shot& shot = shots[m_tourStep++ % 4];
                 m_view = shot.view;
                 m_lookYaw = 0;
                 m_lookPitch = 0;
@@ -1675,7 +1698,7 @@ namespace IronHorizon
                     // far enough ahead that the train comes up to it and past during the shot
                     const double ahead = AZ::GetMax(120.0, m_train->Speed() * m_tourSeconds * 0.6);
                     m_linesideAt = AZ::GetMin(m_train->HeadPosition() + ahead, m_track->Length() - 1.0);
-                    m_linesideSide = (m_tourStep / 5) % 2 ? -shot.side : shot.side;
+                    m_linesideSide = (m_tourStep / 4) % 2 ? -shot.side : shot.side;
                     m_linesideHeight = shot.height;
                 }
                 m_tourLeft = m_tourSeconds;
@@ -1818,8 +1841,191 @@ namespace IronHorizon
             m_train->Slipping() ? "  ·  SLIPPING" : ""), m_train->Slipping() ? red : dim, 1.0f);
     }
 
+    AZ::Vector2 TestLineComponent::CursorInHud() const
+    {
+        AZ::Vector2 n = AZ::Vector2::CreateZero();
+        AzFramework::InputSystemCursorRequestBus::EventResult(n, AzFramework::InputDeviceMouse::Id,
+            &AzFramework::InputSystemCursorRequests::GetSystemCursorPositionNormalized);
+        return AZ::Vector2(n.GetX() * m_hudW, n.GetY() * 1080.0f);
+    }
+
+    void TestLineComponent::ShowCursor(bool show)
+    {
+        // the pointer shows in easy mode (for the speed ring and the buttons) except while looking round
+        const bool want = show && m_easyMode;
+        if (want == m_cursorShown) return;
+        m_cursorShown = want;
+        AzFramework::InputSystemCursorRequestBus::Event(AzFramework::InputDeviceMouse::Id,
+            &AzFramework::InputSystemCursorRequests::SetSystemCursorState,
+            want ? AzFramework::SystemCursorState::UnconstrainedAndVisible : AzFramework::SystemCursorState::ConstrainedAndHidden);
+    }
+
+    void TestLineComponent::DialTo(const AZ::Vector2& at)
+    {
+        // the ring runs from 0 at the lower left, clockwise over the top, to top speed at the lower right
+        const float a0 = 3.14159265f * 0.75f, sweep = 3.14159265f * 1.5f;
+        float a = std::atan2(at.GetY() - m_dialCentre.GetY(), at.GetX() - m_dialCentre.GetX()) - a0;
+        while (a < 0) a += 6.2831853f;
+        float t = a / sweep;
+        if (t > 1.0f) t = t > 1.0f + (6.2831853f - sweep) / sweep * 0.5f ? 0.0f : 1.0f;   // the gap at the bottom: the nearer end
+        const double top = (m_train->Steam() ? 80.0 : 70.0) / Mph;
+        m_easySpeed = (m_easyBack ? -1.0 : 1.0) * t * top;
+        m_easyBrake = 0;
+        EndDriverCommand(false);
+    }
+
+    void TestLineComponent::HudClick(int id)
+    {
+        if (id == 100 || id == 102)
+        {
+            // back / forward: that way, at least walking pace (the ring sets how fast)
+            m_easyBack = id == 100;
+            const double v = AZ::GetMax(std::fabs(m_easySpeed), 5.0 / Mph);
+            m_easySpeed = m_easyBack ? -v : v;
+            m_easyBrake = 0;
+            EndDriverCommand(false);
+            return;
+        }
+        if (id == 101)
+        {
+            m_easySpeed = 0;
+            EndDriverCommand(false);
+            return;
+        }
+        if (id >= 0 && id <= 6)
+        {
+            StartDriverCommand(id);
+        }
+    }
+
+    void TestLineComponent::StartDriverCommand(int command)
+    {
+        m_driverCommand = command;
+        m_commandTime = 0;
+        m_commandCuts = m_cuts.size();
+        m_commandFrom = m_train->HeadPosition();
+        m_playerDriver = Sim::AutoDriver();
+        m_driverStatus.clear();
+        if (command == 0)
+        {
+            // Drive to: the next siding ahead, stopping at its far end (or near the end of the line)
+            m_commandTarget = m_track->Length() - 150.0;
+            m_commandPlace = "the end of the line";
+            for (int i = 0; i < m_track->SidingCount(); ++i)
+            {
+                const double end = m_track->RouteTo(i) - 40.0;
+                if (end > m_train->HeadPosition() + 300.0 && end < m_commandTarget)
+                {
+                    m_commandTarget = end;
+                    m_commandPlace = m_track->Siding(i).name;
+                }
+            }
+        }
+        if (command == 1 && m_cuts.empty())
+        {
+            Say("Couple: no cars standing to couple to");
+            m_driverCommand = -1;
+        }
+        if (command == 5)
+        {
+            // no industries on the line yet: nothing to load or unload anywhere
+            Say("Load: there's nowhere to load on this line yet (no industries)");
+            m_driverCommand = -1;
+        }
+        m_easyBack = command == 1;
+    }
+
+    void TestLineComponent::EndDriverCommand(bool finished)
+    {
+        if (m_driverCommand < 0) return;
+        if (!finished) Say("You have the controls");
+        m_driverCommand = -1;
+        m_driverStatus.clear();
+    }
+
+    void TestLineComponent::Say(const AZStd::string& text)
+    {
+        m_message = text;
+        m_messageUntil = m_time + 5;
+    }
+
+    Sim::Controls TestLineComponent::RunDriverCommand(double dt)
+    {
+        m_commandTime += dt;
+        const double v = m_train->Speed();
+        const bool stopped = std::fabs(v) < 0.15;
+        auto stopHere = [&](double brake) { return m_easy.Drive(*m_train, 0.0, brake, dt); };
+        auto finish = [&](const AZStd::string& said, double easy)
+        {
+            Say(said);
+            m_easySpeed = easy;
+            m_driverCommand = -1;
+            m_driverStatus.clear();
+        };
+        switch (m_driverCommand)
+        {
+        case 0:   // Drive to
+        case 3:   // Drive via: on along the line, to the speed limits and the signals, not stopping
+        {
+            const double limit = SpeedLimitMph() / Mph;
+            double allowed = limit;
+            if (m_driverCommand == 0)
+            {
+                // ease down to a stop at the place: about 0.25 mph a second of braking for a heavy freight
+                const double left = m_commandTarget - m_train->HeadPosition();
+                allowed = AZ::GetMin(limit, AZ::GetMax(std::sqrt(2.0 * 0.11 * AZ::GetMax(0.0, left - 10.0)), left > 15.0 ? 1.5 : 0.0));
+                m_driverStatus = AZStd::string::format("Driving to %s, %.1f mi", m_commandPlace.c_str(), AZ::GetMax(0.0, left) / MetresPerMile);
+                if (left < 25.0 && stopped)
+                {
+                    finish(AZStd::string::format("Arrived at %s", m_commandPlace.c_str()), 0.0);
+                    return stopHere(0.5);
+                }
+            }
+            else
+            {
+                m_driverStatus = AZStd::string::format("Driving on, %.0f mph limit", SpeedLimitMph());
+                if (m_train->HeadPosition() > m_track->Length() - 400.0) { finish("Drive via: the end of the line", 0.0); return stopHere(0.6); }
+            }
+            return Sim::DriveOnRailway(m_playerDriver, *m_train, *m_railway, m_playerMove, allowed, dt);
+        }
+        case 1:   // Couple: back onto the cars standing behind, at walking pace
+            m_driverStatus = "Backing up to couple";
+            if (m_cuts.size() < m_commandCuts) { finish("Coupled", 0.0); return stopHere(0.4); }
+            if (std::fabs(m_train->HeadPosition() - m_commandFrom) > 3.0 * MetresPerMile) { finish("Couple: no cars found behind", 0.0); return stopHere(0.5); }
+            return m_easy.Drive(*m_train, -3.0 / Mph, 0.0, dt);
+        case 2:   // Decouple: stop, then cut off behind the chosen car
+            m_driverStatus = "Stopping to uncouple";
+            if (stopped) { UncoupleHere(); m_driverCommand = -1; m_driverStatus.clear(); m_easySpeed = 0; }
+            return stopHere(0.5);
+        case 4:   // Wait: stop and wait a minute
+            if (!stopped) { m_driverStatus = "Stopping to wait"; m_commandTime = 0; return stopHere(0.5); }
+            m_driverStatus = AZStd::string::format("Waiting, %.0f s", AZ::GetMax(0.0, 60.0 - m_commandTime));
+            if (m_commandTime > 60.0) finish("Done waiting", 0.0);
+            return stopHere(0.3);
+        case 6:   // Stop
+        default:
+            m_driverStatus = "Stopping";
+            if (stopped) finish("Stopped", 0.0);
+            return stopHere(0.6);
+        }
+    }
+
+    double TestLineComponent::SpeedLimitMph() const
+    {
+        // the line's speed limits (Dec 3): 20 in the yards, 30 through a siding, 40 over the summit, 50 on the main
+        const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
+        if (at.siding >= 0) return 30.0;
+        const double mi = at.main / MetresPerMile, end = m_geometry->Length() / MetresPerMile;
+        if (mi < 0.6 || mi > end - 0.6) return 20.0;
+        if (mi > 9.5 && mi < 12.5) return 40.0;
+        return 50.0;
+    }
+
     void TestLineComponent::DrawHud()
     {
+        // The driver's panel (Dec 3, the owner: "make it like trainz 22 and trains 2010"): our own look, laid out the
+        // way those games do it. A round speedometer and the levers at the bottom right, the road ahead (signal,
+        // grade, switch, work) at the top left, the engine's gauges at the top right, the keys small at the bottom.
         auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get();
         AZ::RPI::ViewportContextPtr viewport = viewports ? viewports->GetDefaultViewportContext() : nullptr;
         auto* fonts = AZ::Interface<AzFramework::FontQueryInterface>::Get();
@@ -1830,107 +2036,499 @@ namespace IronHorizon
         }
         const AzFramework::WindowSize size = viewport->GetViewportSize();
         const float w = float(size.m_width), h = float(size.m_height);
-        const float unit = h / 1080.0f;
+        const float unit = h / 1080.0f;   // everything is laid out on a 1080-high screen
+        const float W = w / unit;          // the screen's width in those units
+        m_hudW = W;
 
-        // A dark panel behind the gauges.
-        if (AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(viewport->GetRenderScene()))
+        // shapes: gathered into one list of coloured triangles, drawn once
+        AZStd::vector<AZ::Vector3> verts;
+        AZStd::vector<AZ::Color> colours;
+        auto P = [&](float x, float y) { return AZ::Vector3(x * unit / w, y * unit / h, 0.0f); };
+        auto tri = [&](float ax, float ay, float bx, float by, float cx, float cy, const AZ::Color& c)
         {
-            const int32_t overlay = draw->GetOrAdd2DViewProjOverride();
-            const float x0 = 24 * unit / w, y0 = 24 * unit / h, x1 = 470 * unit / w, y1 = 410 * unit / h;
-            const AZ::Vector3 pts[6] = {AZ::Vector3(x0, y0, 0), AZ::Vector3(x1, y0, 0), AZ::Vector3(x1, y1, 0),
-                                        AZ::Vector3(x0, y0, 0), AZ::Vector3(x1, y1, 0), AZ::Vector3(x0, y1, 0)};
-            const AZ::Color panel(0.02f, 0.03f, 0.04f, 0.62f);
-            AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
-            args.m_verts = pts;
-            args.m_vertCount = 6;
-            args.m_colors = &panel;
-            args.m_colorCount = 1;
-            args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
-            args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::Off;
-            args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
-            args.m_viewProjectionOverrideIndex = overlay;
-            draw->DrawTriangles(args);
-        }
-
-        float y = 44 * unit;
-        auto line = [&](const AZStd::string& text, const AZ::Color& colour, float scale = 1.0f)
-        {
-            AzFramework::TextDrawParameters p;
-            p.m_drawViewportId = viewport->GetId();
-            p.m_position = AZ::Vector3(44 * unit, y + 14 * unit * scale, 1.0f);
-            p.m_color = colour;
-            p.m_textSizeFactor = 22.0f * unit * scale;
-            p.m_hAlign = AzFramework::TextHorizontalAlignment::Left;
-            p.m_vAlign = AzFramework::TextVerticalAlignment::Center;
-            font->DrawScreenAlignedText2d(p, text);
-            y += 30 * unit * scale;
+            verts.push_back(P(ax, ay)); verts.push_back(P(bx, by)); verts.push_back(P(cx, cy));
+            colours.push_back(c); colours.push_back(c); colours.push_back(c);
         };
-        const AZ::Color white(0.95f, 0.95f, 0.92f, 1.0f), dim(0.7f, 0.72f, 0.75f, 1.0f), amber(1.0f, 0.72f, 0.25f, 1.0f), red(1.0f, 0.35f, 0.3f, 1.0f);
+        auto rect = [&](float x, float y, float rw, float rh, const AZ::Color& c)
+        {
+            tri(x, y, x + rw, y, x + rw, y + rh, c);
+            tri(x, y, x + rw, y + rh, x, y + rh, c);
+        };
+        // a rounded card: a rectangle with its corners cut by quarter circles
+        auto card = [&](float x, float y, float rw, float rh, const AZ::Color& c, float r = 10.0f)
+        {
+            rect(x + r, y, rw - 2 * r, rh, c);
+            rect(x, y + r, r, rh - 2 * r, c);
+            rect(x + rw - r, y + r, r, rh - 2 * r, c);
+            const float cx[4] = {x + r, x + rw - r, x + rw - r, x + r}, cy[4] = {y + r, y + r, y + rh - r, y + rh - r};
+            for (int k = 0; k < 4; ++k)
+            {
+                const float a0 = 3.14159265f * (1.0f + 0.5f * k);
+                for (int s = 0; s < 6; ++s)
+                {
+                    const float a = a0 + 0.5f * 3.14159265f * s / 6, b = a0 + 0.5f * 3.14159265f * (s + 1) / 6;
+                    tri(cx[k], cy[k], cx[k] + r * std::cos(a), cy[k] + r * std::sin(a), cx[k] + r * std::cos(b), cy[k] + r * std::sin(b), c);
+                }
+            }
+        };
+        // a ring segment from angle a to b (radians, screen y down), between radii r0 and r1
+        auto arc = [&](float cx, float cy, float r0, float r1, float a, float b, const AZ::Color& c)
+        {
+            const int n = AZStd::max(2, int(std::fabs(b - a) * 24));
+            for (int s = 0; s < n; ++s)
+            {
+                const float u = a + (b - a) * s / n, v = a + (b - a) * (s + 1) / n;
+                tri(cx + r0 * std::cos(u), cy + r0 * std::sin(u), cx + r1 * std::cos(u), cy + r1 * std::sin(u), cx + r1 * std::cos(v), cy + r1 * std::sin(v), c);
+                tri(cx + r0 * std::cos(u), cy + r0 * std::sin(u), cx + r1 * std::cos(v), cy + r1 * std::sin(v), cx + r0 * std::cos(v), cy + r0 * std::sin(v), c);
+            }
+        };
+        auto disc = [&](float cx, float cy, float r, const AZ::Color& c) { arc(cx, cy, 0.0f, r, 0.0f, 6.2831853f, c); };
+        auto bar = [&](float x0, float y0, float x1, float y1, float thick, const AZ::Color& c)
+        {
+            const float dx = x1 - x0, dy = y1 - y0, len = AZStd::max(0.001f, std::sqrt(dx * dx + dy * dy));
+            const float nx = -dy / len * thick * 0.5f, ny = dx / len * thick * 0.5f;
+            tri(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, c);
+            tri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, c);
+        };
+        // text, drawn after the shapes so it sits on top
+        struct Text { float x, y, size; AZ::Color colour; AzFramework::TextHorizontalAlignment align; AZStd::string text; };
+        AZStd::vector<Text> texts;
+        using Align = AzFramework::TextHorizontalAlignment;
+        auto text = [&](float x, float y, float sz, const AZ::Color& c, Align a, const AZStd::string& s) { texts.push_back({x, y, sz, c, a, s}); };
+
+        const AZ::Color white(0.95f, 0.95f, 0.92f, 1.0f), dim(0.66f, 0.69f, 0.72f, 1.0f), faint(0.45f, 0.48f, 0.52f, 1.0f);
+        const AZ::Color amber(1.0f, 0.72f, 0.25f, 1.0f), red(1.0f, 0.33f, 0.28f, 1.0f), green(0.45f, 1.0f, 0.6f, 1.0f), yellow(1.0f, 0.85f, 0.3f, 1.0f);
+        const AZ::Color panel(0.03f, 0.04f, 0.05f, 0.72f), inset(0.0f, 0.0f, 0.0f, 0.45f), track(0.16f, 0.17f, 0.19f, 0.95f), handle(0.86f, 0.87f, 0.88f, 1.0f);
+        const AZ::Color fillGo(0.32f, 0.78f, 0.45f, 1.0f), fillBrake(0.92f, 0.36f, 0.26f, 1.0f), fillDyn(0.95f, 0.66f, 0.2f, 1.0f), fillBlue(0.35f, 0.62f, 0.95f, 1.0f);
+
+        const Sim::SteamEngine* boiler = m_train->Steam();
+        const auto& c = m_controls;
         const auto& lead = m_train->Cars().front();
         const Sim::TrackPoint here = m_track->At(m_train->HeadPosition());
-        line(AZStd::string::format("%.0f mph", std::fabs(m_train->Speed()) * Mph), white, 2.0f);
-        const char* reverser = m_controls.reverser == Sim::Reverser::Forward ? "Forward" : (m_controls.reverser == Sim::Reverser::Reverse ? "Reverse" : "Neutral");
+        const float mph = float(std::fabs(m_train->Speed()) * Mph);
+        const float topMph = boiler ? 80.0f : 70.0f;
+        auto flush = [&](float textScale = 1.0f)
+        {
+            if (AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(viewport->GetRenderScene()); draw && !verts.empty())
+            {
+                AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
+                args.m_verts = verts.data();
+                args.m_vertCount = uint32_t(verts.size());
+                args.m_colors = colours.data();
+                args.m_colorCount = uint32_t(colours.size());
+                args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
+                args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::Off;
+                args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
+                args.m_viewProjectionOverrideIndex = draw->GetOrAdd2DViewProjOverride();
+                draw->DrawTriangles(args);
+            }
+            for (const Text& t : texts)
+            {
+                AzFramework::TextDrawParameters p;
+                p.m_drawViewportId = viewport->GetId();
+                p.m_position = AZ::Vector3(t.x * unit, t.y * unit, 1.0f);
+                p.m_color = t.colour;
+                p.m_textSizeFactor = t.size * unit * textScale;
+                p.m_hAlign = t.align;
+                p.m_vAlign = AzFramework::TextVerticalAlignment::Center;
+                font->DrawScreenAlignedText2d(p, t.text);
+            }
+        };
+        // ---- Easy (DCC) mode: the approved T4 layout (Dec 3, hearth-workspace iron-horizon/mockups/2026-12-03-driver-hud/t4-dcc-radar.jpg):
+        // the speed controller ring at the bottom right with back / stop / forward beside it, the round map at the bottom left,
+        // the speed limit, signal and junction in a column at the top right, the job card at the top left, the driver
+        // commands along the bottom.
         if (m_easyMode)
         {
-            line(AZStd::string::format("Easy  ·  asking %.0f mph  ·  brake %.0f%%", m_easySpeed * Mph, m_easyBrake * 100), amber);
+            const AZ::Color grey(0.227f, 0.243f, 0.267f, 0.84f), greyDark(0.133f, 0.145f, 0.161f, 0.9f), edge(0.47f, 0.494f, 0.525f, 1.0f);
+            const AZ::Color black(0.047f, 0.047f, 0.047f, 1.0f), signWhite(0.96f, 0.96f, 0.94f, 1.0f), ringGreen(0.31f, 0.78f, 0.43f, 1.0f);
+            m_hudButtons.clear();
+            // the job card
+            {
+                AZStd::string jobText = "No work given";
+                AZ::Color jobColour = dim;
+                for (const Work& job : m_work)
+                {
+                    jobText = AZStd::string::format("%s %s", job.done ? "Done:" : "Job:", job.text.c_str());
+                    jobColour = job.done ? green : white;
+                    if (!job.done) break;
+                }
+                const bool message = m_time < m_messageUntil;
+                card(24, 24, 560, message ? 98 : 70, grey, 10);
+                text(44, 48, 17, jobColour, Align::Left, jobText);
+                text(44, 74, 15, dim, Align::Left, AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.0f tons, %zu cars", here.grade * 100,
+                    m_train->HeadPosition() / MetresPerMile, m_train->TotalMass() / 907.2, m_train->Cars().size()));
+                if (message) text(44, 100, 15, amber, Align::Left, m_message);
+            }
+            // the column: speed limit sign, signal head, junction
+            {
+                const float cx = W - 24 - 110;
+                card(cx, 24, 110, 330, grey, 12);
+                // US speed limit sign: white, black border, SPEED LIMIT over the number
+                const float sx = cx + 20, sy = 40;
+                // the limits are for the autopilot; the player isn't held to them, but going over turns the sign red
+                // (the owner, Dec 3: "dont enforece them on the player just show a warning")
+                const double limit = SpeedLimitMph();
+                const bool over = mph > limit + 1.0;
+                const bool flash = over && std::fmod(m_time, 1.0) < 0.6;
+                const AZ::Color face = over ? (flash ? AZ::Color(0.86f, 0.12f, 0.1f, 1.0f) : AZ::Color(0.62f, 0.08f, 0.07f, 1.0f)) : signWhite;
+                const AZ::Color ink = over ? signWhite : black;
+                card(sx, sy, 70, 90, face, 6);
+                card(sx + 4, sy + 4, 62, 82, ink, 4);
+                card(sx + 6.5f, sy + 6.5f, 57, 77, face, 3);
+                text(sx + 35, sy + 18, 11, ink, Align::Center, "SPEED");
+                text(sx + 35, sy + 31, 11, ink, Align::Center, "LIMIT");
+                text(sx + 35, sy + 60, 34, ink, Align::Center, AZStd::string::format("%.0f", limit));
+                // the signal ahead: a three-light head, the lit one in its colour
+                const float hx = cx + 38, hy = 146;
+                card(hx, hy, 34, 90, black, 10);
+                AZ::Color lit = faint;
+                int which = -1;
+                AZStd::string dist = "--";
+                if (const Sim::Railway::Ahead ahead = m_railway->SignalsAhead(m_playerMove); ahead.valid)
+                {
+                    which = ahead.aspect == Sim::Aspect::Clear ? 0 : (ahead.aspect == Sim::Aspect::Approach ? 1 : 2);
+                    lit = which == 0 ? green : (which == 1 ? yellow : red);
+                    dist = AZStd::string::format("%.1f mi", ahead.distance / MetresPerMile);
+                }
+                const AZ::Color lamp[3] = {green, yellow, red};
+                for (int i = 0; i < 3; ++i) disc(hx + 17, hy + 17 + i * 28, 10, i == which ? lamp[i] : AZ::Color(0.16f, 0.16f, 0.16f, 1.0f));
+                text(cx + 55, 254, 15, lit, Align::Center, dist);
+                // the next switch: the straight road and the turnout, the way it's lined drawn bright
+                const float jx = cx + 25, jy = 272;
+                card(jx, jy, 60, 60, greyDark, 8);
+                const int sw = NextSwitch();
+                const bool toSiding = sw >= 0 && m_track->Lined(sw);
+                bar(jx + 30, jy + 52, jx + 30, jy + 10, 5, sw < 0 || !toSiding ? white : faint);
+                bar(jx + 30, jy + 36, jx + 12, jy + 14, 5, toSiding ? white : faint);
+                if (sw >= 0)
+                {
+                    const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
+                    text(cx + 55, jy + 48 + 26, 13, dim, Align::Center, ahead > 0 ? AZStd::string::format("%.1f mi", ahead / MetresPerMile) : "on it");
+                }
+            }
+            // the round map, north up, 2 miles to the rim: the line, the sidings, the signals, the other train, us
+            {
+                const float R = 140, mcx = 24 + 150, mcy = 1080 - 24 - 150;
+                disc(mcx, mcy, R + 6, edge);
+                disc(mcx, mcy, R, AZ::Color(0.07f, 0.1f, 0.078f, 0.9f));
+                arc(mcx, mcy, R * 0.33f - 0.5f, R * 0.33f + 0.5f, 0, 6.2831853f, AZ::Color(0.24f, 0.31f, 0.25f, 1.0f));
+                arc(mcx, mcy, R * 0.66f - 0.5f, R * 0.66f + 0.5f, 0, 6.2831853f, AZ::Color(0.24f, 0.31f, 0.25f, 1.0f));
+                const Sim::Vec3 me = m_track->At(m_train->HeadPosition()).position;
+                const double reach = 2.0 * MetresPerMile;
+                const float scale = float(R / reach);
+                auto toMap = [&](const Sim::Vec3& v, float& x, float& y)
+                {
+                    x = mcx + float(v.x - me.x) * scale;
+                    y = mcy - float(v.y - me.y) * scale;
+                    const float dx = x - mcx, dy = y - mcy;
+                    return dx * dx + dy * dy < (R - 4) * (R - 4);
+                };
+                auto drawLine = [&](const Sim::Track& t, double from, double to, float thick, const AZ::Color& col)
+                {
+                    float px = 0, py = 0;
+                    bool had = false;
+                    for (double d = AZStd::max(0.0, from); d <= AZStd::min(t.Length(), to); d += 40.0)
+                    {
+                        float x, y;
+                        const bool in = toMap(t.At(d).position, x, y);
+                        if (in && had) bar(px, py, x, y, thick, col);
+                        px = x; py = y; had = in;
+                    }
+                };
+                const AZ::Color railCol(0.82f, 0.82f, 0.78f, 1.0f);
+                const Sim::TrackNetwork::Place us = m_railway->HeadPlace(m_playerMove);
+                drawLine(m_geometry->Main(), us.main - reach * 1.5, us.main + reach * 1.5, 4, railCol);
+                for (int i = 0; i < m_geometry->SidingCount(); ++i)
+                {
+                    const Sim::SidingSpec& s = m_geometry->Siding(i);
+                    if (s.to < us.main - reach * 1.5 || s.from > us.main + reach * 1.5) continue;
+                    drawLine(m_geometry->SidingTrack(i), 0, 1e9, 3, railCol);
+                }
+                for (const Sim::Railway::SignalInfo& sig : m_railway->Signals())
+                {
+                    if (sig.westbound) continue;   // the ones facing us
+                    float x, y;
+                    if (toMap(m_geometry->Main().At(sig.main).position, x, y))
+                        disc(x, y, 5, sig.aspect == Sim::Aspect::Clear ? green : (sig.aspect == Sim::Aspect::Approach ? yellow : red));
+                }
+                if (m_ai)
+                {
+                    float x, y;
+                    if (toMap(m_geometry->Main().At(m_railway->HeadPlace(m_aiMove).main).position, x, y)) disc(x, y, 7, fillBlue);
+                }
+                // us: an arrow pointing the way the train faces
+                const Sim::Vec3 f = m_track->At(m_train->HeadPosition()).forward;
+                const float fl = AZStd::max(0.001f, float(std::sqrt(f.x * f.x + f.y * f.y)));
+                const float fx = float(f.x) / fl, fy = -float(f.y) / fl;
+                tri(mcx + fx * 14, mcy + fy * 14, mcx - fx * 8 - fy * 9, mcy - fy * 8 + fx * 9, mcx - fx * 8 + fy * 9, mcy - fy * 8 - fx * 9, amber);
+                text(mcx, mcy - R + 16, 13, dim, Align::Center, "N");
+                text(mcx, mcy + R - 16, 12, faint, Align::Center, "2 mi");
+            }
+            // the speed controller: a ring, green from 0 to the speed asked for, a knob there; the speed in the middle
+            {
+                const float R = 135, dcx = W - 215, dcy = 1080 - 240;
+                const float a0 = 3.14159265f * 0.75f, sweep = 3.14159265f * 1.5f;
+                const float set = float(std::fabs(m_easySpeed) * Mph);
+                const float t = AZStd::clamp(set / topMph, 0.0f, 1.0f);
+                disc(dcx, dcy, R + 18, grey);
+                arc(dcx, dcy, R + 3, R + 13, 0, 6.2831853f, edge);
+                arc(dcx, dcy, R - 18, R + 2, a0, a0 + sweep, greyDark);
+                arc(dcx, dcy, R - 18, R + 2, a0, a0 + sweep * t, ringGreen);
+                const float ka = a0 + sweep * t;
+                disc(dcx + (R - 8) * std::cos(ka), dcy + (R - 8) * std::sin(ka), 16, handle);
+                disc(dcx, dcy, R - 34, greyDark);
+                text(dcx, dcy - 30, 56, white, Align::Center, AZStd::string::format("%.0f", mph));
+                text(dcx, dcy + 22, 16, dim, Align::Center, "MPH");
+                text(dcx, dcy + 54, 16, amber, Align::Center, AZStd::string::format("set %.0f", set));
+                m_dialCentre = AZ::Vector2(dcx, dcy);
+                m_dialRadius = R;
+                // back / stop / forward
+                // the direction buttons, named (the owner asked what the arrows were)
+                const char* labels[3] = {"REVERSE", "STOP", "FORWARD"};
+                const bool lit[3] = {m_easyBack && set > 0.5f, set <= 0.5f, !m_easyBack && set > 0.5f};
+                for (int i = 0; i < 3; ++i)
+                {
+                    // in a row under the ring (the owner, Dec 3)
+                    const float bw = 96, bh = 32, bx = dcx - (3 * bw + 2 * 8) * 0.5f + i * (bw + 8), by = dcy + R + 26;
+                    const AZ::Color on = i == 1 ? AZ::Color(0.86f, 0.3f, 0.24f, 0.9f) : AZ::Color(0.31f, 0.78f, 0.43f, 0.9f);
+                    card(bx, by, bw, bh, lit[i] ? on : grey, 7);
+                    text(bx + bw * 0.5f, by + bh * 0.5f, 15, white, Align::Center, labels[i]);
+                    m_hudButtons.push_back({bx, by, bw, bh, 100 + i});
+                }
+            }
+            // the driver commands
+            {
+                static const char* names[] = {"Drive to", "Couple", "Decouple", "Drive via", "Wait", "Load", "Stop"};
+                const int n = 7;
+                const float bw = 104, gap = 8, total = n * (bw + gap) + 12;
+                const float x0 = W * 0.5f - total * 0.5f, y0 = 1080 - 70;
+                card(x0, y0, total, 52, grey, 10);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float bx = x0 + 10 + i * (bw + gap);
+                    const bool on = m_driverCommand == i;
+                    card(bx, y0 + 6, bw, 40, on ? AZ::Color(0.31f, 0.78f, 0.43f, 0.9f) : greyDark, 6);
+                    text(bx + bw * 0.5f, y0 + 26, 14, on ? white : dim, Align::Center, names[i]);
+                    m_hudButtons.push_back({bx, y0 + 6, bw, 40, i});
+                }
+                if (m_driverCommand >= 0 && !m_driverStatus.empty())
+                    text(W * 0.5f, y0 - 18, 16, white, Align::Center, m_driverStatus);
+            }
+            flush(0.74f);   // the engine's font runs larger than the mockup's
+            return;
         }
-        else if (!m_train->Steam())
+
+        // ---- bottom right: speedometer and levers ----
+        const bool easy = m_easyMode;
+        struct Lever { const char* name; float value; float lo, hi; AZ::Color fill; AZStd::string reading; int notches; bool centred; };
+        AZStd::vector<Lever> levers;
+        const char* dirName = c.reverser == Sim::Reverser::Forward ? "F" : (c.reverser == Sim::Reverser::Reverse ? "R" : "N");
+        const float dirValue = c.reverser == Sim::Reverser::Forward ? 1.0f : (c.reverser == Sim::Reverser::Reverse ? -1.0f : 0.0f);
+        if (easy)
         {
-            line(AZStd::string::format("Notch %d  ·  %s  ·  dynamic %.0f%%", m_controls.throttle, reverser, m_controls.dynamicBrake * 100), white);
+            levers.push_back({"SPEED", float(std::fabs(m_easySpeed) * Mph), 0.0f, topMph, fillGo, AZStd::string::format("%.0f", m_easySpeed * Mph), 0, false});
+            levers.push_back({"DIRECTION", dirValue, -1.0f, 1.0f, fillBlue, dirName, 2, true});
+            levers.push_back({"BRAKE", float(m_easyBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", m_easyBrake * 100), 0, false});
         }
-        if (m_train->Steam())
+        else if (boiler)
         {
-            DrawSteamGauges([&](const AZStd::string& text, const AZ::Color& colour, float scale) { line(text, colour, scale); });
+            levers.push_back({"REGULATOR", float(c.steam.regulator), 0.0f, 1.0f, fillGo, AZStd::string::format("%.0f%%", c.steam.regulator * 100), 0, false});
+            levers.push_back({"CUT-OFF", float(c.steam.cutoff), -1.0f, 1.0f, fillBlue, AZStd::string::format("%s%.0f", c.steam.cutoff > 0.02 ? "F" : (c.steam.cutoff < -0.02 ? "R" : ""), std::fabs(c.steam.cutoff) * 100), 0, true});
+            levers.push_back({"AIR BRAKE", float(c.trainBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100), 0, false});
+            levers.push_back({"ENGINE BRAKE", float(c.independentBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100), 0, false});
         }
         else
         {
-            line(AZStd::string::format("Amps %.0f%s", m_train->Amps(), m_train->Slipping() ? "   WHEEL SLIP" : ""), m_train->Slipping() ? red : white);
+            levers.push_back({"THROTTLE", float(c.throttle), 0.0f, 8.0f, fillGo, AZStd::string::format("%d", c.throttle), 8, false});
+            levers.push_back({"REVERSER", dirValue, -1.0f, 1.0f, fillBlue, dirName, 2, true});
+            levers.push_back({"DYN. BRAKE", float(c.dynamicBrake), 0.0f, 1.0f, fillDyn, AZStd::string::format("%.0f%%", c.dynamicBrake * 100), 0, false});
+            levers.push_back({"AIR BRAKE", float(c.trainBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100), 0, false});
+            levers.push_back({"INDEP.", float(c.independentBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100), 0, false});
         }
-        line(AZStd::string::format("Brake pipe %.0f  ·  cylinder %.0f psi", lead.brakePipe, lead.cylinder), white);
-        line(AZStd::string::format("Equalizing %.0f  ·  main %.0f psi", m_train->EqualizingReservoir(), m_train->MainReservoir()), dim);
-        line(AZStd::string::format("Train brake %.0f%%  ·  independent %.0f%%%s", m_controls.trainBrake * 100, m_controls.independentBrake * 100,
-            m_controls.emergency ? "  ·  EMERGENCY" : ""), m_controls.emergency ? red : dim);
-        line(AZStd::string::format("Grade %+.1f%%  ·  milepost %.2f", here.grade * 100, m_train->HeadPosition() / MetresPerMile), white);
-        if (const Sim::Railway::Ahead ahead = m_railway->SignalsAhead(m_playerMove); ahead.valid)
+        const float leverW = 90.0f, dialR = 118.0f;
+        const float pw = 24 + dialR * 2 + 30 + leverW * levers.size() + 16, ph = 300;
+        const float px = W - 24 - pw, py = 1080 - 24 - ph;
+        card(px, py, pw, ph, panel, 14);
+
+        // speedometer: 0 at the lower left, top speed at the lower right (270 degrees)
+        const float dcx = px + 24 + dialR, dcy = py + 24 + dialR + 6;
+        const float a0 = 3.14159265f * 0.75f, sweep = 3.14159265f * 1.5f;
+        auto angle = [&](float v) { return a0 + sweep * AZStd::clamp(v / topMph, 0.0f, 1.0f); };
+        disc(dcx, dcy, dialR, inset);
+        arc(dcx, dcy, dialR - 8, dialR - 2, a0, a0 + sweep, track);
+        arc(dcx, dcy, dialR - 8, dialR - 2, a0, angle(mph), mph > topMph * 0.95f ? red : fillGo);
+        for (int v = 0; v <= int(topMph); v += 5)
         {
-            const Sim::Aspect a = ahead.aspect;
-            const AZ::Color green(0.45f, 1.0f, 0.6f, 1.0f), yellow(1.0f, 0.85f, 0.3f, 1.0f);
-            line(AZStd::string::format("Signal ahead: %s, %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"),
-                ahead.distance / MetresPerMile), a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red));
+            const float a = angle(float(v)), major = (v % 10) == 0 ? 1.0f : 0.0f;
+            const float r0 = dialR - 14 - major * 8, r1 = dialR - 10;
+            bar(dcx + r0 * std::cos(a), dcy + r0 * std::sin(a), dcx + r1 * std::cos(a), dcy + r1 * std::sin(a), major ? 3.0f : 1.5f, major ? white : dim);
+            if (major && (v % 20) == 0)
+            {
+                const float rt = dialR - 38;
+                text(dcx + rt * std::cos(a), dcy + rt * std::sin(a), 17, dim, Align::Center, AZStd::string::format("%d", v));
+            }
         }
-        if (const int sw = NextSwitch(); sw >= 0)
+        if (easy)
         {
-            const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
-            line(AZStd::string::format("Next switch: %s, lined for the %s%s", m_track->Siding(sw).name, m_track->Lined(sw) ? "siding" : "main",
-                ahead > 0 ? AZStd::string::format(", %.1f mi (T)", ahead / MetresPerMile).c_str() : " (on it)"), dim);
+            // the speed asked for, a marker on the rim (as on a model railway's controller)
+            const float a = angle(float(m_easySpeed * Mph));
+            bar(dcx + (dialR - 2) * std::cos(a), dcy + (dialR - 2) * std::sin(a), dcx + (dialR + 10) * std::cos(a), dcy + (dialR + 10) * std::sin(a), 6.0f, amber);
         }
-        if (m_ai)
         {
-            const Sim::TrackNetwork::Place them = m_railway->HeadPlace(m_aiMove), us = m_railway->HeadPlace(m_playerMove);
-            line(AZStd::string::format("Westbound freight: %.1f mi %s, %.0f mph%s", std::fabs(them.main - us.main) / MetresPerMile,
-                them.main > us.main ? "ahead" : "behind", std::fabs(m_ai->Speed()) * Mph,
-                them.siding >= 0 ? (std::fabs(m_ai->Speed()) < 0.05 ? ", waiting in the siding" : ", in the siding") : ""), dim);
+            const float a = angle(mph);
+            bar(dcx - 14 * std::cos(a), dcy - 14 * std::sin(a), dcx + (dialR - 18) * std::cos(a), dcy + (dialR - 18) * std::sin(a), 4.0f, red);
+            disc(dcx, dcy, 9, handle);
         }
-        line(AZStd::string::format("Uncouple behind car %d (PgUp/PgDn, U)%s", m_keep,
-            m_cuts.empty() ? "" : AZStd::string::format("  ·  %zu cut%s standing", m_cuts.size(), m_cuts.size() == 1 ? "" : "s").c_str()), dim);
-        for (const Work& job : m_work)
+        text(dcx, dcy + 48, 42, white, Align::Center, AZStd::string::format("%.0f", mph));
+        text(dcx, dcy + 82, 16, dim, Align::Center, "MPH");
+        text(dcx, dcy - 44, 15, easy ? amber : dim, Align::Center, easy ? "EASY" : (boiler ? "STEAM" : "DIESEL"));
+
+        // levers: a slot, the part used filled in, the handle, the name above and the reading below
+        const float lx0 = px + 24 + dialR * 2 + 30, top = py + 50, bottom = py + ph - 62;
+        for (size_t i = 0; i < levers.size(); ++i)
         {
-            line(AZStd::string::format("%s %s", job.done ? "[done]" : "[job]", job.text.c_str()), job.done ? AZ::Color(0.45f, 1.0f, 0.6f, 1.0f) : amber);
+            const Lever& l = levers[i];
+            const float cx = lx0 + leverW * (i + 0.5f);
+            text(cx, py + 26, 14, dim, Align::Center, l.name);
+            rect(cx - 5, top, 10, bottom - top, track);
+            const float t = AZStd::clamp((l.value - l.lo) / (l.hi - l.lo), 0.0f, 1.0f);
+            const float hy = bottom - t * (bottom - top);
+            if (l.centred)
+            {
+                const float mid = (top + bottom) * 0.5f;
+                rect(cx - 5, AZStd::min(mid, hy), 10, std::fabs(mid - hy), l.fill);
+                rect(cx - 14, mid - 1, 28, 2, dim);
+            }
+            else
+            {
+                rect(cx - 5, hy, 10, bottom - hy, l.fill);
+            }
+            for (int n = 0; n <= l.notches; ++n)
+            {
+                if (l.notches == 0) break;
+                const float ny = bottom - (bottom - top) * n / l.notches;
+                rect(cx + 9, ny - 1, 8, 2, faint);
+            }
+            rect(cx - 24, hy - 8, 48, 16, handle);
+            rect(cx - 24, hy - 1, 48, 2, AZ::Color(0.3f, 0.3f, 0.32f, 1.0f));
+            text(cx, bottom + 30, 22, white, Align::Center, l.reading);
         }
-        if (m_time < m_messageUntil)
+
+        // lamps along the top of the panel
+        struct Lamp { const char* name; bool on; AZ::Color colour; };
+        const Lamp lamps[] = {{boiler ? "WHISTLE" : "HORN", c.horn, amber}, {"BELL", c.bell, amber}, {"LIGHT", c.headlight, yellow},
+                              {"SAND", c.sand, amber}, {"SLIP", m_train->Slipping(), red}, {"EMERG.", c.emergency, red}};
+        float lampX = px;
+        for (const Lamp& lamp : lamps)
         {
-            line(m_message, amber);
+            card(lampX, py - 40, 92, 30, lamp.on ? AZ::Color(lamp.colour.GetR() * 0.5f, lamp.colour.GetG() * 0.5f, lamp.colour.GetB() * 0.5f, 0.9f) : panel, 8);
+            text(lampX + 46, py - 25, 14, lamp.on ? white : faint, Align::Center, lamp.name);
+            lampX += 98;
         }
-        line(AZStd::string::format("%.0f t  ·  %zu cars  ·  %.1f mi driven", m_train->TotalMass() / 1000, m_train->Cars().size(), m_odometer / MetresPerMile), dim);
-        line(AZStd::string::format("%s%s%s", m_controls.headlight ? "Headlight  " : "", m_controls.bell ? "Bell  " : "", m_controls.horn ? "HORN" : ""), dim);
-        y += 6 * unit;
-        if (m_easyMode)
-            line("W/S speed  [ ] brake  A/D direction  F1 full sim  F2 change engine  Tab view", dim, 0.75f);
-        else if (m_train->Steam())
-            line("W/S regulator  A/D reverser  R/F fire  I injector  G fireman  O cocks  [ ] train brake  ; ' engine brake", dim, 0.75f);
-        else
-            line("W/S throttle  A/D reverser  [ ] train brake  ; ' independent  , . dynamic", dim, 0.75f);
-        line(m_train->Steam() ? "Space whistle  B bell  H light  T switch  X sand  Backspace emergency  F1 easy  F2 diesel  Tab view  RMB look"
-                              : "Space horn  B bell  H light  T switch  X sand  Backspace emergency  F1 easy  F2 steam  Tab view  RMB look", dim, 0.75f);
+
+        // ---- top left: the road ahead ----
+        {
+            float y = 40;
+            const float x = 24, cw = 470;
+            AZStd::vector<AZStd::pair<AZStd::string, AZ::Color>> rows;
+            if (const int sw = NextSwitch(); sw >= 0)
+            {
+                const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
+                rows.push_back({AZStd::string::format("Switch: %s, %s%s", m_track->Siding(sw).name, m_track->Lined(sw) ? "to the siding" : "main line",
+                    ahead > 0 ? AZStd::string::format(", %.1f mi  (T)", ahead / MetresPerMile).c_str() : " (on it)"), dim});
+            }
+            if (m_ai)
+            {
+                const Sim::TrackNetwork::Place them = m_railway->HeadPlace(m_aiMove), us = m_railway->HeadPlace(m_playerMove);
+                rows.push_back({AZStd::string::format("Freight: %.1f mi %s, %.0f mph%s", std::fabs(them.main - us.main) / MetresPerMile,
+                    them.main > us.main ? "ahead" : "behind", std::fabs(m_ai->Speed()) * Mph,
+                    them.siding >= 0 ? " (in the siding)" : ""), dim});
+            }
+            for (const Work& job : m_work)
+            {
+                rows.push_back({AZStd::string::format("%s %s", job.done ? "Done:" : "Job:", job.text.c_str()), job.done ? green : amber});
+            }
+            if (m_time < m_messageUntil) rows.push_back({m_message, amber});
+            const float ch = 96 + 28 * rows.size();
+            card(x, 24, cw, ch, panel, 12);
+            // the signal ahead: a lamp in its colour
+            AZ::Color lampColour = faint;
+            AZStd::string signal = "No signal ahead";
+            if (const Sim::Railway::Ahead ahead = m_railway->SignalsAhead(m_playerMove); ahead.valid)
+            {
+                const Sim::Aspect a = ahead.aspect;
+                lampColour = a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red);
+                signal = AZStd::string::format("%s  %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"), ahead.distance / MetresPerMile);
+            }
+            disc(x + 34, y + 12, 16, AZ::Color(0.0f, 0.0f, 0.0f, 0.8f));
+            disc(x + 34, y + 12, 11, lampColour);
+            text(x + 62, y + 12, 24, lampColour, Align::Left, signal);
+            y += 40;
+            text(x + 20, y + 10, 19, white, Align::Left, AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.1f mi driven", here.grade * 100,
+                m_train->HeadPosition() / MetresPerMile, m_odometer / MetresPerMile));
+            y += 34;
+            for (const auto& [row, colour] : rows)
+            {
+                text(x + 20, y + 10, 18, colour, Align::Left, row);
+                y += 28;
+            }
+        }
+
+        // ---- top right: the engine's gauges ----
+        {
+            const float cw = 400, x = W - 24 - cw;
+            AZStd::vector<AZStd::tuple<AZStd::string, float, AZ::Color, AZStd::string>> gauges;   // name, 0-1, colour, reading
+            if (boiler)
+            {
+                const float maxPsi = float(boiler->Spec().maxPressure);
+                gauges.push_back({"Boiler", float(boiler->BoilerPressure() / maxPsi), boiler->SafetyValves() ? amber : fillBlue, AZStd::string::format("%.0f psi", boiler->BoilerPressure())});
+                gauges.push_back({"Steam chest", float(boiler->SteamChest() / maxPsi), fillBlue, AZStd::string::format("%.0f psi", boiler->SteamChest())});
+                gauges.push_back({"Water glass", float(boiler->WaterGlass() / 100), boiler->LowWater() || boiler->Dead() ? red : fillBlue, AZStd::string::format("%.0f%%", boiler->WaterGlass())});
+                gauges.push_back({"Fire", float(boiler->FireHeat()), fillDyn, AZStd::string::format("%.0f%%", boiler->FireHeat() * 100)});
+            }
+            else
+            {
+                gauges.push_back({"Load", float(m_train->Amps() / 1300.0), m_train->Slipping() ? red : fillGo, AZStd::string::format("%.0f A", m_train->Amps())});
+            }
+            gauges.push_back({"Brake pipe", float(lead.brakePipe / 110.0), fillGo, AZStd::string::format("%.0f psi", lead.brakePipe)});
+            gauges.push_back({"Brake cylinder", float(lead.cylinder / 75.0), fillBrake, AZStd::string::format("%.0f psi", lead.cylinder)});
+            gauges.push_back({"Equalizing", float(m_train->EqualizingReservoir() / 110.0), dim, AZStd::string::format("%.0f psi", m_train->EqualizingReservoir())});
+            gauges.push_back({"Main reservoir", float(m_train->MainReservoir() / 150.0), dim, AZStd::string::format("%.0f psi", m_train->MainReservoir())});
+            const float ch = 30 + 34 * gauges.size() + (boiler ? 34 : 0) + 34;
+            card(x, 24, cw, ch, panel, 12);
+            float y = 44;
+            for (const auto& [name, t, colour, reading] : gauges)
+            {
+                text(x + 18, y + 6, 16, dim, Align::Left, name);
+                rect(x + 150, y, 150, 12, track);
+                rect(x + 150, y, 150 * AZStd::clamp(t, 0.0f, 1.0f), 12, colour);
+                text(x + cw - 18, y + 6, 16, white, Align::Right, reading);
+                y += 34;
+            }
+            if (boiler)
+            {
+                const auto& st = c.steam;
+                text(x + 18, y + 6, 16, dim, Align::Left, AZStd::string::format("Tender %.0f gal, %.1f t coal%s%s", boiler->TenderWater() / 3.785,
+                    boiler->TenderCoal() / 907.2, st.autoFireman ? ", fireman firing" : ", you fire", st.cylinderCocks ? ", cocks open" : ""));
+                y += 34;
+            }
+            text(x + 18, y + 6, 16, dim, Align::Left, AZStd::string::format("%.0f tons, %zu cars", m_train->TotalMass() / 907.2, m_train->Cars().size()));
+        }
+
+        // ---- bottom left: the keys, small ----
+        {
+            AZStd::string keys1, keys2;
+            if (easy) keys1 = "W/S speed   [ ] brake   A/D direction   F1 full controls   F2 change engine";
+            else if (boiler) keys1 = "W/S regulator   A/D cut-off   [ ] train brake   ; ' engine brake   R/F fire   I injector   G fireman   O cocks";
+            else keys1 = "W/S throttle   A/D reverser   , . dynamic   [ ] train brake   ; ' independent";
+            keys2 = AZStd::string::format("Space %s   B bell   H light   X sand   T switch   PgUp/PgDn U uncouple (car %d)   Backspace emergency   Tab camera   RMB look   %s",
+                boiler ? "whistle" : "horn", m_keep, easy ? "" : "F1 easy");
+            card(24, 1080 - 24 - 62, 980, 62, panel, 10);
+            text(40, 1080 - 24 - 44, 15, dim, Align::Left, keys1);
+            text(40, 1080 - 24 - 20, 15, dim, Align::Left, keys2);
+        }
+
+        flush();
     }
 }
