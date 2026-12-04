@@ -174,6 +174,36 @@ namespace IronHorizon
                 m_meshes->ReleaseMesh(h.mesh);
             }
         }
+        for (auto& [key, list] : m_pool)
+        {
+            for (Pooled& p : list) m_meshes->ReleaseMesh(p.mesh);
+        }
+        for (Queued& q : m_putQueue) m_meshes->ReleaseMesh(q.mesh);
+    }
+
+    Forest::MeshHandle Forest::Take(uint32_t key, const AZ::Render::MeshHandleDescriptor& desc, int& season)
+    {
+        auto it = m_pool.find(key);
+        if (it != m_pool.end() && !it->second.empty())
+        {
+            Pooled p = AZStd::move(it->second.back());
+            it->second.pop_back();
+            season = p.season;
+            ++m_reused;
+            --m_budget;
+            return AZStd::move(p.mesh);
+        }
+        season = -1;   // made with the materials in desc
+        ++m_made;
+        m_budget -= 10;
+        return m_meshes->AcquireMesh(desc);
+    }
+
+    void Forest::PutBy(uint32_t key, MeshHandle&& mesh, int season)
+    {
+        // out of sight: far below the ground (hiding an instanced mesh doesn't take; see UpdateFar)
+        m_meshes->SetTransform(mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
+        m_pool[key].push_back({AZStd::move(mesh), season});
     }
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> Forest::QueueMaterial(const AZStd::string& path)
@@ -290,63 +320,97 @@ namespace IronHorizon
         return count > 0 && m_offsets.back() == count;
     }
 
-    void Forest::Show(int cell, int ring)
+    bool Forest::Wanted(uint32_t i, bool foliage, int ring) const
     {
-        Hide(cell);
-        Cell& c = m_cells[cell];
-        c.ring = ring;
-        c.season = m_season;
-        const int cx = cell % m_cellsX, cy = cell / m_cellsX;
-        const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
-        for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+        if (ring == 0 || (ring == 1 && i % m_thin != 0))
         {
-            if (ring == 1 && i % m_thin != 0)
+            return false;
+        }
+        const Tree& t = m_trees[i];
+        const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1), variant = AZStd::min(t.kindVariant % 4, Variants - 1);
+        if (!foliage && ring == 1 && m_foliage[kind][variant].GetId().IsValid())
+        {
+            return false;   // far away, the crowns are all you see (boulders, all wood, still show)
+        }
+        const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
+        const bool material = foliage ? bool(m_leaves[kind][m_season]) : bool(m_bark[kind]);
+        return model.GetId().IsValid() && material;
+    }
+
+    bool Forest::Step(int cellIndex)
+    {
+        auto it = m_cells.find(cellIndex);
+        if (it == m_cells.end())
+        {
+            return true;
+        }
+        Cell& c = it->second;
+        // what the new ring doesn't want goes first
+        while (c.removeAt < c.handles.size())
+        {
+            if (m_budget <= 0) return false;
+            Handle& h = c.handles[c.removeAt];
+            if (Wanted(h.tree, h.foliage, c.ring))
             {
+                ++c.removeAt;
                 continue;
             }
+            PutBy(TreeKey(h.kind, h.variant, h.foliage), AZStd::move(h.mesh), h.season < 0 ? c.season : h.season);
+            --m_drawn;
+            --m_budget;
+            if (c.removeAt + 1 < c.handles.size()) c.handles[c.removeAt] = AZStd::move(c.handles.back());
+            c.handles.pop_back();
+        }
+        if (c.ring == 0)
+        {
+            m_cells.erase(it);
+            return true;
+        }
+        // then what it wants and the old ring didn't have
+        const int cx = cellIndex % m_cellsX, cy = cellIndex / m_cellsX;
+        const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+        const uint32_t first = m_offsets[cellIndex], count = m_offsets[cellIndex + 1] - first;
+        while (c.cursor < count * 2)
+        {
+            const uint32_t i = first + c.cursor / 2;
+            const bool foliage = (c.cursor % 2) == 0;
+            if (!Wanted(i, foliage, c.ring) || Wanted(i, foliage, c.from))
+            {
+                ++c.cursor;
+                continue;
+            }
+            if (m_budget <= 0) return false;
+            ++c.cursor;
             const Tree& t = m_trees[i];
             const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1), variant = AZStd::min(t.kindVariant % 4, Variants - 1);
             const AZ::Vector3 at(x0 + t.x / 65535.0f * m_cellSize, y0 + t.y / 65535.0f * m_cellSize, t.z / 50.0f - 100.0f);
             const float yaw = (t.yawSize >> 4) / 16.0f * 6.2831853f + (i % 7) * 0.05f;
             const float size = 0.55f + 0.04f * (t.yawSize & 15);
             const AZ::Transform tm(at, AZ::Quaternion::CreateRotationZ(yaw), size);
-            for (const bool foliage : {true, false})
+            const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
+            const auto& material = foliage ? m_leaves[kind][m_season] : m_bark[kind];
+            AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
+            desc.m_isRayTracingEnabled = false;
+            int had = -1;
+            Handle h{Take(TreeKey(kind, variant, foliage), desc, had), uint8_t(kind), foliage, uint8_t(variant)};
+            if (had < 0)
             {
-                if (!foliage && ring == 1 && m_foliage[kind][variant].GetId().IsValid())
-                {
-                    continue;   // far away, the crowns are all you see (boulders, all wood, still show)
-                }
-                const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
-                const auto& material = foliage ? m_leaves[kind][m_season] : m_bark[kind];
-                if (!model.GetId().IsValid() || !material)
-                {
-                    continue;
-                }
-                AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
-                desc.m_isRayTracingEnabled = false;
-                Handle h{m_meshes->AcquireMesh(desc), uint8_t(kind), foliage, uint8_t(variant)};
                 m_meshes->SetMeshLodConfiguration(h.mesh, TreeLod());
-                m_meshes->SetTransform(h.mesh, tm);
-                c.handles.push_back(AZStd::move(h));
-                ++m_drawn;
-                --m_budget;
             }
+            else if (foliage && had != m_season)
+            {
+                m_meshes->SetCustomMaterials(h.mesh, AllLevels(model, material));
+            }
+            h.season = int8_t(m_season);
+            h.tree = i;
+            m_meshes->SetTransform(h.mesh, tm);
+            c.handles.push_back(AZStd::move(h));
+            ++m_drawn;
         }
-    }
-
-    void Forest::Hide(int cell)
-    {
-        auto it = m_cells.find(cell);
-        if (it == m_cells.end())
-        {
-            return;
-        }
-        for (Handle& h : it->second.handles)
-        {
-            m_meshes->ReleaseMesh(h.mesh);
-            --m_drawn;
-        }
-        m_cells.erase(it);
+        c.busy = false;
+        c.from = c.ring;
+        c.season = m_season;
+        return true;
     }
 
     void Forest::Update(const AZ::Vector3& camera)
@@ -355,7 +419,12 @@ namespace IronHorizon
         {
             return;
         }
-        m_budget = MeshesPerFrame;
+        if (m_hold)
+        {
+            return;
+        }
+        // the first few seconds are the load: fill round the camera at once; after that, a budget a frame
+        m_budget = m_updates++ < 240 ? 3000 : m_meshesPerFrame;
         if (m_restyle)
         {
             Restyle();
@@ -410,20 +479,46 @@ namespace IronHorizon
             }
         }
         AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
-        int done = 0;
-        for (const Want& w : changes)
+        // cells part-way through a change carry on first, a few meshes a frame (so nothing builds all at once)
+        for (size_t k = 0; k < m_busy.size() && m_budget > 0;)
         {
-            if ((done++ >= ForestCellsPerFrame || m_budget <= 0) && w.d >= 0)
+            if (Step(m_busy[k]))
             {
-                break;
-            }
-            if (w.ring == 0)
-            {
-                Hide(w.cell);
+                m_busy[k] = m_busy.back();
+                m_busy.pop_back();
             }
             else
             {
-                Show(w.cell, w.ring);
+                ++k;
+            }
+        }
+        int started = 0;
+        for (const Want& w : changes)
+        {
+            if (started >= ForestCellsPerFrame || m_budget <= 0)
+            {
+                break;
+            }
+            auto it = m_cells.find(w.cell);
+            if (it != m_cells.end() && (it->second.busy || it->second.ring == w.ring))
+            {
+                continue;   // still changing (or already listed): picked up again when it's done
+            }
+            if (it == m_cells.end())
+            {
+                if (w.ring == 0) continue;
+                it = m_cells.emplace(w.cell, Cell{}).first;
+            }
+            Cell& c = it->second;
+            c.from = c.ring;
+            c.ring = w.ring;
+            c.busy = true;
+            c.removeAt = 0;
+            c.cursor = 0;
+            ++started;
+            if (!Step(w.cell))
+            {
+                m_busy.push_back(w.cell);
             }
         }
     }
@@ -437,15 +532,17 @@ namespace IronHorizon
 
     void Forest::Restyle()
     {
-        int left = RestylePerFrame;
+        int left = m_restylePerFrame;
         // nearest things first would be nicer; grass first (it's all near), then trees, then the far stand-ins
         for (auto& [id, patch] : m_grassCells)
         {
             if (patch.season == m_season) continue;
             if (left <= 0) return;
-            for (auto& h : patch.handles)
+            for (size_t i = 0; i < patch.handles.size(); ++i)
             {
-                if (m_grassMaterial[m_season]) m_meshes->SetCustomMaterials(h, m_grassMaterial[m_season]);
+                // the grass clumps take the season's grass; flowers, pebbles and twigs keep their own
+                const bool grass = i >= patch.keys.size() || (patch.keys[i] >> 24) == 2u;
+                if (grass && m_grassMaterial[m_season]) m_meshes->SetCustomMaterials(patch.handles[i], m_grassMaterial[m_season]);
             }
             left -= int(patch.handles.size());
             patch.season = m_season;
@@ -460,6 +557,7 @@ namespace IronHorizon
                 {
                     m_meshes->SetCustomMaterials(h.mesh, AllLevels(m_foliage[h.kind][h.variant], m_leaves[h.kind][m_season]));
                 }
+                h.season = int8_t(m_season);
             }
             left -= int(cell.handles.size());
             cell.season = m_season;
@@ -488,6 +586,26 @@ namespace IronHorizon
 
     AZStd::string Forest::Command(const AZStd::vector<AZStd::string>& args)
     {
+        if (args.size() > 1 && args[0] == "budget")
+        {
+            m_meshesPerFrame = AZStd::clamp(atoi(args[1].c_str()), 1, 5000);
+            if (args.size() > 2) m_restylePerFrame = AZStd::clamp(atoi(args[2].c_str()), 1, 100000);
+            return AZStd::string::format("up to %d new meshes and %d season changes a frame", m_meshesPerFrame, m_restylePerFrame);
+        }
+        if (!args.empty() && args[0] == "stats")
+        {
+            size_t pooled = 0;
+            for (auto& [key, list] : m_pool) pooled += list.size();
+            const AZStd::string out = AZStd::string::format("%d trees drawn, %zu grass patches; since last asked %d meshes made, %d taken over; %zu put by",
+                m_drawn, m_grassCells.size(), m_made, m_reused, pooled);
+            m_made = m_reused = 0;
+            return out;
+        }
+        if (args.size() > 1 && args[0] == "hold")
+        {
+            m_hold = atoi(args[1].c_str()) != 0;
+            return m_hold ? "held: nothing streams in or out" : "streaming again";
+        }
         if (args.size() > 1 && args[0] == "lod" && atof(args[1].c_str()) > 0.0)
         {
             // ih_forest lod <decay 0-1> [cover px]: how soon trees step down to simpler models, and how small they
@@ -765,27 +883,51 @@ namespace IronHorizon
 
     void Forest::ShowGrass(int gx, int gy, int band)
     {
-        GrassPatch& patch = m_grassCells[(int64_t(gy) << 32) | uint32_t(gx)];
+        const int64_t key = (int64_t(gy) << 32) | uint32_t(gx);
+        GrassPatch& patch = m_grassCells[key];
         patch.band = band;
         patch.day = m_cover.Day();
         patch.season = m_season;
+        patch.cursor = 0;
+        if (!BuildGrass(key) && !patch.busy)
+        {
+            patch.busy = true;
+            m_grassBusy.push_back(key);
+        }
+    }
+
+    bool Forest::BuildGrass(int64_t key)
+    {
+        auto found = m_grassCells.find(key);
+        if (found == m_grassCells.end())
+        {
+            return true;
+        }
+        GrassPatch& patch = found->second;
+        const int gx = int(int32_t(uint32_t(key))), gy = int(int32_t(key >> 32));
+        const int band = patch.band;
         // full near the camera, then fewer clumps, each wider so the meadow stays as thick, fading out by GrassReach so
         // there's no edge to see (the ground's own grass picture carries on past it)
         const float thin = AZStd::clamp(1.0f - band * 10.0f / (GrassReach - GrassFull), 0.0f, 1.0f);
         const float keepFar = thin * thin;
-        const float widen = AZStd::min(1.0f / AZStd::max(thin, 0.01f), 3.0f);
+        const float widen = AZStd::min(1.0f / AZStd::max(thin, 0.01f), 3.0f) * GrassWiden;
         const auto& material = m_grassMaterial[m_season];
         if (!material || thin <= 0.0f)
         {
-            return;
+            return true;
         }
-        // the same clumps in the same places every time this patch comes into view (a hash of where it is)
-        uint32_t seed = uint32_t(gx) * 73856093u ^ uint32_t(gy) * 19349663u;
-        const auto random = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / float(1 << 24); };
         const int steps = int(GrassCell / GrassSpacing);
-        for (int j = 0; j < steps; ++j)
+        for (; patch.cursor < steps * steps; ++patch.cursor)
         {
-            for (int i = 0; i < steps; ++i)
+            if (m_budget <= 0)
+            {
+                return false;
+            }
+            const int i = patch.cursor % steps, j = patch.cursor / steps;
+            // the same clumps in the same places every time this patch comes into view (a hash of where it is and
+            // which little square, so a patch built over several frames comes out the same)
+            uint32_t seed = (uint32_t(gx) * 73856093u ^ uint32_t(gy) * 19349663u) + uint32_t(patch.cursor) * 2654435761u;
+            const auto random = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / float(1 << 24); };
             {
                 // anywhere in its little square (a fixed grid with a small wobble showed as planted rows where the
                 // grass is thin, under the trees)
@@ -836,10 +978,11 @@ namespace IronHorizon
                         {
                             AZ::Render::MeshHandleDescriptor ldesc(m_litterModels[litter], m_litterMaterial[which]);
                             ldesc.m_isRayTracingEnabled = false;
-                            auto lh = m_meshes->AcquireMesh(ldesc);
+                            int had = 0;
+                            auto lh = Take(LitterKey(litter), ldesc, had);
+                            patch.keys.push_back(LitterKey(litter));
                             m_meshes->SetTransform(lh, AZ::Transform(AZ::Vector3(x, y, lz), AZ::Quaternion::CreateRotationZ(yaw), 0.8f + random() * 0.5f));
                             patch.handles.push_back(AZStd::move(lh));
-                            --m_budget;
                         }
                         continue;
                     }
@@ -858,13 +1001,20 @@ namespace IronHorizon
                 }
                 AZ::Render::MeshHandleDescriptor desc(m_grassModels[clump], material);
                 desc.m_isRayTracingEnabled = false;
-                auto h = m_meshes->AcquireMesh(desc);
+                int had = -1;
+                auto h = Take(GrassKey(clump), desc, had);
+                if (had >= 0 && had != m_season)
+                {
+                    m_meshes->SetCustomMaterials(h, material);
+                }
+                patch.keys.push_back(GrassKey(clump));
                 m_meshes->SetTransform(h, AZ::Transform(AZ::Vector3(x, y, z), AZ::Quaternion::CreateRotationZ(yaw), size),
                     AZ::Vector3(widen, widen, mow));
                 patch.handles.push_back(AZStd::move(h));
-                --m_budget;
             }
         }
+        patch.busy = false;
+        return true;
     }
 
     void Forest::AddLine(const AZStd::vector<AZ::Vector3>& points)
@@ -980,10 +1130,35 @@ namespace IronHorizon
         }
         const int cx = int(std::floor(camera.GetX() / GrassCell)), cy = int(std::floor(camera.GetY() / GrassCell));
         const int reach = int(GrassReach / GrassCell) + 1;
+        // grass gone out of reach is put by a few clumps a frame; patches part-way built carry on
+        while (!m_putQueue.empty() && m_budget > 0)
+        {
+            Queued& q = m_putQueue.back();
+            PutBy(q.key, AZStd::move(q.mesh), q.season);
+            m_putQueue.pop_back();
+            --m_budget;
+        }
+        for (size_t k = 0; k < m_grassBusy.size() && m_budget > 0;)
+        {
+            if (BuildGrass(m_grassBusy[k]))
+            {
+                m_grassBusy[k] = m_grassBusy.back();
+                m_grassBusy.pop_back();
+            }
+            else
+            {
+                ++k;
+            }
+        }
         const auto release = [this](GrassPatch& patch)
         {
-            for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
+            for (size_t i = 0; i < patch.handles.size(); ++i)
+            {
+                m_putQueue.push_back({i < patch.keys.size() ? patch.keys[i] : GrassKey(0), AZStd::move(patch.handles[i]), patch.season});
+            }
             patch.handles.clear();
+            patch.keys.clear();
+            patch.cursor = 0;
         };
         // where the cover changed (dug, poured, trampled) the grass is drawn again at once
         for (const Sim::Cover::Change& c : m_cover.TakeChanges())

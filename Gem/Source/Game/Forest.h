@@ -60,16 +60,21 @@ namespace IronHorizon
 
     private:
         struct Tree { uint16_t x, y, z; uint8_t kindVariant, yawSize; };
-        struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; uint8_t variant; };
-        struct Cell { int ring = 0; int season = 1; AZStd::vector<Handle> handles; };
+        struct Handle { AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; uint8_t kind; bool foliage; uint8_t variant; int8_t season = -1; uint32_t tree = 0; };
+        // A cell changes from ring `from` to ring `ring` a few meshes a frame (Step): first what the new ring doesn't
+        // want is put by (`removeAt` walks the handles), then what it wants and the old ring didn't is added
+        // (`cursor` walks the trees, two meshes each: crown, then trunk)
+        struct Cell { int ring = 0; int from = 0; bool busy = false; size_t removeAt = 0; uint32_t cursor = 0; int season = 1; AZStd::vector<Handle> handles; };
+        bool Wanted(uint32_t tree, bool foliage, int ring) const;
+        bool Step(int cell);   // true when the cell has finished changing
+        AZStd::vector<int> m_busy;   // cells part-way through a change
 
-        void Show(int cell, int ring);
         void UpdateFar(const AZ::Vector3& camera);
         void UpdateGrass(const AZ::Vector3& camera);
         void ShowGrass(int gx, int gy, int band);
+        bool BuildGrass(int64_t key);   // carries on building a patch, a few clumps a frame; true when done
         int GrassBand(int gx, int gy, const AZ::Vector3& camera) const;
         void BuildFar(int cell);
-        void Hide(int cell);
         AZ::Data::Asset<AZ::RPI::MaterialAsset> QueueMaterial(const AZStd::string& path);
         bool MaterialsReady();   // true once every material has loaded (or failed); never blocks a frame
 
@@ -92,7 +97,22 @@ namespace IronHorizon
         int m_drawn = 0;
         // Dec 3: moving the camera was building ~2000 meshes a frame (4 fps); now each frame gets a budget of new
         // meshes (trees and grass) and of season changes, so nothing builds all at once
-        static constexpr int MeshesPerFrame = 200, RestylePerFrame = 300;
+        int m_meshesPerFrame = 40, m_restylePerFrame = 30;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
+        bool m_hold = false;                                    // ih_forest hold <0|1>: nothing streams (testing)
+        // Dec 3: making or freeing a mesh costs the renderer far more than moving one (a moving camera streamed the
+        // forest at 7 fps; held still, 94). So nothing is freed while the game runs: a tree or a clump of grass going
+        // out of reach is put by, out of sight, and the next one of its kind coming into reach takes it over.
+        using MeshHandle = AZ::Render::MeshFeatureProcessorInterface::MeshHandle;
+        struct Pooled { MeshHandle mesh; int season; };
+        AZStd::unordered_map<uint32_t, AZStd::vector<Pooled>> m_pool;
+        static uint32_t TreeKey(int kind, int variant, bool foliage) { return (1u << 24) | (uint32_t(kind) << 16) | (uint32_t(variant) << 8) | (foliage ? 1u : 0u); }
+        static uint32_t GrassKey(int clump) { return (2u << 24) | uint32_t(clump); }
+        static uint32_t LitterKey(int litter) { return (3u << 24) | uint32_t(litter); }
+        // a mesh of this kind: one put by if there is one (cheap), else a new one (costly: counts 10 against the budget)
+        MeshHandle Take(uint32_t key, const AZ::Render::MeshHandleDescriptor& desc, int& season);
+        void PutBy(uint32_t key, MeshHandle&& mesh, int season);
+        int m_updates = 0;   // the first fill round the camera, at load, isn't held to the budget
+        int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
         int m_budget = 0;
         bool m_restyle = false;
         void Restyle();
@@ -107,8 +127,11 @@ namespace IronHorizon
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_farAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_farMaterial[Seasons];
         static constexpr int GrassClumps = 3;
-        // full grass to GrassFull, then fewer but wider clumps (each standing for several) out to GrassReach
-        static constexpr float GrassCell = 8.0f, GrassReach = 150.0f, GrassFull = 40.0f, GrassSpacing = 0.6f;
+        // full grass to GrassFull, then fewer but wider clumps (each standing for several) out to GrassReach.
+        // Dec 3: was full to 40 m, thinning to 150 m, a clump every 0.6 m: at train speed that rebuilt ~28,000 clumps
+        // a second (each costs the renderer ~0.1 ms). Now one even meadow to 60 m, a clump every 0.85 m (wider), built
+        // once as it comes into reach; the ground's own grass picture carries on beyond.
+        static constexpr float GrassCell = 8.0f, GrassReach = 70.0f, GrassFull = 60.0f, GrassSpacing = 0.85f, GrassWiden = 1.35f;
         int m_grassN = 0;
         float m_grassOriginX = 0.0f, m_grassOriginY = 0.0f, m_grassMapCell = 8.0f;
         AZStd::vector<uint8_t> m_grassMap;
@@ -117,7 +140,10 @@ namespace IronHorizon
         AZ::Data::Asset<AZ::RPI::ModelAsset> m_grassModels[GrassClumps];
         AZ::Data::Asset<AZ::RPI::MaterialAsset> m_grassAsset[Seasons];
         AZ::Data::Instance<AZ::RPI::Material> m_grassMaterial[Seasons];
-        struct GrassPatch { int band = 0; double day = 0; int season = 1; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; };
+        struct GrassPatch { int band = 0; double day = 0; int season = 1; int cursor = 0; bool busy = false; AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles; AZStd::vector<uint32_t> keys; };
+        AZStd::vector<int64_t> m_grassBusy;   // patches part-way built
+        struct Queued { uint32_t key; AZ::Render::MeshFeatureProcessorInterface::MeshHandle mesh; int season; };
+        AZStd::vector<Queued> m_putQueue;     // grass to put by, a few a frame (it stands where it is till then)
         Sim::Cover m_cover;
         // Small things on the ground round the camera (Tools/make_litter.py): wildflowers, pebbles, cones and twigs
         static constexpr int LitterModels = 8;   // Flower0-2, Pebbles0-2, Debris0-1
