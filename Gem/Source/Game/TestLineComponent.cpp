@@ -7,6 +7,7 @@
 #include "../Render/Sky.h"
 #include "../Sim/Turnout.h"
 #include "../Sim/CrossingData.h"
+#include "../Sim/Detector.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -1119,6 +1120,7 @@ namespace IronHorizon
         }
         LayTurnouts();
         LayCrossings();
+        LayLineside();
         if (m_geometry) PostSpeedBoards();
     }
 
@@ -1381,6 +1383,101 @@ namespace IronHorizon
         }
     }
 
+    void TestLineComponent::LayLineside()
+    {
+        const Sim::TrackSpline& main = m_track->Main();
+        auto model = [](const char* folder, const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/models/%s/%s/%s.fbx.azmodel", folder, l.c_str(), l.c_str());
+        };
+        // a level frame on a track at s, facing the way a train runs (back: the other way)
+        auto level = [](const Sim::TrackSpline& t, double s, bool back, float right, float up)
+        {
+            const Sim::TrackPoint p = t.At(AZ::GetClamp(s, 0.0, t.Length()));
+            AZ::Vector3 f = V(p.forward);
+            f.SetZ(0);
+            f.Normalize();
+            if (back) f = -f;
+            const AZ::Vector3 r = f.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
+            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()),
+                V(p.position) + r * right + AZ::Vector3(0, 0, up));
+        };
+
+        // yard limits: where the main line runs into the west yard, for the trains heading into it (westbound)
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            const Sim::SidingSpec& sp = m_track->Siding(i);
+            if (AZStd::string(sp.name).find("yard") == AZStd::string::npos && AZStd::string(sp.name).find("Yard") == AZStd::string::npos) continue;
+            const AZ::Transform tm = level(main, sp.to + 450.0, true, 3.6f, -0.2f);
+            m_trackQueue.push_back({model("signs", "YardLimitPost"), "assets/materials/signpost.azmaterial", tm});
+            m_trackQueue.push_back({model("signs", "YardLimit"), "assets/materials/yardlimit.azmaterial", tm});
+        }
+
+        // each siding's derails: 150 ft in from each end, on the rail away from the main (its field side out), with
+        // a derail sign facing the cars on the siding that would roll out onto the main
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            const Sim::SidingSpec& sp = m_track->Siding(i);
+            const Sim::TrackSpline& t = m_track->SidingTrack(i);
+            if (t.Length() < 200.0) continue;
+            const bool left = sp.offset > 0;
+            const float railY = 0.7545f;
+            for (const bool east : {false, true})
+            {
+                const double s = east ? t.Length() - 46.0 : 46.0;
+                const AZ::Transform frame = level(t, s, false, 0.0f, 0.0f);
+                AZ::Transform derail = frame * AZ::Transform::CreateTranslation(AZ::Vector3(0, left ? railY : -railY, 0));
+                if (left) derail = derail * AZ::Transform::CreateRotationZ(AZ::Constants::Pi);
+                m_trackQueue.push_back({model("turnouts", "Derail"), "assets/materials/derailyellow.azmaterial", derail});
+                // the sign 8 ft out on the same side, facing the cars coming toward the main end
+                const AZ::Transform sign = level(t, s + (east ? -1.0 : 1.0), !east, 0.0f, -0.2f) *
+                    AZ::Transform::CreateTranslation(AZ::Vector3(0, (left != !east) ? 2.5f : -2.5f, 0));
+                m_trackQueue.push_back({model("turnouts", "DerailSignPost"), "assets/materials/signpost.azmaterial", sign});
+                m_trackQueue.push_back({model("turnouts", "DerailSign"), "assets/materials/derailsign.azmaterial", sign});
+            }
+        }
+
+        // the defect detectors: the scanners in the track, the bungalow and its radio mast 20 ft off on the right, its door to the track
+        for (const double at : Sim::TestLineDetectors())
+        {
+            if (at <= 0 || at >= main.Length()) continue;
+            const AZ::Transform frame = level(main, at, false, 0.0f, 0.0f);
+            m_trackQueue.push_back({model("lineside", "DetectorHeads"), "assets/materials/detectorheads.azmaterial", frame});
+            const AZ::Transform hut = level(main, at + 8.0, false, 6.5f, -0.95f) * AZ::Transform::CreateRotationZ(AZ::Constants::Pi);
+            m_trackQueue.push_back({model("lineside", "DetectorHut"), "assets/materials/detectorhut.azmaterial", hut});
+            m_trackQueue.push_back({model("lineside", "DetectorMast"), "assets/materials/signpost.azmaterial", hut});
+            m_detectors.push_back({at});
+        }
+    }
+
+    void TestLineComponent::UpdateDetectors()
+    {
+        // a detector reads the train while it's over the scanners, and once the last axle has passed it reports on the
+        // radio (shown on screen for a while)
+        if (m_detectors.empty() || !m_train) return;
+        const double head = m_train->HeadPosition(), tail = m_train->TailPosition();
+        const double lo = AZ::GetMin(head, tail) - 10.0, hi = AZ::GetMax(head, tail) + 10.0;
+        for (DetectorView& d : m_detectors)
+        {
+            const bool over = d.station > lo && d.station < hi;
+            if (over)
+            {
+                if (!d.passing) d.mph = std::fabs(m_train->Speed()) * 2.23694;   // the speed it read at the first axle
+                d.passing = true;
+                continue;
+            }
+            if (!d.passing) continue;
+            d.passing = false;
+            if (std::fabs(m_train->Speed()) < 0.3) continue;   // backed off it again: no report
+            const Sim::DetectorReport r = Sim::ScanTrain(*m_train, d.station / MetresPerMile, d.mph);
+            m_message = r.text.c_str();
+            m_messageUntil = m_time + 9;
+            AZ_Printf("IronHorizon", "Radio: %s", r.text.c_str());
+        }
+    }
+
     void TestLineComponent::ShowSwitchTargets()
     {
         // the stands' targets turn with the points (face-on to the trains when lined for the siding)
@@ -1403,6 +1500,7 @@ namespace IronHorizon
         m_trackQueue.clear();
         m_switchTargets.clear();
         m_crossingViews.clear();
+        m_detectors.clear();
         m_liveCount = 0;
     }
 
@@ -2220,6 +2318,7 @@ namespace IronHorizon
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
         PlaceTrackPieces();
         UpdateCrossings(deltaTime);
+        UpdateDetectors();
         // ih_gpu: gathering each pass's GPU time (the leaves, and the top-level groups)
         if (m_gpuFrames > 0)
         {

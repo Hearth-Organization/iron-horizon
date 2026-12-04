@@ -12,6 +12,7 @@
 #include "Sim/TrackKind.h"
 #include "Sim/LinePlan.h"
 #include "Sim/Turnout.h"
+#include "Sim/Detector.h"
 
 #include <cmath>
 #include <cstdio>
@@ -984,6 +985,9 @@ int main()
         Check(AllowedMph(test, 4900, 5700, -1) == 40.0, "westbound in the 40 too");
         Check(TurnoutMph(10) == 20.0 && TurnoutMph(20) == 40.0, "No. 10 turnout 20 mph, No. 20 40 mph");
     }
+
+    // Defect detectors (track plan step 3)
+    Check(TestDetector(), "a detector counts the axles, reads the speed, and calls a braked car's hot wheels by axle");
 
     // Turnouts by number (track plan step 2)
     {

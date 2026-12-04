@@ -235,6 +235,11 @@ namespace IronHorizon
         AZStd::vector<CrossingView> m_crossingViews;
         int m_liveCount = 0;
         void LayCrossings();
+        // yard limit boards, the sidings' derails and their signs, the defect detectors (Tools/make_lineside.py)
+        void LayLineside();
+        void UpdateDetectors();
+        struct DetectorView { double station = 0; bool passing = false; double mph = 0; };
+        AZStd::vector<DetectorView> m_detectors;
         void UpdateCrossings(float dt);
         struct SwitchTarget { int siding; AZ::Transform normal, reversed; };
         AZStd::vector<SwitchTarget> m_switchTargets;   // the switch stands' targets (TrackPiece::target indexes them)
