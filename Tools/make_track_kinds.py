@@ -191,10 +191,11 @@ def materials():
         mw.material(f"Ballast{name}", f"{g}_diff.png", col, rough=1.0, normal=f"{g}_nor.png", tile=tile, extra=dict(stone))
     mw.material("BallastDirt", "dirt_basecolor.png", (0.85, 0.80, 0.74), rough=1.0, normal="dirt_normal.png", tile=0.5)
     mw.material("BallastPaved", "concrete_basecolor.png", (0.62, 0.61, 0.58), rough=0.92, normal="concrete_normal.png", tile=0.5)
-    # ties: new creosoted wood is near black-brown; old wood weathers silver-grey and checks
-    mw.material("TieWood", "wood_basecolor.png", (0.30, 0.24, 0.19), rough=0.85, normal="wood_normal.png")
-    mw.material("TieWoodOld", "wood_basecolor.png", (0.55, 0.52, 0.48), rough=0.95, normal="wood_normal.png")
-    mw.material("TieConcrete", "concrete_basecolor.png", (0.78, 0.76, 0.72), rough=0.9, normal="concrete_normal.png")
+    # ties: new creosoted wood is near black-brown; old wood weathers silver-grey and checks; concrete ties go a dusty
+    # grey-tan (Dec 4: the first ones in game read as bright white)
+    mw.material("TieWood", "wood_basecolor.png", (0.22, 0.19, 0.17), rough=0.85, normal="wood_normal.png")
+    mw.material("TieWoodOld", "wood_basecolor.png", (0.40, 0.41, 0.42), rough=0.95, normal="wood_normal.png")
+    mw.material("TieConcrete", "concrete_basecolor.png", (0.58, 0.56, 0.52), rough=0.9, normal="concrete_normal.png")
     mw.material("TieSteel", "metal_basecolor.png", (0.34, 0.25, 0.19), rough=0.8, metal=0.6, normal="metal_normal.png")
     mw.material("TrackFastenings", "metal_basecolor.png", (0.30, 0.24, 0.20), rough=0.75, metal=0.7, normal="metal_normal.png")
     # rail on track that sees few trains rusts on top too
