@@ -120,6 +120,16 @@ namespace IronHorizon
         {
             m_grassAsset[s] = QueueMaterial(AZStd::string::format("assets/materials/grass%s.azmaterial", ForestSeasons[s]));
         }
+        {
+            static const char* lods[GpuLods] = {"near", "mid", "far"};
+            for (int l = 0; l < GpuLods; ++l)
+            {
+                const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/grass/grasstile%s/grasstile%s.fbx.azmodel", lods[l], lods[l]));
+                if (id.IsValid()) m_tileModel[l] = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+                for (int s = 0; s < Seasons; ++s)
+                    m_tileAsset[s][l] = QueueMaterial(AZStd::string::format("assets/materials/grassgpu%s%s.azmaterial", ForestSeasons[s], lods[l]));
+            }
+        }
         for (int c = 0; c < GrassClumps; ++c)
         {
             const AZ::Data::AssetId id = ForestFind(AZStd::string::format("assets/models/grass/grassclump%d/grassclump%d.fbx.azmodel", c, c));
@@ -201,6 +211,8 @@ namespace IronHorizon
         {
             if (far.built) m_meshes->ReleaseMesh(far.mesh);
         }
+        for (auto& [key, t] : m_tiles) m_meshes->ReleaseMesh(t.mesh);
+        for (auto& pool : m_tilePool) for (auto& t : pool) m_meshes->ReleaseMesh(t.mesh);
         for (auto& [id, patch] : m_grassCells)
         {
             for (auto& h : patch.handles) m_meshes->ReleaseMesh(h);
@@ -776,6 +788,11 @@ namespace IronHorizon
         for (int s = 0; s < Seasons; ++s)
         {
             if (m_grassAsset[s].IsReady()) m_grassMaterial[s] = AZ::RPI::Material::FindOrCreate(m_grassAsset[s]);
+            for (int l = 0; l < GpuLods; ++l)
+            {
+                if (!settled(m_tileAsset[s][l])) return false;
+                if (m_tileAsset[s][l].IsReady()) m_tileMaterial[s][l] = AZ::RPI::Material::FindOrCreate(m_tileAsset[s][l]);
+            }
         }
         for (int s = 0; s < Seasons; ++s)
         {
@@ -995,13 +1012,16 @@ namespace IronHorizon
             if (!m_grassAheadIndex.IsValid()) m_grassAheadIndex = grass->FindPropertyIndex(AZ::Name("wind.ahead"));
             if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > 0.5f || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.05f))
             {
-                for (const auto& g : m_grassMaterial)
+                auto feed = [&](const AZ::Data::Instance<AZ::RPI::Material>& g)
                 {
-                    if (!g) continue;
+                    if (!g) return;
                     g->SetPropertyValue(m_grassCameraIndex, camera);
                     if (m_grassAheadIndex.IsValid()) g->SetPropertyValue(m_grassAheadIndex, m_grassAhead);
                     g->Compile();
-                }
+                };
+                for (const auto& g : m_grassMaterial) feed(g);
+                // the GPU grass: only this season's (the others are fed when the season changes to them)
+                for (int l = 0; l < GpuLods; ++l) feed(m_tileMaterial[m_season][l]);
                 m_grassCameraAt = camera;
                 m_grassAheadSent = m_grassAhead.GetZ();
             }
@@ -1022,7 +1042,22 @@ namespace IronHorizon
             const int was = m_budget;
             const int start = camera.GetDistance(m_grassLead) > 20.0f ? AZStd::max(m_budget, m_grassPerFrame) : m_budget;
             m_budget = start;
-            UpdateGrass(camera);
+            if (m_gpuGrass && GpuGrassReady())
+            {
+                if (!m_gpuOn) { ClearCpuGrass(); m_gpuOn = true; }
+                UpdateGpuGrass(camera);
+            }
+            else
+            {
+                if (m_gpuOn)
+                {
+                    // back to the clumps: the tiles are put by
+                    for (auto& [key, t] : m_tiles) { m_meshes->SetTransform(t.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f))); m_tilePool[t.lod].push_back(AZStd::move(t)); }
+                    m_tiles.clear();
+                    m_gpuOn = false;
+                }
+                UpdateGrass(camera);
+            }
             const int used = start - m_budget;
             m_budget = start > was ? AZStd::max(0, was - used) : m_budget;   // the extra share doesn't carry on to the trees
         }
@@ -1289,6 +1324,15 @@ namespace IronHorizon
             if (args.size() > 3) m_midThin = AZStd::clamp(atoi(args[3].c_str()), 1, 50);
             for (auto& [cell, mid] : m_mid) mid.level = -1;   // rebuilt by the new distances, a couple a frame
             return AZStd::string::format("merged trees: all to %.0f m, one in %d crowns to %.0f m", m_midAll, m_midThin, m_midFar);
+        }
+        if (args.size() > 1 && args[0] == "gpu")
+        {
+            m_gpuGrass = atoi(args[1].c_str()) != 0;
+            if (args.size() > 4) { m_gpuNear = float(atof(args[2].c_str())); m_gpuMid = float(atof(args[3].c_str())); m_gpuFar = float(atof(args[4].c_str())); }
+            size_t pooled = 0;
+            for (const auto& p : m_tilePool) pooled += p.size();
+            return AZStd::string::format("GPU grass %s (%s): %zu tiles, %zu put by, %d made; near %.0f mid %.0f far %.0f m",
+                m_gpuGrass ? "on" : "off", GpuGrassReady() ? "ready" : "not loaded", m_tiles.size(), pooled, m_tilesMade, m_gpuNear, m_gpuMid, m_gpuFar);
         }
         if (!args.empty() && args[0] == "mem")
         {
@@ -1758,6 +1802,122 @@ namespace IronHorizon
             }
         }
         // called at load, before any grass is out, so nothing already showing needs mowing
+    }
+
+    bool Forest::GpuGrassReady() const
+    {
+        for (int l = 0; l < GpuLods; ++l)
+        {
+            if (!m_tileModel[l].IsReady()) return false;
+            for (int s = 0; s < Seasons; ++s) if (!m_tileMaterial[s][l]) return false;
+        }
+        return true;
+    }
+
+    float Forest::Oval(float x, float y, const AZ::Vector3& camera) const
+    {
+        // as GrassBand and the grass shader measure: farther the way the camera is heading
+        const float dx = x - camera.GetX(), dy = y - camera.GetY();
+        float along = dx * m_grassAhead.GetX() + dy * m_grassAhead.GetY();
+        const float sx = dx - along * m_grassAhead.GetX(), sy = dy - along * m_grassAhead.GetY();
+        if (along > 0.0f) along /= AZStd::max(m_grassAhead.GetZ(), 1.0f);
+        return std::sqrt(along * along + sx * sx + sy * sy);
+    }
+
+    void Forest::ClearCpuGrass()
+    {
+        for (auto& [key, patch] : m_grassCells)
+        {
+            for (size_t i = 0; i < patch.handles.size(); ++i)
+                m_putQueue.push_back({i < patch.keys.size() ? patch.keys[i] : GrassKey(0), AZStd::move(patch.handles[i]), patch.season});
+        }
+        m_grassCells.clear();
+        m_grassBusy.clear();
+    }
+
+    void Forest::UpdateGpuGrass(const AZ::Vector3& camera)
+    {
+        // the old clumps still standing go a few hundred a frame (out of sight)
+        for (int n = 0; n < 300 && !m_putQueue.empty(); ++n)
+        {
+            Queued& q = m_putQueue.back();
+            PutBy(q.key, AZStd::move(q.mesh), q.season);
+            m_putQueue.pop_back();
+        }
+        const float stretch = AZStd::max(m_grassAhead.GetZ(), 1.0f);
+        const int cx = int(std::floor(camera.GetX() / GpuTileSize)), cy = int(std::floor(camera.GetY() / GpuTileSize));
+        const int r = int(std::ceil(m_gpuFar * stretch / GpuTileSize)) + 1;
+        const float halfDiagonal = GpuTileSize * 0.7072f;
+        struct Want { float d; int64_t key; int tx, ty, lod; };
+        AZStd::vector<Want> changes;
+        for (int ty = cy - r; ty <= cy + r; ++ty)
+        {
+            for (int tx = cx - r; tx <= cx + r; ++tx)
+            {
+                // the nearest part of the tile decides (its far corner may be a ring out)
+                const float d = AZStd::max(0.0f, Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera) - halfDiagonal);
+                const int lod = m_season == 3 ? -1 : (d < m_gpuNear ? 0 : (d < m_gpuMid ? 1 : (d < m_gpuFar ? 2 : -1)));
+                const int64_t key = (int64_t(ty) << 32) | uint32_t(tx);
+                auto it = m_tiles.find(key);
+                const int now = it == m_tiles.end() ? -1 : it->second.lod;
+                if (lod != now || (it != m_tiles.end() && it->second.season != m_season)) changes.push_back({d, key, tx, ty, lod});
+            }
+        }
+        for (auto& [key, t] : m_tiles)   // out of reach altogether
+        {
+            const int tx = int(int32_t(uint32_t(key))), ty = int(int32_t(key >> 32));
+            if (std::abs(tx - cx) > r || std::abs(ty - cy) > r) changes.push_back({-1.0f, key, tx, ty, -1});
+        }
+        AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        const int most = (m_updates < 240 || m_catchUp > 0) ? 400 : m_tilesPerFrame;
+        int done = 0;
+        for (const Want& w : changes)
+        {
+            if (done >= most) break;
+            auto it = m_tiles.find(w.key);
+            if (it != m_tiles.end())
+            {
+                if (it->second.lod == w.lod)
+                {
+                    // the season changed: this season's grass
+                    m_meshes->SetCustomMaterials(it->second.mesh, m_tileMaterial[m_season][w.lod]);
+                    it->second.season = m_season;
+                    ++done;
+                    continue;
+                }
+                GpuTile old = AZStd::move(it->second);
+                m_tiles.erase(it);
+                m_meshes->SetTransform(old.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
+                m_tilePool[old.lod].push_back(AZStd::move(old));
+            }
+            if (w.lod < 0) { ++done; continue; }
+            GpuTile t;
+            if (!m_tilePool[w.lod].empty())
+            {
+                t = AZStd::move(m_tilePool[w.lod].back());
+                m_tilePool[w.lod].pop_back();
+                if (t.season != m_season) m_meshes->SetCustomMaterials(t.mesh, m_tileMaterial[m_season][w.lod]);
+            }
+            else
+            {
+                AZ::Render::MeshHandleDescriptor desc(m_tileModel[w.lod], m_tileMaterial[m_season][w.lod]);
+                desc.m_isRayTracingEnabled = false;
+                t.mesh = m_meshes->AcquireMesh(desc);
+                ++m_tilesMade;
+            }
+            t.lod = w.lod;
+            t.season = m_season;
+            // the tile's corner, at about the ground's height there (for the renderer's culling; the shader stands
+            // every tuft on the ground itself from the grass map)
+            const float x = w.tx * GpuTileSize, y = w.ty * GpuTileSize;
+            float z = 0.0f;
+            bool exists = false;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x + GpuTileSize * 0.5f, y + GpuTileSize * 0.5f, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            m_meshes->SetTransform(t.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(x, y, z)));
+            m_tiles[w.key] = AZStd::move(t);
+            ++done;
+        }
     }
 
     float Forest::LineDistance(float x, float y) const

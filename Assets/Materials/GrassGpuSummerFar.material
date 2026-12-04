@@ -1,0 +1,35 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.color": [
+            0.14,
+            0.3,
+            0.05,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/grass_blade.png",
+        "general.doubleSided": true,
+        "specularF0.factor": 0.12,
+        "wind.bend": 0.25,
+        "wind.flutter": 0.015,
+        "wind.fadeEnd": 130.0,
+        "wind.fadeLength": 30.0,
+        "wind.grassCell": 4.8,
+        "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+        "wind.grassMapMin": [
+            -8301.09375,
+            -4212.1875
+        ],
+        "wind.grassMapSize": [
+            10947.65625,
+            11407.5
+        ],
+        "wind.grassHeights": [
+            -27.5,
+            1067.48828125
+        ]
+    }
+}

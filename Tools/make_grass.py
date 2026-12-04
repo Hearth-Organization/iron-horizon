@@ -110,7 +110,89 @@ def materials():
                     material_type="IHTypes/IHWind.materialtype", version=6)
 
 
+# ---- GPU grass (Dec 3, the owner: grass like Trainz 22's TurfFX, far out in front of the train) ----
+# Three flat tiles, 19.2 m square, one tuft in each square of `cell` metres (the vertex shader stands each tuft on
+# the ground from Tools/make_grass_map.py's map and keeps or leaves it by how much grass grows there): near (1.2 m
+# squares, full tufts), mid (2.4 m, wider tufts of fewer blades), far (4.8 m, a few wide blades). A tuft stays inside
+# its own square (the shader finds its root from which square a vertex is in).
+TILE = 19.2
+TILE_LODS = {"Near": (1.2, 60, 4, 1.65), "Mid": (2.4, 40, 3, 3.3), "Far": (4.8, 26, 2, 6.6)}   # Dec 4: thicker (was 40/30/22, spread 1/2/3.6)   # cell, blades, segments, spread
+
+
+def tuft(rng, cx, cy, blades, segs, spread, v, f, uv, nrm, cell):
+    reach = min(0.35 * spread, 0.47 * cell)
+    for _ in range(blades):
+        r = math.sqrt(rng.random()) * reach
+        a = rng.uniform(0, 2 * math.pi)
+        base = np.array([cx + math.cos(a) * r, cy + math.sin(a) * r, -0.02])
+        height = rng.uniform(0.25, 0.6)
+        lean = rng.uniform(0, 2 * math.pi)
+        bend = rng.uniform(0.1, 0.45)
+        width = rng.uniform(0.008, 0.016) * (1.0 + 0.6 * (spread - 1.0))   # far blades wider: fewer cover as much
+        side = np.array([-math.sin(lean), math.cos(lean), 0.0])
+        out = np.array([math.cos(lean), math.sin(lean), 0.0])
+        start = len(v)
+        for s in range(segs + 1):
+            t = s / segs
+            p = base + np.array([0, 0, height * t]) + out * bend * height * t * t
+            w = width * (1 - t * 0.9)
+            normal = out * 0.3 + np.array([0, 0, 1.0])
+            normal /= np.linalg.norm(normal)
+            for k in (-1, 1):
+                q = p + side * w * k
+                # keep every vertex inside its square, so the shader finds the right root
+                q[0] = min(max(q[0], cx - cell * 0.49), cx + cell * 0.49)
+                q[1] = min(max(q[1], cy - cell * 0.49), cy + cell * 0.49)
+                v.append(tuple(q))
+                uv.append((0.5 + 0.5 * k, 1 - t))
+                nrm.append(tuple(normal))
+        for s in range(segs):
+            a0 = start + s * 2
+            f.append((a0, a0 + 1, a0 + 3, a0 + 2))
+
+
+def tiles():
+    for name, (cell, blades, segs, spread) in TILE_LODS.items():
+        rng = np.random.default_rng(1234 + int(cell * 10))
+        v, f, uv, nrm = [], [], [], []
+        n = int(round(TILE / cell))
+        for j in range(n):
+            for i in range(n):
+                cx, cy = (i + 0.5) * cell, (j + 0.5) * cell
+                tuft(rng, cx, cy, blades, segs, spread, v, f, uv, nrm, cell)
+        # a hair-thin sliver 40 m tall in the first square: makes the tile's bounds tall enough that the renderer
+        # never culls a tile whose tufts the shader has stood on ground well above or below the tile's own height
+        c0 = cell * 0.5
+        s0 = len(v)
+        v += [(c0, c0, -20.0), (c0 + 0.0005, c0, -20.0), (c0, c0, 20.0)]
+        uv += [(0.5, 1.0)] * 3
+        nrm += [(0.0, 0.0, 1.0)] * 3
+        f.append((s0, s0 + 1, s0 + 2))
+        mw.export("Grass", f"GrassTile{name}", v, f, uv, normals=nrm)
+
+
+def gpu_materials():
+    info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
+    fades = {"Near": (0.0, 15.0), "Mid": (0.0, 15.0), "Far": (130.0, 30.0)}   # only the far ring fades out (an oval: farther ahead)
+    for season, col in SEASON_COLOURS.items():
+        for name, (cell, _, _, _) in TILE_LODS.items():
+            end, length = fades[name]
+            mw.material(f"GrassGpu{season}{name}", "grass_blade.png", col, rough=0.9,
+                        extra={"general.doubleSided": True, "specularF0.factor": 0.12, "wind.bend": 0.25, "wind.flutter": 0.015,
+                               "wind.fadeEnd": end, "wind.fadeLength": length, "wind.grassCell": cell,
+                               "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
+                               "wind.grassMapMin": info["min"], "wind.grassMapSize": info["size"],
+                               "wind.grassHeights": [info["height_min"], info["height_max"]]},
+                        material_type="IHTypes/IHWind.materialtype", version=6)
+
+
 if __name__ == "__main__":
-    density_map()
-    materials()
-    clumps()
+    if sys.argv[1:] == ["gpu"]:   # only the GPU grass tiles and their materials
+        tiles()
+        gpu_materials()
+    else:
+        density_map()
+        materials()
+        clumps()
+        tiles()
+        gpu_materials()

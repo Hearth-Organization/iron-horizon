@@ -2529,6 +2529,6 @@ namespace IronHorizon
             text(40, 1080 - 24 - 20, 15, dim, Align::Left, keys2);
         }
 
-        flush();
+        flush(0.8f);   // the engine's font runs wide
     }
 }

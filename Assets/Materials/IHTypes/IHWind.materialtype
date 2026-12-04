@@ -193,10 +193,77 @@
                         "displayName": "Camera",
                         "description": "Set by the game each frame: where the camera is (the fade is measured from it)",
                         "type": "Vector3",
-                        "defaultValue": [0.0, 0.0, 0.0],
+                        "defaultValue": [
+                            0.0,
+                            0.0,
+                            0.0
+                        ],
                         "connection": {
                             "type": "ShaderInput",
                             "name": "m_windCamera"
+                        }
+                    },
+                    {
+                        "name": "grassCell",
+                        "displayName": "GPU grass cell",
+                        "description": "GPU grass: the size of each tuft's square in the tile mesh, m (0: not GPU grass)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 20.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassCell"
+                        }
+                    },
+                    {
+                        "name": "grassMap",
+                        "displayName": "GPU grass map",
+                        "description": "Tools/make_grass_map.py: R height, G grass, B mowing",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassMap"
+                        }
+                    },
+                    {
+                        "name": "grassMapMin",
+                        "displayName": "GPU grass map min corner",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            0.0,
+                            0.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassMapMin"
+                        }
+                    },
+                    {
+                        "name": "grassMapSize",
+                        "displayName": "GPU grass map size",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            1.0,
+                            1.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassMapSize"
+                        }
+                    },
+                    {
+                        "name": "grassHeights",
+                        "displayName": "GPU grass map heights",
+                        "description": "The heights 0 and 1 in the map's red stand for, m",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            0.0,
+                            1.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassHeights"
                         }
                     },
                     {
@@ -204,7 +271,11 @@
                         "displayName": "Ahead",
                         "description": "Set by the game each frame: the way the camera is heading (x, y) and how many times farther the grass reaches that way (z)",
                         "type": "Vector3",
-                        "defaultValue": [1.0, 0.0, 1.0],
+                        "defaultValue": [
+                            1.0,
+                            0.0,
+                            1.0
+                        ],
                         "connection": {
                             "type": "ShaderInput",
                             "name": "m_windAhead"

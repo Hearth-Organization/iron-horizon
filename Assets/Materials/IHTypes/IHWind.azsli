@@ -67,10 +67,52 @@ float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutt
     return offset;
 }
 
+float IH_Hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
     float3 wp = mul(objectToWorld, float4(position, 1.0)).xyz;
+    // GPU grass (Dec 3, the owner: like Trainz 22's TurfFX): the mesh is a flat tile of tufts, one in each square
+    // of m_grassCell metres. Each tuft is stood on the ground here, from the grass map's heights, and kept,
+    // thinned or left out by how much grass grows there and how it's mown; nothing is placed by the game.
+    if (params.m_grassCell > 0.0)
+    {
+        float2 cellLocal = (floor(position.xy / params.m_grassCell) + 0.5) * params.m_grassCell;
+        float2 cellWorld = foot.xy + cellLocal;
+        // each tuft moved a random way by up to a third of its square, so the tile's grid never shows as rows
+        float2 shift = (float2(IH_Hash(cellWorld + 3.1), IH_Hash(cellWorld + 7.7)) - 0.5) * params.m_grassCell * 0.66;
+        float2 root = cellWorld + shift;
+        float2 uv = (root - params.m_grassMapMin) / params.m_grassMapSize;   // rows run south to north
+        // the four texels round the root, blended here (the height is split over R and G, high and low byte, so the
+        // texture's own filtering would mix them wrongly)
+        uint w, h;
+        GetMaterialTexture(params.m_grassMap).GetDimensions(w, h);
+        float2 t = uv * float2(w, h) - 0.5;
+        int2 i0 = int2(floor(t));
+        float2 fr = t - float2(i0);
+        int2 hi = int2(w, h) - 1;
+        float4 a = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0, 0, hi), 0));
+        float4 b = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
+        float4 c = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
+        float4 d = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
+        float4 ha = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
+        float hgt = lerp(lerp(ha.x, ha.y, fr.x), lerp(ha.z, ha.w, fr.x), fr.y) / 65535.0;
+        float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
+        float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
+        float grow = m.b, mown = m.a;
+        float r = IH_Hash(root);
+        // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
+        float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
+        keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float3 rootW = float3(root, ground - 0.03);
+        wp = rootW + float3(position.xy - cellLocal, position.z) * size;
+        foot = rootW;
+    }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
     if (params.m_windFadeEnd > 0.0)
@@ -204,10 +246,52 @@ float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutt
     return offset;
 }
 
+float IH_Hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
     float3 wp = mul(objectToWorld, float4(position, 1.0)).xyz;
+    // GPU grass (Dec 3, the owner: like Trainz 22's TurfFX): the mesh is a flat tile of tufts, one in each square
+    // of m_grassCell metres. Each tuft is stood on the ground here, from the grass map's heights, and kept,
+    // thinned or left out by how much grass grows there and how it's mown; nothing is placed by the game.
+    if (params.m_grassCell > 0.0)
+    {
+        float2 cellLocal = (floor(position.xy / params.m_grassCell) + 0.5) * params.m_grassCell;
+        float2 cellWorld = foot.xy + cellLocal;
+        // each tuft moved a random way by up to a third of its square, so the tile's grid never shows as rows
+        float2 shift = (float2(IH_Hash(cellWorld + 3.1), IH_Hash(cellWorld + 7.7)) - 0.5) * params.m_grassCell * 0.66;
+        float2 root = cellWorld + shift;
+        float2 uv = (root - params.m_grassMapMin) / params.m_grassMapSize;   // rows run south to north
+        // the four texels round the root, blended here (the height is split over R and G, high and low byte, so the
+        // texture's own filtering would mix them wrongly)
+        uint w, h;
+        GetMaterialTexture(params.m_grassMap).GetDimensions(w, h);
+        float2 t = uv * float2(w, h) - 0.5;
+        int2 i0 = int2(floor(t));
+        float2 fr = t - float2(i0);
+        int2 hi = int2(w, h) - 1;
+        float4 a = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0, 0, hi), 0));
+        float4 b = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
+        float4 c = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
+        float4 d = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
+        float4 ha = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
+        float hgt = lerp(lerp(ha.x, ha.y, fr.x), lerp(ha.z, ha.w, fr.x), fr.y) / 65535.0;
+        float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
+        float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
+        float grow = m.b, mown = m.a;
+        float r = IH_Hash(root);
+        // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
+        float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
+        keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float3 rootW = float3(root, ground - 0.03);
+        wp = rootW + float3(position.xy - cellLocal, position.z) * size;
+        foot = rootW;
+    }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
     if (params.m_windFadeEnd > 0.0)
@@ -280,10 +364,52 @@ float3 IH_WindOffset(float3 wp, float3 foot, float time, float bend, float flutt
     return offset;
 }
 
+float IH_Hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
     float3 wp = mul(objectToWorld, float4(position, 1.0)).xyz;
+    // GPU grass (Dec 3, the owner: like Trainz 22's TurfFX): the mesh is a flat tile of tufts, one in each square
+    // of m_grassCell metres. Each tuft is stood on the ground here, from the grass map's heights, and kept,
+    // thinned or left out by how much grass grows there and how it's mown; nothing is placed by the game.
+    if (params.m_grassCell > 0.0)
+    {
+        float2 cellLocal = (floor(position.xy / params.m_grassCell) + 0.5) * params.m_grassCell;
+        float2 cellWorld = foot.xy + cellLocal;
+        // each tuft moved a random way by up to a third of its square, so the tile's grid never shows as rows
+        float2 shift = (float2(IH_Hash(cellWorld + 3.1), IH_Hash(cellWorld + 7.7)) - 0.5) * params.m_grassCell * 0.66;
+        float2 root = cellWorld + shift;
+        float2 uv = (root - params.m_grassMapMin) / params.m_grassMapSize;   // rows run south to north
+        // the four texels round the root, blended here (the height is split over R and G, high and low byte, so the
+        // texture's own filtering would mix them wrongly)
+        uint w, h;
+        GetMaterialTexture(params.m_grassMap).GetDimensions(w, h);
+        float2 t = uv * float2(w, h) - 0.5;
+        int2 i0 = int2(floor(t));
+        float2 fr = t - float2(i0);
+        int2 hi = int2(w, h) - 1;
+        float4 a = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0, 0, hi), 0));
+        float4 b = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 0), 0, hi), 0));
+        float4 c = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(0, 1), 0, hi), 0));
+        float4 d = GetMaterialTexture(params.m_grassMap).Load(int3(clamp(i0 + int2(1, 1), 0, hi), 0));
+        float4 ha = float4(a.r, b.r, c.r, d.r) * 255.0 * 256.0 + float4(a.g, b.g, c.g, d.g) * 255.0;
+        float hgt = lerp(lerp(ha.x, ha.y, fr.x), lerp(ha.z, ha.w, fr.x), fr.y) / 65535.0;
+        float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
+        float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
+        float grow = m.b, mown = m.a;
+        float r = IH_Hash(root);
+        // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
+        float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
+        keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        float size = (0.55 + 0.45 * grow) * lerp(0.45, 1.0, mown) * (0.8 + 0.4 * IH_Hash(root + 17.0)) * keep;
+        float3 rootW = float3(root, ground - 0.03);
+        wp = rootW + float3(position.xy - cellLocal, position.z) * size;
+        foot = rootW;
+    }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
     if (params.m_windFadeEnd > 0.0)

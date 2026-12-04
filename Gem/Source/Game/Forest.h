@@ -118,6 +118,24 @@ namespace IronHorizon
         float m_grassAheadSent = 1.0f;
         AZ::RPI::MaterialPropertyIndex m_grassAheadIndex;
         int m_grassPerFrame = 130;   // the grass's share a frame while moving
+        // GPU grass (Dec 3, the owner: like Trainz 22's TurfFX): 19.2 m tiles of tufts that the grass shader stands on
+        // the ground itself (Tools/make_grass.py, make_grass_map.py). Near tiles (full tufts), mid, far; the game only
+        // lays whole tiles round the camera, a few a frame. ih_forest gpu <0|1> switches back to the old clumps.
+        static constexpr float GpuTileSize = 19.2f;
+        static constexpr int GpuLods = 3;
+        float m_gpuNear = 45.0f, m_gpuMid = 95.0f, m_gpuFar = 130.0f;   // oval metres (farther ahead), see GrassBand
+        bool m_gpuGrass = true, m_gpuOn = false;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> m_tileModel[GpuLods];
+        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_tileAsset[Seasons][GpuLods];
+        AZ::Data::Instance<AZ::RPI::Material> m_tileMaterial[Seasons][GpuLods];
+        struct GpuTile { int lod = -1; int season = -1; MeshHandle mesh; };
+        AZStd::unordered_map<int64_t, GpuTile> m_tiles;
+        AZStd::vector<GpuTile> m_tilePool[GpuLods];
+        int m_tilesPerFrame = 10, m_tilesMade = 0;
+        bool GpuGrassReady() const;
+        float Oval(float x, float y, const AZ::Vector3& camera) const;
+        void UpdateGpuGrass(const AZ::Vector3& camera);
+        void ClearCpuGrass();
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
