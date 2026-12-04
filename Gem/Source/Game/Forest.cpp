@@ -1078,7 +1078,7 @@ namespace IronHorizon
         {
             if (!m_grassCameraIndex.IsValid()) m_grassCameraIndex = grass->FindPropertyIndex(AZ::Name("wind.camera"));
             if (!m_grassAheadIndex.IsValid()) m_grassAheadIndex = grass->FindPropertyIndex(AZ::Name("wind.ahead"));
-            if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > 0.5f || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.05f))
+            if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > m_feedCamera || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.05f))
             {
                 auto feed = [&](const AZ::Data::Instance<AZ::RPI::Material>& g)
                 {
@@ -1097,7 +1097,7 @@ namespace IronHorizon
             }
         }
         // the passing train for the GPU grass to blow aside
-        if ((m_trainLine - m_trainLineSent).GetLength() > 0.2f || std::fabs(m_trainSpeed - m_trainSpeedSent) > 0.5f)
+        if ((m_trainLine - m_trainLineSent).GetLength() > m_feedTrain || std::fabs(m_trainSpeed - m_trainSpeedSent) > 0.5f)
         {
             for (int l = 0; l < GpuLods; ++l)
             {
@@ -1498,6 +1498,14 @@ namespace IronHorizon
                 m_drawn, midCells, m_imp.size(), m_grassCells.size(), m_made, m_reused, m_midMade, m_impMade, pooled);
             m_made = m_reused = m_midMade = m_impMade = 0;
             return out;
+        }
+        if (!args.empty() && args[0] == "feed")
+        {
+            // how far the camera (and the train) move before the grass materials hear of it: each time they do, every
+            // mesh drawn with them is rebuilt by the renderer (Dec 4: the FPS drop while moving)
+            if (args.size() > 1) m_feedCamera = float(atof(args[1].c_str()));
+            if (args.size() > 2) m_feedTrain = float(atof(args[2].c_str()));
+            return AZStd::string::format("grass materials told of the camera every %.1f m, the train every %.1f m", m_feedCamera, m_feedTrain);
         }
         if (args.size() > 1 && args[0] == "hold")
         {

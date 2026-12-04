@@ -235,6 +235,7 @@ namespace IronHorizon
         AZStd::unordered_map<int64_t, AZStd::vector<int>> m_lineWaterCells;   // 16 m squares to the samples in them
         void UpdateFlood(const AZ::Vector3& camera);
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
+        float m_feedCamera = 0.5f, m_feedTrain = 0.2f;   // m moved before the grass materials are told (ih_forest feed)
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
         // Memory (the owner, Dec 3: "use up to 16 GB of ram out of my 32"): spare frames make tree meshes ahead of
