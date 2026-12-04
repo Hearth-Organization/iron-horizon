@@ -145,9 +145,17 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
     return level;
 }
 
+// where the camera is (Dec 4, the FPS hunt): read from the view being drawn, so the game no longer changes the grass
+// materials as the camera moves (each change made the renderer rebuild every mesh drawn with them: half the frame
+// time while moving). A shadow view (orthographic) isn't the camera: there the game's own copy, sent every 25 m, is used.
+float2 IH_CameraXY(const MaterialParameters params)
+{
+    return ViewSrg::m_projectionMatrix[3][3] > 0.5 ? params.m_windCamera.xy : ViewSrg::m_worldPosition.xy;
+}
+
 float IH_Oval(float2 p, const MaterialParameters params)
 {
-    float2 d = p - params.m_windCamera.xy;
+    float2 d = p - IH_CameraXY(params);
     float along = dot(d, params.m_windAhead.xy);
     float2 side = d - along * params.m_windAhead.xy;
     along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
@@ -257,7 +265,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)
-        float2 d = foot.xy - params.m_windCamera.xy;
+        float2 d = foot.xy - IH_CameraXY(params);
         float2 ahead = params.m_windAhead.xy;
         float along = dot(d, ahead);
         float2 side = d - along * ahead;
@@ -516,9 +524,17 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
     return level;
 }
 
+// where the camera is (Dec 4, the FPS hunt): read from the view being drawn, so the game no longer changes the grass
+// materials as the camera moves (each change made the renderer rebuild every mesh drawn with them: half the frame
+// time while moving). A shadow view (orthographic) isn't the camera: there the game's own copy, sent every 25 m, is used.
+float2 IH_CameraXY(const MaterialParameters params)
+{
+    return ViewSrg::m_projectionMatrix[3][3] > 0.5 ? params.m_windCamera.xy : ViewSrg::m_worldPosition.xy;
+}
+
 float IH_Oval(float2 p, const MaterialParameters params)
 {
-    float2 d = p - params.m_windCamera.xy;
+    float2 d = p - IH_CameraXY(params);
     float along = dot(d, params.m_windAhead.xy);
     float2 side = d - along * params.m_windAhead.xy;
     along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
@@ -628,7 +644,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)
-        float2 d = foot.xy - params.m_windCamera.xy;
+        float2 d = foot.xy - IH_CameraXY(params);
         float2 ahead = params.m_windAhead.xy;
         float along = dot(d, ahead);
         float2 side = d - along * ahead;
@@ -794,9 +810,17 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
     return level;
 }
 
+// where the camera is (Dec 4, the FPS hunt): read from the view being drawn, so the game no longer changes the grass
+// materials as the camera moves (each change made the renderer rebuild every mesh drawn with them: half the frame
+// time while moving). A shadow view (orthographic) isn't the camera: there the game's own copy, sent every 25 m, is used.
+float2 IH_CameraXY(const MaterialParameters params)
+{
+    return ViewSrg::m_projectionMatrix[3][3] > 0.5 ? params.m_windCamera.xy : ViewSrg::m_worldPosition.xy;
+}
+
 float IH_Oval(float2 p, const MaterialParameters params)
 {
-    float2 d = p - params.m_windCamera.xy;
+    float2 d = p - IH_CameraXY(params);
     float along = dot(d, params.m_windAhead.xy);
     float2 side = d - along * params.m_windAhead.xy;
     along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
@@ -906,7 +930,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)
-        float2 d = foot.xy - params.m_windCamera.xy;
+        float2 d = foot.xy - IH_CameraXY(params);
         float2 ahead = params.m_windAhead.xy;
         float along = dot(d, ahead);
         float2 side = d - along * ahead;

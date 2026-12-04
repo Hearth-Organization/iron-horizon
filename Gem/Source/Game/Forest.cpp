@@ -1078,7 +1078,11 @@ namespace IronHorizon
         {
             if (!m_grassCameraIndex.IsValid()) m_grassCameraIndex = grass->FindPropertyIndex(AZ::Name("wind.camera"));
             if (!m_grassAheadIndex.IsValid()) m_grassAheadIndex = grass->FindPropertyIndex(AZ::Name("wind.ahead"));
-            if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > m_feedCamera || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.05f))
+            // (the shaders read the camera from the view now; this copy is only for the shadow views, and the heading changes
+            // rarely: sending it seldom keeps the renderer from rebuilding every grass mesh, Dec 4)
+            const float turned = AZ::Vector2(m_grassAhead.GetX() - m_grassAheadDirSent.GetX(), m_grassAhead.GetY() - m_grassAheadDirSent.GetY()).GetLength();
+            if (m_grassCameraIndex.IsValid() && (camera.GetDistance(m_grassCameraAt) > m_feedCamera || std::fabs(m_grassAhead.GetZ() - m_grassAheadSent) > 0.25f ||
+                turned > 0.2f))
             {
                 auto feed = [&](const AZ::Data::Instance<AZ::RPI::Material>& g)
                 {
@@ -1094,10 +1098,14 @@ namespace IronHorizon
                 feed(m_floodMaterial);
                 m_grassCameraAt = camera;
                 m_grassAheadSent = m_grassAhead.GetZ();
+                m_grassAheadDirSent = m_grassAhead;
             }
         }
         // the passing train for the GPU grass to blow aside
-        if ((m_trainLine - m_trainLineSent).GetLength() > m_feedTrain || std::fabs(m_trainSpeed - m_trainSpeedSent) > 0.5f)
+        // (only while the train is near enough for its blast on the grass to be seen, and every few metres)
+        const AZ::Vector2 trainMid(0.5f * (m_trainLine.GetX() + m_trainLine.GetZ()), 0.5f * (m_trainLine.GetY() + m_trainLine.GetW()));
+        const bool trainNear = trainMid.GetDistance(AZ::Vector2(camera.GetX(), camera.GetY())) < 500.0f;
+        if (trainNear && ((m_trainLine - m_trainLineSent).GetLength() > m_feedTrain || std::fabs(m_trainSpeed - m_trainSpeedSent) > 2.0f))
         {
             for (int l = 0; l < GpuLods; ++l)
             {
