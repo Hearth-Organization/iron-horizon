@@ -3,6 +3,8 @@
 
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
+#include <Atom/RPI.Reflect/Model/ModelLodAsset.h>
+#include <Atom/RPI.Reflect/Buffer/BufferAsset.h>
 #include <AzCore/Asset/AssetManager.h>
 #include <AzCore/Asset/AssetManagerBus.h>
 #include <AzCore/IO/FileIO.h>
@@ -44,6 +46,36 @@ namespace IronHorizon
                 }
             }
             return map;
+        }
+
+        // no wind: the merged cells' vertices are in world space, and the wind bends by height above the object's origin
+        void StillMaterial(const AZ::Data::Instance<AZ::RPI::Material>& material)
+        {
+            for (const char* name : {"wind.bend", "wind.flutter"})
+            {
+                const auto index = material->FindPropertyIndex(AZ::Name(name));
+                if (index.IsValid()) material->SetPropertyValue(index, 0.0f);
+            }
+            material->Compile();
+        }
+
+        // one stream of a model's mesh as floats (nullptr: not there, or not plain 32-bit floats)
+        bool ReadFloats(const AZ::RPI::ModelLodAsset::Mesh& mesh, const char* semantic, uint32_t floats, AZStd::vector<float>& out)
+        {
+            for (const auto& info : mesh.GetStreamBufferInfoList())
+            {
+                if (info.m_semantic.m_name != AZ::Name(semantic) || info.m_semantic.m_index != 0) continue;
+                const auto* buffer = info.m_bufferAssetView.GetBufferAsset().Get();
+                const auto& view = info.m_bufferAssetView.GetBufferViewDescriptor();
+                if (!buffer || view.m_elementSize != floats * sizeof(float)) return false;
+                const auto bytes = buffer->GetBuffer();
+                const size_t start = size_t(view.m_elementOffset) * view.m_elementSize, size = size_t(view.m_elementCount) * view.m_elementSize;
+                if (bytes.size() < start + size) return false;
+                out.resize(size / sizeof(float));
+                memcpy(out.data(), bytes.data() + start, size);
+                return true;
+            }
+            return false;
         }
 
         AZ::Data::AssetId ForestFind(const AZStd::string& path)
@@ -179,6 +211,258 @@ namespace IronHorizon
             for (Pooled& p : list) m_meshes->ReleaseMesh(p.mesh);
         }
         for (Queued& q : m_putQueue) m_meshes->ReleaseMesh(q.mesh);
+        for (auto& [cell, mid] : m_mid)
+        {
+            if (mid.built) m_meshes->ReleaseMesh(mid.mesh);
+        }
+    }
+
+    void Forest::ApplySeason()
+    {
+        for (int k = 0; k < Kinds; ++k)
+        {
+            const auto& source = m_leaves[k][m_season];
+            if (!source) continue;
+            const auto& values = source->GetPropertyValues();
+            for (const auto* live : {&m_liveLeaves[k], &m_midLeaves[k]})
+            {
+                if (!*live) continue;
+                for (size_t i = 0; i < values.size(); ++i)
+                {
+                    (*live)->SetPropertyValue(AZ::RPI::MaterialPropertyIndex(uint32_t(i)), values[i]);
+                }
+                if (live == &m_midLeaves[k]) StillMaterial(*live); else (*live)->Compile();
+            }
+        }
+    }
+
+    const Forest::LowMesh& Forest::Low(int kind, int variant, bool foliage)
+    {
+        LowMesh& low = m_low[kind][variant][foliage ? 1 : 0];
+        if (low.tried)
+        {
+            return low;
+        }
+        const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
+        if (!model.IsReady())
+        {
+            return low;   // not yet: asked again next time
+        }
+        low.tried = true;
+        const auto lods = model->GetLodAssets();
+        if (lods.empty() || !lods.back().IsReady())
+        {
+            return low;
+        }
+        for (const auto& mesh : lods.back()->GetMeshes())
+        {
+            AZStd::vector<float> pos, nrm, tan, bit, uv;
+            if (!ReadFloats(mesh, "POSITION", 3, pos) || !ReadFloats(mesh, "NORMAL", 3, nrm) || !ReadFloats(mesh, "UV", 2, uv))
+            {
+                continue;
+            }
+            const uint32_t verts = uint32_t(pos.size() / 3);
+            if (!ReadFloats(mesh, "TANGENT", 4, tan)) tan.assign(verts * 4, 0.0f);
+            if (!ReadFloats(mesh, "BITANGENT", 3, bit)) bit.assign(verts * 3, 0.0f);
+            if (nrm.size() != verts * 3 || uv.size() != verts * 2 || tan.size() != verts * 4 || bit.size() != verts * 3) continue;
+            const auto& iview = mesh.GetIndexBufferAssetView();
+            const auto* ibuffer = iview.GetBufferAsset().Get();
+            if (!ibuffer) continue;
+            const auto& idesc = iview.GetBufferViewDescriptor();
+            const auto bytes = ibuffer->GetBuffer();
+            const size_t start = size_t(idesc.m_elementOffset) * idesc.m_elementSize;
+            const uint32_t base = uint32_t(low.pos.size() / 3);
+            for (uint32_t n = 0; n < idesc.m_elementCount; ++n)
+            {
+                uint32_t i = 0;
+                if (idesc.m_elementSize == 4) memcpy(&i, bytes.data() + start + n * 4, 4);
+                else { uint16_t s16 = 0; memcpy(&s16, bytes.data() + start + n * 2, 2); i = s16; }
+                low.idx.push_back(base + i);
+            }
+            low.pos.insert(low.pos.end(), pos.begin(), pos.end());
+            low.nrm.insert(low.nrm.end(), nrm.begin(), nrm.end());
+            low.tan.insert(low.tan.end(), tan.begin(), tan.end());
+            low.bit.insert(low.bit.end(), bit.begin(), bit.end());
+            low.uv.insert(low.uv.end(), uv.begin(), uv.end());
+        }
+        low.ok = !low.idx.empty();
+        AZ_Warning("IronHorizon", low.ok, "Forest: no low-detail geometry for %s%d %s", ForestKinds[kind], variant, foliage ? "foliage" : "wood");
+        return low;
+    }
+
+    void Forest::BuildMid(int cell, int level)
+    {
+        MidCell& mid = m_mid[cell];
+        if (mid.built)
+        {
+            m_meshes->ReleaseMesh(mid.mesh);
+            mid.built = false;
+        }
+        mid.level = level;
+        if (level == 0)
+        {
+            return;
+        }
+        // the cell's trees, by kind and part (each a mesh of the model with its own material slot)
+        struct Part { AZStd::vector<float> pos, nrm, tan, bit, uv; AZStd::vector<uint32_t> idx; AZ::Aabb box = AZ::Aabb::CreateNull(); };
+        AZStd::unordered_map<int, Part> parts;   // kind * 2 + (foliage ? 1 : 0)
+        const int cx = cell % m_cellsX, cy = cell / m_cellsX;
+        const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+        for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+        {
+            if (level == 2 && i % m_midThin != 0) continue;
+            const Tree& t = m_trees[i];
+            const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1), variant = AZStd::min(t.kindVariant % 4, Variants - 1);
+            const bool hasCrown = m_foliage[kind][variant].GetId().IsValid();
+            const AZ::Vector3 at(x0 + t.x / 65535.0f * m_cellSize, y0 + t.y / 65535.0f * m_cellSize, t.z / 50.0f - 100.0f);
+            const float yaw = (t.yawSize >> 4) / 16.0f * 6.2831853f + (i % 7) * 0.05f;
+            const float size = 0.55f + 0.04f * (t.yawSize & 15);
+            const AZ::Transform tm(at, AZ::Quaternion::CreateRotationZ(yaw), size);
+            for (const bool foliage : {true, false})
+            {
+                if (foliage && !hasCrown) continue;
+                if (!foliage && level == 2 && hasCrown) continue;   // far off, the crowns are all you see
+                const LowMesh& low = Low(kind, variant, foliage);
+                if (!low.ok) continue;
+                Part& part = parts[kind * 2 + (foliage ? 1 : 0)];
+                const uint32_t base = uint32_t(part.pos.size() / 3);
+                const size_t verts = low.pos.size() / 3;
+                for (size_t v = 0; v < verts; ++v)
+                {
+                    const AZ::Vector3 p = tm.TransformPoint(AZ::Vector3(low.pos[v * 3], low.pos[v * 3 + 1], low.pos[v * 3 + 2]));
+                    const AZ::Vector3 n = tm.TransformVector(AZ::Vector3(low.nrm[v * 3], low.nrm[v * 3 + 1], low.nrm[v * 3 + 2])).GetNormalizedSafe();
+                    const AZ::Vector3 ta = tm.TransformVector(AZ::Vector3(low.tan[v * 4], low.tan[v * 4 + 1], low.tan[v * 4 + 2])).GetNormalizedSafe();
+                    const AZ::Vector3 bi = tm.TransformVector(AZ::Vector3(low.bit[v * 3], low.bit[v * 3 + 1], low.bit[v * 3 + 2])).GetNormalizedSafe();
+                    part.pos.insert(part.pos.end(), {p.GetX(), p.GetY(), p.GetZ()});
+                    part.nrm.insert(part.nrm.end(), {n.GetX(), n.GetY(), n.GetZ()});
+                    part.tan.insert(part.tan.end(), {ta.GetX(), ta.GetY(), ta.GetZ(), low.tan[v * 4 + 3]});
+                    part.bit.insert(part.bit.end(), {bi.GetX(), bi.GetY(), bi.GetZ()});
+                    part.uv.insert(part.uv.end(), {low.uv[v * 2], low.uv[v * 2 + 1]});
+                    part.box.AddPoint(p);
+                }
+                for (uint32_t index : low.idx) part.idx.push_back(base + index);
+            }
+        }
+        if (parts.empty())
+        {
+            return;
+        }
+        const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
+        AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
+            azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelLodAssetCreator lodCreator;
+        lodCreator.Begin(lodId);
+        AZ::Render::CustomMaterialMap materials;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> model;
+        AZStd::vector<AZ::RPI::ModelMaterialSlot> slots;
+        for (auto& [slotId, part] : parts)
+        {
+            const int kind = slotId / 2;
+            const bool foliage = (slotId % 2) == 1;
+            const auto& material = foliage ? m_midLeaves[kind] : m_midBark[kind];
+            if (!material) continue;
+            const uint32_t verts = uint32_t(part.pos.size() / 3), icount = uint32_t(part.idx.size());
+            lodCreator.BeginMesh();
+            lodCreator.SetMeshAabb(part.box);
+            lodCreator.SetMeshMaterialSlot(AZ::RPI::ModelMaterialSlot::StableId(slotId));
+            lodCreator.SetMeshIndexBuffer({MakeBuffer(part.idx.data(), icount, sizeof(uint32_t)),
+                                           AZ::RHI::BufferViewDescriptor::CreateTyped(0, icount, AZ::RHI::Format::R32_UINT)});
+            auto stream = [&](const char* semantic, const AZStd::vector<float>& data, uint32_t floats, AZ::RHI::Format format)
+            {
+                lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
+                    {MakeBuffer(data.data(), verts, floats * sizeof(float)), AZ::RHI::BufferViewDescriptor::CreateTyped(0, verts, format)});
+            };
+            stream("POSITION", part.pos, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("NORMAL", part.nrm, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("TANGENT", part.tan, 4, AZ::RHI::Format::R32G32B32A32_FLOAT);
+            stream("BITANGENT", part.bit, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("UV", part.uv, 2, AZ::RHI::Format::R32G32_FLOAT);
+            lodCreator.EndMesh();
+            AZ::RPI::ModelMaterialSlot slot;
+            slot.m_stableId = AZ::RPI::ModelMaterialSlot::StableId(slotId);
+            slot.m_displayName = AZ::Name(AZStd::string::format("%s %s", ForestKinds[kind], foliage ? "leaves" : "wood"));
+            slot.m_defaultMaterialAsset = foliage ? m_leavesAsset[kind][1] : m_barkAsset[kind];
+            slots.push_back(slot);
+            materials[AZ::Render::CustomMaterialId(0, slot.m_stableId)] = {material, {}};
+        }
+        if (slots.empty())
+        {
+            return;
+        }
+        lodCreator.End(lod);
+        const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
+        model = AZ::Data::AssetManager::Instance().CreateAsset(modelId, azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+        AZ::RPI::ModelAssetCreator modelCreator;
+        modelCreator.Begin(modelId);
+        modelCreator.SetName(AZStd::string::format("MidForest%d", cell));
+        for (const auto& slot : slots) modelCreator.AddMaterialSlot(slot);
+        modelCreator.AddLodAsset(AZStd::move(lod));
+        modelCreator.End(model);
+        AZ::Render::MeshHandleDescriptor desc(model, materials);
+        desc.m_isRayTracingEnabled = false;
+        mid.mesh = m_meshes->AcquireMesh(desc);
+        m_meshes->SetTransform(mid.mesh, AZ::Transform::CreateIdentity());
+        mid.built = true;
+        ++m_midMade;
+    }
+
+    void Forest::UpdateMid(const AZ::Vector3& camera)
+    {
+        if (m_trees.empty())
+        {
+            return;
+        }
+        const float fx = (camera.GetX() - m_originX) / m_cellSize, fy = (camera.GetY() - m_originY) / m_cellSize;
+        const int reach = int(std::ceil(m_midFar / m_cellSize)) + 1;
+        struct Want { float d; int cell; int level; };
+        AZStd::vector<Want> changes;
+        const auto levelAt = [&](int cell, int cx, int cy, float& d)
+        {
+            const float dx = AZStd::max(0.0f, std::fabs(cx + 0.5f - fx) - 0.5f) * m_cellSize;
+            const float dy = AZStd::max(0.0f, std::fabs(cy + 0.5f - fy) - 0.5f) * m_cellSize;
+            d = std::sqrt(dx * dx + dy * dy);
+            if (d < m_near)
+            {
+                // the real trees take over: the merged one stays till they've all come in
+                auto it = m_cells.find(cell);
+                const bool ready = it != m_cells.end() && !it->second.busy && it->second.ring == 2;
+                auto mine = m_mid.find(cell);
+                return ready || mine == m_mid.end() ? 0 : mine->second.level;
+            }
+            return d < m_midAll ? 1 : (d < m_midFar ? 2 : 0);
+        };
+        for (int cy = int(fy) - reach; cy <= int(fy) + reach; ++cy)
+        {
+            for (int cx = int(fx) - reach; cx <= int(fx) + reach; ++cx)
+            {
+                if (cx < 0 || cy < 0 || cx >= m_cellsX || cy >= m_cellsY) continue;
+                const int cell = cy * m_cellsX + cx;
+                if (m_offsets[cell] == m_offsets[cell + 1]) continue;
+                float d = 0;
+                const int level = levelAt(cell, cx, cy, d);
+                auto it = m_mid.find(cell);
+                const int now = it == m_mid.end() ? 0 : it->second.level;
+                if (level != now) changes.push_back({level == 0 ? -1.0f : d, cell, level});
+            }
+        }
+        for (auto& [cell, mid] : m_mid)   // gone out of reach altogether
+        {
+            const int cx = cell % m_cellsX, cy = cell / m_cellsX;
+            if (std::abs(cx - int(fx)) > reach || std::abs(cy - int(fy)) > reach)
+            {
+                if (mid.level != 0) changes.push_back({-1.0f, cell, 0});
+            }
+        }
+        AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+        // a couple a frame (each is one mesh to the renderer, ~1 ms); more while the game is loading
+        const int most = m_updates < 600 ? 40 : m_midPerFrame;
+        int done = 0;
+        for (const Want& w : changes)
+        {
+            if (done++ >= most) break;
+            BuildMid(w.cell, w.level);
+            if (w.level == 0) m_mid.erase(w.cell);
+        }
     }
 
     Forest::MeshHandle Forest::Take(uint32_t key, const AZ::Render::MeshHandleDescriptor& desc, int& season)
@@ -272,7 +556,21 @@ namespace IronHorizon
                 if (m_leavesAsset[k][s].IsReady()) m_leaves[k][s] = AZ::RPI::Material::FindOrCreate(m_leavesAsset[k][s]);
             }
         }
+        for (int k = 0; k < Kinds; ++k)
+        {
+            if (m_leavesAsset[k][1].IsReady())
+            {
+                m_liveLeaves[k] = AZ::RPI::Material::Create(m_leavesAsset[k][1]);
+                m_midLeaves[k] = AZ::RPI::Material::Create(m_leavesAsset[k][1]);
+            }
+            if (m_barkAsset[k].IsReady())
+            {
+                m_midBark[k] = AZ::RPI::Material::Create(m_barkAsset[k]);
+                StillMaterial(m_midBark[k]);
+            }
+        }
         m_ready = true;
+        ApplySeason();
         AZ_Printf("IronHorizon", "Forest: materials loaded");
         return true;
     }
@@ -388,7 +686,7 @@ namespace IronHorizon
             const float size = 0.55f + 0.04f * (t.yawSize & 15);
             const AZ::Transform tm(at, AZ::Quaternion::CreateRotationZ(yaw), size);
             const auto& model = foliage ? m_foliage[kind][variant] : m_wood[kind][variant];
-            const auto& material = foliage ? m_leaves[kind][m_season] : m_bark[kind];
+            const auto& material = foliage ? (m_liveLeaves[kind] ? m_liveLeaves[kind] : m_leaves[kind][m_season]) : m_bark[kind];
             AZ::Render::MeshHandleDescriptor desc(model, AllLevels(model, material));
             desc.m_isRayTracingEnabled = false;
             int had = -1;
@@ -396,10 +694,6 @@ namespace IronHorizon
             if (had < 0)
             {
                 m_meshes->SetMeshLodConfiguration(h.mesh, TreeLod());
-            }
-            else if (foliage && had != m_season)
-            {
-                m_meshes->SetCustomMaterials(h.mesh, AllLevels(model, material));
             }
             h.season = int8_t(m_season);
             h.tree = i;
@@ -430,6 +724,7 @@ namespace IronHorizon
             Restyle();
         }
         if (!(m_hold & 4)) UpdateFar(camera);
+        if (!(m_hold & 4)) UpdateMid(camera);
         if (!(m_hold & 2)) UpdateGrass(camera);
         // the trees have their own, smaller budget: a tree moved into place costs the renderer ~1 ms, a grass
         // clump ~0.05 (Dec 3, measured)
@@ -531,7 +826,8 @@ namespace IronHorizon
         // the new season's materials go on a little at a time (Restyle, each frame): all at once stalled for seconds
         const int was = m_season;
         m_season = AZStd::clamp(season, 0, Seasons - 1);
-        m_restyle = true;
+        m_restyle = true;   // the grass and the far stand-ins, a few a frame
+        if (m_ready) ApplySeason();   // the trees: their shared leaves, at once
         if ((was == 3) != (m_season == 3))
         {
             // into or out of winter: the grass goes, or comes back. Every patch is built again (a few clumps a frame;
@@ -572,21 +868,7 @@ namespace IronHorizon
             left -= int(patch.handles.size());
             patch.season = m_season;
         }
-        for (auto& [id, cell] : m_cells)
-        {
-            if (cell.season == m_season) continue;
-            if (left <= 0) return;
-            for (Handle& h : cell.handles)
-            {
-                if (h.foliage && m_leaves[h.kind][m_season])
-                {
-                    m_meshes->SetCustomMaterials(h.mesh, AllLevels(m_foliage[h.kind][h.variant], m_leaves[h.kind][m_season]));
-                }
-                h.season = int8_t(m_season);
-            }
-            left -= int(cell.handles.size());
-            cell.season = m_season;
-        }
+        // (the trees wear their kind's live leaves, changed in ApplySeason: nothing to do per tree)
         for (auto& [id, far] : m_farCells)
         {
             if (far.season == m_season) continue;
@@ -618,13 +900,24 @@ namespace IronHorizon
             if (args.size() > 3) m_treesPerFrame = AZStd::clamp(atoi(args[3].c_str()), 1, 5000);
             return AZStd::string::format("up to %d meshes a frame (%d of them trees) and %d season changes", m_meshesPerFrame, m_treesPerFrame, m_restylePerFrame);
         }
+        if (args.size() > 1 && args[0] == "mid")
+        {
+            // ih_forest mid <every tree to m> [one in thin crowns to m] [thin]: the merged middle distance
+            m_midAll = AZStd::clamp(float(atof(args[1].c_str())), 0.0f, 5000.0f);
+            if (args.size() > 2) m_midFar = AZStd::clamp(float(atof(args[2].c_str())), m_midAll, 8000.0f);
+            if (args.size() > 3) m_midThin = AZStd::clamp(atoi(args[3].c_str()), 1, 50);
+            for (auto& [cell, mid] : m_mid) mid.level = -1;   // rebuilt by the new distances, a couple a frame
+            return AZStd::string::format("merged trees: all to %.0f m, one in %d crowns to %.0f m", m_midAll, m_midThin, m_midFar);
+        }
         if (!args.empty() && args[0] == "stats")
         {
             size_t pooled = 0;
             for (auto& [key, list] : m_pool) pooled += list.size();
-            const AZStd::string out = AZStd::string::format("%d trees drawn, %zu grass patches; since last asked %d meshes made, %d taken over; %zu put by",
-                m_drawn, m_grassCells.size(), m_made, m_reused, pooled);
-            m_made = m_reused = 0;
+            size_t midCells = 0;
+            for (auto& [cell, mid] : m_mid) midCells += mid.built ? 1 : 0;
+            const AZStd::string out = AZStd::string::format("%d trees drawn, %zu merged cells, %zu grass patches; since last asked %d meshes made, %d taken over, %d merged cells built; %zu put by",
+                m_drawn, midCells, m_grassCells.size(), m_made, m_reused, m_midMade, pooled);
+            m_made = m_reused = m_midMade = 0;
             return out;
         }
         if (args.size() > 1 && args[0] == "hold")

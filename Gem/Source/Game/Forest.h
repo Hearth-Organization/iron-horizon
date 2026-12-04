@@ -89,7 +89,8 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_bark[Kinds], m_leaves[Kinds][Seasons];
         bool m_ready = false;
         int m_season = 1;
-        float m_near = 200.0f, m_far = 450.0f;   // Dec 3: was 550 / 1500, then 400 / 900 (60 fps minimum: each tree streamed in costs ~1 ms)
+        float m_near = 200.0f, m_far = 200.0f;   // m_far > m_near brings back the old thinned ring of single crowns
+          // Dec 3: was 550 / 1500, then 400 / 900 (60 fps minimum: each tree streamed in costs ~1 ms)
         int m_thin = 4;
         // how soon trees step down to their simpler models (Atom's LOD quality decay, 0-1: higher is sooner) and the
         // smallest a tree may be on screen before it isn't drawn at all; ih_forest lod <decay> [cover px] tunes them
@@ -113,6 +114,25 @@ namespace IronHorizon
         void PutBy(uint32_t key, MeshHandle&& mesh, int season);
         int m_updates = 0;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats
+
+        // The middle distance (Dec 3): past the real trees, each 64 m cell's trees are merged into ONE mesh at their
+        // simplest level of detail (one mesh brought in per cell, not one per tree: a tree costs the renderer ~1 ms
+        // to bring in, so trees one by one can't stream past a train at 60 fps). Every tree to m_midAll, one in
+        // m_midThin (crowns only) to m_midFar; the flat stand-ins beyond.
+        struct LowMesh { AZStd::vector<float> pos, nrm, tan, bit, uv; AZStd::vector<uint32_t> idx; bool tried = false; bool ok = false; };
+        LowMesh m_low[Kinds][Variants][2];   // [kind][variant][0 wood, 1 foliage]: the lowest level of detail, read once
+        const LowMesh& Low(int kind, int variant, bool foliage);
+        struct MidCell { int level = 0; bool built = false; MeshHandle mesh; };
+        AZStd::unordered_map<int, MidCell> m_mid;
+        float m_midAll = 600.0f, m_midFar = 1500.0f;
+        int m_midThin = 3, m_midPerFrame = 2;
+        void UpdateMid(const AZ::Vector3& camera);
+        void BuildMid(int cell, int level);
+        int m_midMade = 0;
+        // One live leaf material per kind (the near trees) and one still one (the merged cells: no wind, their
+        // vertices are in world space): a season change copies that season's leaves into them, nothing per tree
+        AZ::Data::Instance<AZ::RPI::Material> m_liveLeaves[Kinds], m_midLeaves[Kinds], m_midBark[Kinds];
+        void ApplySeason();
         int m_budget = 0;
         bool m_restyle = false;
         void Restyle();
@@ -158,6 +178,6 @@ namespace IronHorizon
         void UpdateBare();
         AZStd::unordered_map<int64_t, GrassPatch> m_grassCells;
         AZStd::unordered_map<int64_t, float> m_lineDistance;   // 2 m cells near the track: distance to its centre
-        float m_farStart = 400.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
+        float m_farStart = 1300.0f, m_farEnd = 9000.0f;   // Dec 3: was from 1250 m   // stand-ins from here (nearest edge of a cell) out to here
     };
 }
