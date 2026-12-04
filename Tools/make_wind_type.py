@@ -332,8 +332,8 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         // gullies answer the rain fast, big valleys slowly and much higher (Weather::Flood, FloodRiver)
         float stage = lerp(params.m_lakeRise, lerp(params.m_floodLevel, params.m_floodRiver, drain) * (1.0 + 35.0 * drain * sqrt(drain)), notLake);
         // between rains the bigger valleys keep their river or creek, fed by the ground water (a river draining the whole
-        // map ~3 ft deep in a wet spring; a small valley's creek a few inches; the gullies dry)
-        float base = params.m_baseflow * 1.0 * pow(saturate((drain - 0.25) / 0.75), 2.0);
+        // map ~1.5 ft deep in a wet spring; a small valley's creek a few inches; the gullies dry)
+        float base = params.m_baseflow * 0.5 * pow(saturate((drain - 0.5) / 0.5), 3.0);   // (our valleys have no cut channel yet: a low base keeps it a river, not a sheet over the floor)
         stage = max(stage, lerp(0.0, base, notLake));
         // run-off in the streams, or water trapped in a hollow (a pond: deeper hollows keep theirs longer)
         float depth = max(stage - above, IH_PondLevel(root, params) - ground);

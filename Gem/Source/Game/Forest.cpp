@@ -2210,7 +2210,7 @@ namespace IronHorizon
         if (!best) return -1.0e6f;
         float level = best->lakeSide > 0.5f ? LakeLevel + m_lakeRise
                                             : best->drainZ + AZStd::max((m_flood + (m_floodRiver - m_flood) * best->gain) * (1.0f + 35.0f * best->gain * std::sqrt(best->gain)),
-                                                                   m_baseflow * 1.0f * std::pow(AZ::GetClamp((best->gain - 0.25f) / 0.75f, 0.0f, 1.0f), 2.0f));
+                                                                   m_baseflow * 0.5f * std::pow(AZ::GetClamp((best->gain - 0.5f) / 0.5f, 0.0f, 1.0f), 3.0f));
         if (best->basin > 0 && best->basin <= m_ponds.Count()) level = AZStd::max(level, m_ponds.Level(best->basin - 1));
         return level;
     }
