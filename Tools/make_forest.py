@@ -35,11 +35,11 @@ KINDS = ["Lodgepole", "Ponderosa", "Spruce", "DouglasFir", "Aspen", "Birch", "Re
 GROUND = ["Juniper", "Serviceberry", "Boulder", "Log", "Stump", "Fern"]
 GROUND_SPACING = 7.0                         # grid for shrubs and boulders (each cell keeps one by its density)
 VARIANTS = 3                                 # make_trees.py samples: <Kind>0..2
-SPACING = 6.5                                # m between stems in full forest (about 240 trees a hectare)
+SPACING = 13.0                               # m between stems in full forest (about 60 trees a hectare; Dec 4, the owner: "remove all but a 1/4 of the trees", it was 6.5 m)
 REACH = 1600.0                               # trees this far from the line
 CELL = 64.0
 FAR_OUT = mw.ROOT / "Assets" / "World" / "far_forest.bin"
-FAR_SPACING = 20.0                           # far stand-ins: one for every ~9 real trees, over the whole map
+FAR_SPACING = 40.0                           # far stand-ins: one for every ~9 real trees, over the whole map (20 m with all the trees)
 FAR_CELL = 512.0                             # each far cell is one mesh in the game
 TREE_LINE = (700.0, 820.0)
 
