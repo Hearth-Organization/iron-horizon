@@ -177,6 +177,8 @@ namespace IronHorizon
     public:
         //! The snow lying (metres; Weather builds it up) and how much of it lies on the track bed (the plow clears it).
         void SetSnow(float depth, float track) { m_snowDepth = depth; m_snowTrack = track; }
+        //! how wet the trees and rocks are from rain (0-1)
+        void SetWet(float wet) { m_wet = wet; }
     private:
         // the snow layer: 19.2 m tiles of fine grid the wind type's snow branch stands on the ground and lifts by the
         // depth, laid round the camera out to its reach (an oval, farther ahead), only while snow lies
@@ -187,7 +189,7 @@ namespace IronHorizon
         AZStd::vector<MeshHandle> m_snowPool;
         AZ::Vector4 m_trainLine = AZ::Vector4::CreateZero(), m_trainLineSent = AZ::Vector4::CreateZero();
         float m_trainSpeed = 0.0f, m_trainSpeedSent = -1.0f;
-        float m_coverSent = 0.0f, m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
+        float m_wet = 0.0f, m_wetSent = 0.0f, m_coverSent = 0.0f, m_snowDepth = 0.0f, m_snowTrack = 1.0f, m_snowSent = -1.0f, m_snowTrackSent = -1.0f, m_snowReach = 130.0f;
         void UpdateSnow(const AZ::Vector3& camera);
     public:
         //! Standing water (Weather::Flood, Weather::Lake): metres of run-off in the smallest gullies, and the lake's level

@@ -1844,6 +1844,41 @@ namespace IronHorizon
                 track = k < segments ? m_trackSnow[k] / depth : 1.0f;
             }
             if (m_forest) m_forest->SetSnow(depth, track);
+            if (m_forest) m_forest->SetWet(m_sky.Wetness() * AZStd::min(1.0f, m_sky.Rain() * 3.0f + 0.3f));
+            // the trains (Dec 4): snow settles on the roofs while it snows and the train stands or crawls, and blows off
+            // once it's going (from ~25 mph); rain wets the paint while it rains, and it dries off
+            {
+                const float mph = float(std::fabs(m_train->Speed()) * Mph);
+                const float settle = m_sky.Snow() > 0.05f && mph < 20.0f ? m_sky.Snow() * float(dt) / 90.0f : 0.0f;
+                const float blow = mph > 25.0f ? float(dt) * (mph - 25.0f) / 400.0f : 0.0f;
+                const float melt = m_sky.Snow() < 0.05f ? float(dt) / 900.0f : 0.0f;
+                m_stockSnow = AZ::GetClamp(m_stockSnow + settle - blow - melt, 0.0f, 1.0f);
+                m_stockWet = m_sky.Rain() > 0.05f ? AZStd::min(1.0f, m_stockWet + m_sky.Rain() * float(dt) / 20.0f) : AZStd::max(0.0f, m_stockWet - float(dt) / 300.0f);
+                if (std::fabs(m_stockSnow - m_stockSnowSent) > 0.03f || std::fabs(m_stockWet - m_stockWetSent) > 0.05f ||
+                    (m_stockSnow == 0.0f && m_stockSnowSent > 0.0f) || (m_stockWet == 0.0f && m_stockWetSent > 0.0f))
+                {
+                    static const char* stock[] = {"dieselbody", "dieselstripe", "dieselframe", "stocktruck", "steambody", "steamsmokebox",
+                                                  "tenderbody", "boxcarbody", "hopperbody"};
+                    for (const char* name : stock)
+                    {
+                        AZ::Data::AssetId id;
+                        AZ::Data::AssetCatalogRequestBus::BroadcastResult(id, &AZ::Data::AssetCatalogRequests::GetAssetIdByPath,
+                            AZStd::string::format("assets/materials/%s.azmaterial", name).c_str(), AZ::Data::s_invalidAssetType, false);
+                        if (!id.IsValid()) continue;
+                        auto asset = AZ::Data::AssetManager::Instance().FindAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+                        if (!asset.IsReady()) continue;
+                        auto mat = AZ::RPI::Material::FindOrCreate(asset);   // the instance the stock draws with (shared per asset)
+                        if (!mat) continue;
+                        const auto snow = mat->FindPropertyIndex(AZ::Name("wind.snowCover"));
+                        const auto wet = mat->FindPropertyIndex(AZ::Name("wind.wetness"));
+                        if (snow.IsValid()) mat->SetPropertyValue(snow, m_stockSnow);
+                        if (wet.IsValid()) mat->SetPropertyValue(wet, m_stockWet);
+                        mat->Compile();
+                    }
+                    m_stockSnowSent = m_stockSnow;
+                    m_stockWetSent = m_stockWet;
+                }
+            }
         }
         // the water: the sun dries it (higher sun, more; less in winter), the flood water and the lake follow it
         {

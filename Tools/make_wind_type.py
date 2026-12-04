@@ -86,6 +86,8 @@ WIND_GROUP = {
          "type": "Vector2", "defaultValue": [0.0, 1.0], "connection": {"type": "ShaderInput", "name": "m_grassHeights"}},
         {"name": "snowCover", "displayName": "Snow cover", "description": "Set by the game: how much snow has settled on everything (0-1): it lies on the upward faces of branches, needles, leaves and rocks",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowCover"}},
+        {"name": "wetness", "displayName": "Wet", "description": "Set by the game: how wet from rain (0-1): wet paint, bark and leaves go darker and shine",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_wetness"}},
         {"name": "trainLine", "displayName": "Train", "description": "Set by the game each frame: the train from its head (x, y) to its tail (z, w)",
          "type": "Vector4", "defaultValue": [0.0, 0.0, 0.0, 0.0], "connection": {"type": "ShaderInput", "name": "m_trainLine"}},
         {"name": "trainSpeed", "displayName": "Train speed", "description": "Set by the game each frame: m/s",
@@ -152,6 +154,15 @@ void IH_GroundBlend(inout Surface surface, VsSystemValues SV, const MaterialPara
 // the faces underneath stay dark (real snow-laden pines look striped from below)
 void IH_SnowCover(inout Surface surface, const MaterialParameters params)
 {
+    // rain (Dec 4): a film of water darkens what it wets and makes it shine (paint and bark ~15% darker, the surface
+    // much smoother); it runs off what faces down
+    if (params.m_wetness > 0.0)
+    {
+        float w = params.m_wetness * (0.55 + 0.45 * saturate(surface.normal.z + 0.6));
+        surface.SetAlbedoAndSpecularF0(surface.baseColor * real(1.0 - 0.18 * w), real(0.5), surface.metallic);
+        surface.roughnessLinear = lerp(surface.roughnessLinear, surface.roughnessLinear * 0.3, real(w));
+        surface.CalculateRoughnessA();
+    }
     if (params.m_snowCover <= 0.0) return;
     float3 p = surface.position;
     float clumps = 0.5 + 0.25 * sin(p.x * 3.1 + sin(p.y * 2.3) * 2.0) + 0.25 * sin(p.y * 4.7 - p.z * 3.9);

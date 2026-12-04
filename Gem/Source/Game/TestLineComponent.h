@@ -188,6 +188,7 @@ namespace IronHorizon
         void ApplyGraphics();
         AZStd::vector<float> m_trackSnow;    // m of snow on the track bed, every 10 m along the line (ploughed by trains)
         float m_trackSnowWas = 0.0f;
+        float m_stockSnow = 0.0f, m_stockWet = 0.0f, m_stockSnowSent = 0.0f, m_stockWetSent = 0.0f;   // snow and rain on the trains (0-1)
         Weather m_sky;
         AZ::Vector3 m_lastEye = AZ::Vector3::CreateZero();   // sunny, cloudy, fog, rain, storm, snow (ih_weather)
         Sim::EasyDriver m_easy;

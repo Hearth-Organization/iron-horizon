@@ -1065,6 +1065,9 @@ def freight():
     truck.save("Stock", "FreightTruck")
 
 
+STOCK_TYPE = "IHTypes/IHWind.materialtype"   # Dec 4: our wind type (no wind on stock) so snow settles on roofs and rain wets the paint
+
+
 def materials():
     material("TrackRails", "metal_basecolor.png", (0.42, 0.36, 0.31), rough=0.55, metal=0.85, normal="metal_normal.png")
     material("TrackTies", "wood_basecolor.png", (0.36, 0.30, 0.25), rough=0.9, normal="wood_normal.png")
@@ -1078,19 +1081,19 @@ def materials():
     material("TunnelLining", "concrete_basecolor.png", (0.55, 0.54, 0.52), rough=0.9, normal="concrete_normal.png")
     material("TunnelPortal", "concrete_basecolor.png", (0.68, 0.66, 0.62), rough=0.85, normal="concrete_normal.png")
     # Iron Horizon Rail's own scheme: deep green with a cream nose; black frames; dark glass.
-    material("DieselBody", None, (0.06, 0.20, 0.12), rough=0.42)
-    material("DieselStripe", None, (0.85, 0.80, 0.62), rough=0.45)
+    material("DieselBody", None, (0.06, 0.20, 0.12), rough=0.42, material_type=STOCK_TYPE, version=6)
+    material("DieselStripe", None, (0.85, 0.80, 0.62), rough=0.45, material_type=STOCK_TYPE, version=6)
     material("DieselGrille", None, (0.05, 0.055, 0.06), rough=0.6, metal=0.4)
-    material("DieselFrame", None, (0.02, 0.02, 0.02), rough=0.7)
+    material("DieselFrame", None, (0.02, 0.02, 0.02), rough=0.7, material_type=STOCK_TYPE, version=6)
     # see-through cab glass (the engineer has to see the road): a light tint, reflections kept
     material("DieselGlass", None, (0.02, 0.03, 0.035), rough=0.05, metal=0.0,
              extra={"opacity.mode": "Blended", "opacity.factor": 0.14, "opacity.alphaSource": "None",
                     "opacity.alphaAffectsSpecular": 1.0, "general.doubleSided": True})
-    material("StockTruck", None, (0.03, 0.028, 0.026), rough=0.8, metal=0.3)
-    material("SteamBody", None, (0.018, 0.018, 0.02), rough=0.38)
-    material("SteamSmokebox", None, (0.20, 0.20, 0.21), rough=0.65, metal=0.2)
+    material("StockTruck", None, (0.03, 0.028, 0.026), rough=0.8, metal=0.3, material_type=STOCK_TYPE, version=6)
+    material("SteamBody", None, (0.018, 0.018, 0.02), rough=0.38, material_type=STOCK_TYPE, version=6)
+    material("SteamSmokebox", None, (0.20, 0.20, 0.21), rough=0.65, metal=0.2, material_type=STOCK_TYPE, version=6)
     material("SteamRods", None, (0.55, 0.55, 0.56), rough=0.3, metal=0.95)
-    material("TenderBody", None, (0.018, 0.018, 0.02), rough=0.4)
+    material("TenderBody", None, (0.018, 0.018, 0.02), rough=0.4, material_type=STOCK_TYPE, version=6)
     material("SignalMast", None, (0.03, 0.03, 0.03), rough=0.6, metal=0.3)
     # the lenses: lit (glowing) or dark
     for name, col in (("SignalGreen", (0.10, 1.0, 0.45)), ("SignalYellow", (1.0, 0.78, 0.10)), ("SignalRed", (1.0, 0.08, 0.05))):
@@ -1107,8 +1110,8 @@ def materials():
                     "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
                     "detailLayerGroup.normalDetailStrength": 0.6,
                     "detailUV.tileU": round(8 / 6.3, 4), "detailUV.tileV": round(8 / 6.3, 4), "detailUV.rotateDegrees": 37.0})
-    material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7)
-    material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6)
+    material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7, material_type=STOCK_TYPE, version=6)
+    material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6, material_type=STOCK_TYPE, version=6)
 
 
 if __name__ == "__main__":
