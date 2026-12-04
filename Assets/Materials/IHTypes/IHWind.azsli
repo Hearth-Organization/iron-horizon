@@ -136,7 +136,11 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
         float4 t = GetMaterialTexture(params.m_pondMap).Load(int3(clamp(i0 + int2(k & 1, k >> 1), 0, hi), 0));
         uint id = uint(round(t.r * 255.0)) * 256u + uint(round(t.g * 255.0));
         if (id > 0u && id < lw * lh)
-            level = max(level, GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r);
+        {
+            // stored 10,000 m up (Forest::UpdatePondImage): 0 means nothing there
+            float stored = GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r;
+            if (stored > 1.0) level = max(level, stored - 10000.0);
+        }
     }
     return level;
 }
@@ -497,7 +501,11 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
         float4 t = GetMaterialTexture(params.m_pondMap).Load(int3(clamp(i0 + int2(k & 1, k >> 1), 0, hi), 0));
         uint id = uint(round(t.r * 255.0)) * 256u + uint(round(t.g * 255.0));
         if (id > 0u && id < lw * lh)
-            level = max(level, GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r);
+        {
+            // stored 10,000 m up (Forest::UpdatePondImage): 0 means nothing there
+            float stored = GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r;
+            if (stored > 1.0) level = max(level, stored - 10000.0);
+        }
     }
     return level;
 }
@@ -765,7 +773,11 @@ float IH_PondLevel(float2 p, const MaterialParameters params)
         float4 t = GetMaterialTexture(params.m_pondMap).Load(int3(clamp(i0 + int2(k & 1, k >> 1), 0, hi), 0));
         uint id = uint(round(t.r * 255.0)) * 256u + uint(round(t.g * 255.0));
         if (id > 0u && id < lw * lh)
-            level = max(level, GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r);
+        {
+            // stored 10,000 m up (Forest::UpdatePondImage): 0 means nothing there
+            float stored = GetMaterialTexture(params.m_pondLevels).Load(int3(int(id % lw), int(id / lw), 0)).r;
+            if (stored > 1.0) level = max(level, stored - 10000.0);
+        }
     }
     return level;
 }

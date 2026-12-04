@@ -910,6 +910,18 @@ namespace IronHorizon
     {
         if (m_trees.empty() || m_offsets.empty()) return;
         m_felled.assign(m_trees.size(), false);
+        for (const LowClearing& c : m_lowClearings)
+        {
+            const int cx0 = AZStd::max(0, int(std::floor((c.x0 - m_originX) / m_cellSize))), cx1 = AZStd::min(m_cellsX - 1, int(std::floor((c.x1 - m_originX) / m_cellSize)));
+            const int cy0 = AZStd::max(0, int(std::floor((c.y0 - m_originY) / m_cellSize))), cy1 = AZStd::min(m_cellsY - 1, int(std::floor((c.y1 - m_originY) / m_cellSize)));
+            for (int cy = cy0; cy <= cy1; ++cy)
+                for (int cx = cx0; cx <= cx1; ++cx)
+                {
+                    const int cell = cy * m_cellsX + cx;
+                    for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+                        if (m_trees[i].z / 50.0f - 100.0f < c.z) m_felled[i] = true;
+                }
+        }
         for (const AZ::Vector3& c : m_clearings)
         {
             const float r = c.GetZ();
@@ -2222,8 +2234,9 @@ namespace IronHorizon
         if (m_pondClock - m_pondSentAt < 0.5) return;
         constexpr int Width = 256;
         const int rows = (m_ponds.Count() + 1 + Width - 1) / Width;
-        AZStd::vector<float> levels(size_t(Width) * rows, -1.0e6f);
-        for (int i = 0; i < m_ponds.Count(); ++i) levels[size_t(i) + 1] = m_ponds.Level(i);   // hollow numbers start at 1
+        // each level stored 10,000 m up, so a texel that reads 0 (not filled in, or not read) is never taken for water at 0 m
+        AZStd::vector<float> levels(size_t(Width) * rows, 0.0f);
+        for (int i = 0; i < m_ponds.Count(); ++i) levels[size_t(i) + 1] = m_ponds.Level(i) + 10000.0f;   // hollow numbers start at 1
         auto* images = AZ::RPI::ImageSystemInterface::Get();
         if (!images) return;
         m_pondImage = AZ::RPI::StreamingImage::CreateFromCpuData(*images->GetSystemStreamingPool(), AZ::RHI::ImageDimension::Image2D,

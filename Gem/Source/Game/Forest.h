@@ -88,8 +88,12 @@ namespace IronHorizon
     public:
         //! no trees within r m of (x, y): a building, a yard (Dec 4: the industries' sites are cleared, as real ones are)
         void AddClearing(float x, float y, float r) { m_clearings.push_back(AZ::Vector3(x, y, r)); ApplyClearings(); }
+        //! no trees standing lower than `z` within this box (a lake's low shore, under its water)
+        void AddLowClearing(float x0, float y0, float x1, float y1, float z) { m_lowClearings.push_back({x0, y0, x1, y1, z}); ApplyClearings(); }
     private:
         AZStd::vector<AZ::Vector3> m_clearings;   // x, y, radius
+        struct LowClearing { float x0, y0, x1, y1, z; };
+        AZStd::vector<LowClearing> m_lowClearings;
         AZStd::vector<bool> m_felled;             // trees inside a clearing
         void ApplyClearings();
         bool Step(int cell);   // true when the cell has finished changing

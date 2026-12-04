@@ -841,6 +841,9 @@ namespace IronHorizon
                 m_forest->LoadPonds("@projectroot@/Assets/World/ponds.bin");
                 m_forest->LoadTrackWater("@projectroot@/Assets/World/track_water.bin");
                 m_forest->LoadImpostors("@projectroot@/Assets/World/impostors.json");
+                // no trees standing in the lake: its water covers the low ground a little past its shore (Tools/make_world.py:
+                // LAKE_CENTRE, LAKE_AXES, LAKE_LEVEL), and trees grew there in the forest's making
+                m_forest->AddLowClearing(-6100.0f - 1600.0f, 6330.0f - 800.0f, -6100.0f + 1600.0f, 6330.0f + 800.0f, -2.5f + 0.8f);
                 for (const IndustrySite& site : m_industries)   // the industries' sites, cleared of trees
                     for (const AZ::Vector3& c : site.clear) if (c.GetZ() > 0) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
                 {
