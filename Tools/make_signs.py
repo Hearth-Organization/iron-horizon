@@ -2,7 +2,7 @@
 
 - Speed board: a white board with the limit in big black numerals on a galvanised post, 2 ft by 2 ft with its foot
   about 8 ft above the rail, on the right of the track for the trains it's for. One mesh (SpeedBoard), one material
-  per limit (SpeedBoard20 .. SpeedBoard50).
+  per limit (SpeedBoard10 .. SpeedBoard80, every 5 mph).
 - Milepost: a small white board on a short post with the mile number, every mile (MilePost, MilePost0 .. MilePost25).
 The board faces -x (the train comes from -x). Our own plain design, no railroad's logo or lettering style.
 
@@ -59,7 +59,7 @@ def meshes():
 
 def materials():
     mw.material("SignPost", "metal_basecolor.png", (0.62, 0.64, 0.66), rough=0.5, metal=0.8)
-    for limit in (20, 30, 40, 50):
+    for limit in range(10, 85, 5):   # every 5 mph a timetable can post (Dec 4: limits come from the track)
         board_texture(f"speed_{limit}", str(limit))
         mw.material(f"SpeedBoard{limit}", f"Signs/speed_{limit}.png", (1, 1, 1), rough=0.6)
     for mile in range(0, 26):

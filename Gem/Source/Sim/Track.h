@@ -53,7 +53,7 @@ namespace IronHorizon::Sim
 
         // US standard gauge, 4 ft 8.5 in.
         static constexpr double Gauge = 1.435;
-        // Bank for a curve: enough for this speed (m/s), at most 6 inches of superelevation.
+        // Bank for a curve designed for this speed (m/s): US practice, at most 6 inches of superelevation (TrackKind).
         static double BankFor(double radius, double designSpeed);
 
     private:
@@ -63,7 +63,7 @@ namespace IronHorizon::Sim
         std::vector<int> m_samplePiece;
         std::vector<double> m_sampleT;
         double m_length = 0;
-        double m_designSpeed = 22.0;  // about 50 mph
+        double m_designSpeed = 17.88;  // 40 mph: the mountain line's curves are elevated for its freight (LinePlan)
     };
 
     // A siding beside the main line: it leaves the main through a switch at `from`, runs alongside at `offset` metres

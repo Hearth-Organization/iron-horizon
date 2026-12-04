@@ -1,0 +1,22 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+        ],
+        "roughness.factor": 1.0,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/gravel_stones/gravel_stones_diff.png",
+        "normal.textureMap": "../Textures/Scanned/gravel_stones/gravel_stones_nor.png",
+        "uv.tileU": 0.5,
+        "uv.tileV": 0.5,
+        "roughness.textureMap": "../Textures/Scanned/gravel_stones/gravel_stones_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/gravel_stones/gravel_stones_ao.png",
+        "parallax.textureMap": "../Textures/Scanned/gravel_stones/gravel_stones_disp.png",
+        "parallax.factor": 0.04
+    }
+}

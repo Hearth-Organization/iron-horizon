@@ -103,6 +103,7 @@ namespace IronHorizon
         void SkyTune(const AZ::ConsoleCommandContainer& a) { Run("ih_skytune", a); }
         void IblCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ibl", a); }
         void LeavesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_leaves", a); }
+        void TrackCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_track", a); }
         void Haze(const AZ::ConsoleCommandContainer& a) { Run("ih_haze", a); }
         void Engine(const AZ::ConsoleCommandContainer& a) { Run("ih_engine", a); }
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
@@ -173,6 +174,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_stream", StreamCmd, AZ::ConsoleFunctorFlags::Null, "ih_stream <gallons a second> [x y m]: a stream running onto the test patch (0 stops it): watch it cut the ground and drop it where it slows");
         AZ_CONSOLEFREEFUNC("ih_wet", Wet, AZ::ConsoleFunctorFlags::Null, "ih_wet <0..1> [x y half-size m]: wet the test patch or part of it (1 soaks it; dirt turns to mud)");
         AZ_CONSOLEFREEFUNC("ih_press", Press, AZ::ConsoleFunctorFlags::Null, "ih_press <kPa> [x y half-size m]: press the test patch down");
+        AZ_CONSOLEFREEFUNC("ih_track", TrackCmd, AZ::ConsoleFunctorFlags::Null,
+            "ih_track [kind] [from mi] [to mi]: the track under the train and the kinds there are; with a kind, re-lay the main line (or those miles) with it");
         AZ_CONSOLEFREEFUNC("ih_leaves", LeavesCmd, AZ::ConsoleFunctorFlags::Null,
             "ih_leaves [0-1]: crush that much leaf film onto the rails wherever broadleaf trees stand near the line (no number: how slick it is)");
         AZ_CONSOLEFREEFUNC("ih_ibl", IblCmd, AZ::ConsoleFunctorFlags::Null,
@@ -554,6 +557,38 @@ namespace IronHorizon
             m_skyDirty = true;
             m_skyWait = 0;
         }
+        else if (name == "ih_track")
+        {
+            // the track's kinds (Dec 4: "just as many types of track like trainz 22")
+            const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
+            if (args.empty())
+            {
+                const Sim::TrackSpec& here = at.siding >= 0 ? m_plan.SidingSpec(at.siding) : m_plan.MainAt(at.main);
+                AZ_Printf("IronHorizon", "ih_track: here (mile %.2f%s): %s; limit %.0f mph", at.main / MetresPerMile, at.siding >= 0 ? ", siding" : "",
+                          Sim::Describe(here).c_str(), SpeedLimitMph());
+                for (const Sim::TrackPreset& p : Sim::TrackPresets())
+                    AZ_Printf("IronHorizon", "  %-15s %s: %s", p.id, p.name, Sim::Describe(p.spec).c_str());
+                return;
+            }
+            const Sim::TrackPreset* kind = Sim::FindPreset(args[0].c_str());
+            if (!kind)
+            {
+                AZ_Printf("IronHorizon", "ih_track: no kind %s (ih_track lists them)", args[0].c_str());
+                return;
+            }
+            if (args.size() >= 3)
+            {
+                const double from = std::atof(args[1].c_str()) * MetresPerMile, to = std::atof(args[2].c_str()) * MetresPerMile;
+                m_plan.stretches.push_back({AZ::GetMin(from, to), AZ::GetMax(from, to), kind->spec});
+            }
+            else
+            {
+                m_plan.main = kind->spec;   // the yards stay yard track
+            }
+            m_zones = Sim::PostedSpeeds(m_track->Main(), m_plan, false);
+            LayLine();
+            AZ_Printf("IronHorizon", "ih_track: laid %s; %zu speed zones", kind->name, m_zones.size());
+        }
         else if (name == "ih_leaves")
         {
             UpdateLeaves();
@@ -715,6 +750,8 @@ namespace IronHorizon
         m_bridge.Start();
         Content::StartDropIn();
         m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        m_plan = Sim::TestLinePlan(m_track->Main().Length(), Sim::TestLineSidings());
+        m_zones = Sim::PostedSpeeds(m_track->Main(), m_plan, false);
         BuildWorld();
         BuildSignals();
         BuildTrain(m_startAt);
@@ -760,6 +797,10 @@ namespace IronHorizon
         };
         for (AZ::Entity* e : m_world) destroy(e);
         m_world.clear();
+        for (AZ::Entity* e : m_trackPieces) destroy(e);
+        m_trackPieces.clear();
+        for (AZ::Entity* e : m_speedBoards) destroy(e);
+        m_speedBoards.clear();
         m_lake = nullptr;
         m_weather.waterOverRail = nullptr;   // it looks into the forest's water
         m_forest.reset();
@@ -891,18 +932,39 @@ namespace IronHorizon
                 }
             }
         }
-        // The track: the main line, then each siding beside it.
-        LayTrack(m_track->Main(), 0, m_track->Main().Length());
-        for (int i = 0; i < m_track->SidingCount(); ++i)
-        {
-            LayTrack(m_track->SidingTrack(i), 0, m_track->SidingTrack(i).Length());
-        }
+        // The track: the main line stretch by stretch, then each siding beside it, each of its own kind (m_plan).
+        LayLine();
     }
 
-    void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to)
+    void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec,
+                                     AZStd::vector<AZ::Entity*>& out)
     {
         // Panels laid end to end, each following the curve and the banking at its start: long panels where the line is
-        // nearly straight, short ones on the curves so the rails never stray from the curve.
+        // nearly straight, short ones on the curves so the rails never stray from the curve. Each panel is its kind's
+        // parts (Tools/make_track_kinds.py): the rails (weight, welded or jointed, gauge), the ties and what holds the
+        // rails to them, and the ballast, lowered under the rail by its height so any rail sits on any ties. Jointed
+        // track comes in 39 ft rails so its joint bars fall where real ones do.
+        const bool jointed = spec.joints == Sim::RailJoints::Jointed;
+        const double lengths[2] = {jointed ? 39.0 * 0.3048 : 10.0, jointed ? 3 * 39.0 * 0.3048 : 30.0};
+        const char joints = jointed ? 'j' : 'w';
+        int lb = Sim::RailFor(spec.railLb).lb;
+        const char* gauge = "";
+        if (spec.gauge == Sim::GaugeKind::Narrow3ft) { gauge = "n"; lb = lb <= 65 ? 60 : 70; }
+        else if (spec.gauge == Sim::GaugeKind::Dual) { gauge = "d"; lb = 90; }
+        const double railHeight = Sim::RailFor(lb).height * 0.0254;
+        const char* tie = spec.gauge == Sim::GaugeKind::Narrow3ft ? "narrowwood"
+                        : spec.ties == Sim::TieKind::Concrete ? "concrete" : spec.ties == Sim::TieKind::Steel ? "steel" : "wood";
+        const char* tieMaterial = spec.ties == Sim::TieKind::Concrete ? "assets/materials/tieconcrete.azmaterial"
+                                : spec.ties == Sim::TieKind::Steel ? "assets/materials/tiesteel.azmaterial"
+                                : spec.weatheredTies ? "assets/materials/tiewoodold.azmaterial" : "assets/materials/tiewood.azmaterial";
+        static const char* ballastNames[] = {"granite", "traprock", "slag", "cinders", "dirt", "paved"};
+        const bool paved = spec.ballast == Sim::BallastKind::Paved;
+        const AZStd::string ballastMaterial = AZStd::string::format("assets/materials/ballast%s.azmaterial", ballastNames[int(spec.ballast)]);
+        // rail that sees few trains rusts on top: yards, spurs and branches in poor shape
+        const bool quiet = (spec.use == Sim::TrackUse::Yard || spec.use == Sim::TrackUse::Industry || spec.use == Sim::TrackUse::Branch) &&
+                           spec.condition < 0.6;
+        const char* railMaterial = quiet ? "assets/materials/trackrailsrusty.azmaterial" : "assets/materials/trackrails.azmaterial";
+
         auto onTrack = [&track](double distance)
         {
             const Sim::TrackPoint p = track.At(distance);
@@ -916,28 +978,109 @@ namespace IronHorizon
         while (s < to - 1.0)
         {
             const Sim::TrackPoint here = track.At(s);
-            const Sim::TrackPoint ahead = track.At(s + 30.0);
-            const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500) && s + 30.0 <= to;
-            const PanelKind& kind = Panels[straight ? 1 : 0];
-            const Sim::Vec3 a = here.position, b = track.At(s + kind.length).position;
+            const Sim::TrackPoint ahead = track.At(s + lengths[1]);
+            const bool straight = (here.radius == 0 || here.radius > 2500) && (ahead.radius == 0 || ahead.radius > 2500) && s + lengths[1] <= to;
+            const double length = lengths[straight ? 1 : 0];
+            const char size = straight ? 'l' : 's';
+            const Sim::Vec3 a = here.position, b = track.At(s + length).position;
             AZ::Transform tm = onTrack(s);
             tm.SetRotation(Frame(V(b - a), tm.GetBasisZ()));
-            using Part = AZStd::pair<const char*, const char*>;
-            const Part parts[3] = {Part(kind.rails, "assets/materials/trackrails.azmaterial"),
-                                   Part(kind.ties, "assets/materials/trackties.azmaterial"),
-                                   Part(kind.ballast, "assets/materials/trackballast.azmaterial")};
+            AZ::Transform low = tm;
+            low.SetTranslation(tm.GetTranslation() - tm.GetBasisZ() * float(railHeight));
+            auto model = [](const AZStd::string& name) { return AZStd::string::format("assets/models/trackkinds/%s/%s.fbx.azmodel", name.c_str(), name.c_str()); };
+            struct Part { AZStd::string model, material; bool lowered; };
+            AZStd::vector<Part> parts;
+            parts.push_back({model(AZStd::string::format("rails%s%d%c%c", gauge, lb, joints, size)), railMaterial, false});
+            if (paved)
+            {
+                parts.push_back({model(AZStd::string::format("paved%c%c", joints, size)), ballastMaterial, false});
+            }
+            else
+            {
+                parts.push_back({model(AZStd::string::format("ties%s%c%c", tie, joints, size)), tieMaterial, true});
+                parts.push_back({model(AZStd::string::format("fast%s%c%c", tie, joints, size)), "assets/materials/trackfastenings.azmaterial", true});
+                parts.push_back({model(AZStd::string::format("ballast%s%c%c", *gauge == 'n' ? "narrow" : "std", joints, size)), ballastMaterial, true});
+            }
             for (const Part& part : parts)
             {
-                if (AZ::Entity* e = Spawn("Track", part.first, part.second))
+                if (AZ::Entity* e = Spawn("Track", part.model.c_str(), part.material.c_str()))
                 {
-                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
-                    m_world.push_back(e);
+                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, part.lowered ? low : tm);
+                    out.push_back(e);
                 }
             }
-            s += kind.length;
+            s += length;
             ++count;
         }
-        AZ_Printf("IronHorizon", "Track: %d panels", count);
+        AZ_Printf("IronHorizon", "Track: %d panels of %s", count, Sim::Describe(spec).c_str());
+    }
+
+    void TestLineComponent::LayLine()
+    {
+        auto destroy = [](AZ::Entity* e)
+        {
+            if (e) AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
+        };
+        for (AZ::Entity* e : m_trackPieces) destroy(e);
+        m_trackPieces.clear();
+        // the main line in runs of one kind (where the plan's stretches change), then the sidings
+        const Sim::TrackSpline& main = m_track->Main();
+        AZStd::vector<double> cuts = {0.0, main.Length()};
+        for (const Sim::TrackStretch& st : m_plan.stretches)
+            for (double c : {st.from, st.to})
+                if (c > 0.0 && c < main.Length()) cuts.push_back(c);
+        AZStd::sort(cuts.begin(), cuts.end());
+        for (size_t i = 0; i + 1 < cuts.size(); ++i)
+        {
+            if (cuts[i + 1] - cuts[i] < 1.0) continue;
+            LayTrack(main, cuts[i], cuts[i + 1], m_plan.MainAt(0.5 * (cuts[i] + cuts[i + 1])), m_trackPieces);
+        }
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+        {
+            LayTrack(m_track->SidingTrack(i), 0, m_track->SidingTrack(i).Length(), m_plan.SidingSpec(i), m_trackPieces);
+        }
+        if (m_geometry) PostSpeedBoards();
+    }
+
+    void TestLineComponent::PostSpeedBoards()
+    {
+        // A speed board where each limit starts, for each way, on the engineer's right (Dec 4: the limits come from
+        // the track's class and its curves, Sim::PostedSpeeds; Tools/make_signs.py has a board for every 5 mph)
+        auto destroy = [](AZ::Entity* e)
+        {
+            if (e) AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
+        };
+        for (AZ::Entity* e : m_speedBoards) destroy(e);
+        m_speedBoards.clear();
+        auto place = [this](double metres, bool westbound, int mph)
+        {
+            const Sim::TrackPoint p = m_geometry->Main().At(AZ::GetClamp(metres, 0.0, m_geometry->Main().Length()));
+            AZ::Vector3 forward = V(p.forward);
+            forward.SetZ(0);
+            forward.Normalize();
+            if (westbound) forward = -forward;
+            const AZ::Vector3 right = forward.Cross(AZ::Vector3::CreateAxisZ()).GetNormalized();
+            const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(forward, AZ::Vector3::CreateAxisZ()),
+                V(p.position) + right * 3.6f - AZ::Vector3(0, 0, 0.2f));
+            const AZStd::pair<const char*, AZStd::string> parts[2] = {
+                {"assets/models/signs/speedboardpost/speedboardpost.fbx.azmodel", "assets/materials/signpost.azmaterial"},
+                {"assets/models/signs/speedboard/speedboard.fbx.azmodel", AZStd::string::format("assets/materials/speedboard%d.azmaterial", mph)}};
+            for (const auto& [model, material] : parts)
+            {
+                if (AZ::Entity* e = Spawn("Sign", model, material.c_str()))
+                {
+                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
+                    m_speedBoards.push_back(e);
+                }
+            }
+        };
+        for (size_t i = 0; i + 1 < m_zones.size(); ++i)
+        {
+            const double at = m_zones[i].to;
+            place(at, false, int(m_zones[i + 1].mph));   // eastbound: the limit it's coming into
+            place(at, true, int(m_zones[i].mph));        // westbound
+        }
+        AZ_Printf("IronHorizon", "Speed boards: %zu zones", m_zones.size());
     }
 
     void TestLineComponent::BuildSignals()
@@ -985,13 +1128,10 @@ namespace IronHorizon
         }
         AZ_Printf("IronHorizon", "Signals: %zu", m_signalViews.size());
         BuildIndustries();
-        // the lineside signs (Dec 4: "realism"; Tools/make_signs.py): a speed board on the right where each limit starts,
-        // for each way (the same limits the autopilot keeps, SpeedLimitMph), and a milepost every mile, numbered both
-        // ways
+        // the lineside signs (Dec 4: "realism"; Tools/make_signs.py): the speed boards (PostSpeedBoards), and a milepost
+        // every mile, numbered both ways
         {
             const double end = m_geometry->Length() / MetresPerMile;
-            struct Change { double mile; int west, east; };   // the limit on the west side, and on the east side
-            const Change changes[] = {{0.6, 20, 50}, {9.5, 50, 40}, {12.5, 40, 50}, {end - 0.6, 50, 20}};
             auto place = [&](double metres, bool westbound, float outward, const char* post, const char* postMat, const char* face,
                              const AZStd::string& faceMat)
             {
@@ -1013,15 +1153,8 @@ namespace IronHorizon
                     }
                 }
             };
-            int boards = 0, posts = 0;
-            for (const Change& c : changes)
-            {
-                place(c.mile * MetresPerMile, false, 3.6f, "assets/models/signs/speedboardpost/speedboardpost.fbx.azmodel", "assets/materials/signpost.azmaterial",
-                      "assets/models/signs/speedboard/speedboard.fbx.azmodel", AZStd::string::format("assets/materials/speedboard%d.azmaterial", c.east));
-                place(c.mile * MetresPerMile, true, 3.6f, "assets/models/signs/speedboardpost/speedboardpost.fbx.azmodel", "assets/materials/signpost.azmaterial",
-                      "assets/models/signs/speedboard/speedboard.fbx.azmodel", AZStd::string::format("assets/materials/speedboard%d.azmaterial", c.west));
-                boards += 2;
-            }
+            PostSpeedBoards();
+            int posts = 0;
             for (int mile = 0; mile <= int(end) && mile <= 25; ++mile)
             {
                 const AZStd::string mat = AZStd::string::format("assets/materials/milepost%d.azmaterial", mile);
@@ -1031,7 +1164,7 @@ namespace IronHorizon
                 place(mile * MetresPerMile, true, -4.2f, nullptr, "", "assets/models/signs/milepost/milepost.fbx.azmodel", mat);
                 ++posts;
             }
-            AZ_Printf("IronHorizon", "Signs: %d speed boards, %d mileposts", boards, posts);
+            AZ_Printf("IronHorizon", "Signs: %d mileposts", posts);
         }
     }
 
@@ -2390,6 +2523,12 @@ namespace IronHorizon
         case 3:   // Drive via: on along the line, to the speed limits and the signals, not stopping
         {
             double limit = SpeedLimitMph() / Mph;
+            // the timetable's rule: slow for a lower limit before it starts, keep to it till the rear is past it
+            {
+                const int dir = m_train->Speed() < -0.1 ? -1 : 1;
+                const double head = m_track->Locate(m_train->HeadPosition()).main, rear = m_track->Locate(m_train->TailPosition()).main;
+                if (m_railway->HeadPlace(m_playerMove).siding < 0) limit = AZ::GetMin(limit, Sim::AllowedMph(m_zones, head, rear, dir) / Mph);
+            }
             // water over the line (Dec 4; railroads' rule): through water near the rail head at 5 mph at most; water over
             // it, stop short and wait for it to go down
             if (m_forest)
@@ -2698,13 +2837,11 @@ namespace IronHorizon
 
     double TestLineComponent::SpeedLimitMph() const
     {
-        // the line's speed limits (Dec 3): 20 in the yards, 30 through a siding, 40 over the summit, 50 on the main
+        // the posted limit at the head (Dec 4: from the track itself, Sim::PostedSpeeds); in a siding, the siding's own
+        // track and its turnouts' diverging speed
         const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
-        if (at.siding >= 0) return 30.0;
-        const double mi = at.main / MetresPerMile, end = m_geometry->Length() / MetresPerMile;
-        if (mi < 0.6 || mi > end - 0.6) return 20.0;
-        if (mi > 9.5 && mi < 12.5) return 40.0;
-        return 50.0;
+        if (at.siding >= 0) return AZ::GetMin(Sim::TrackMaxMph(m_plan.SidingSpec(at.siding), false), Sim::TurnoutMph(m_plan.turnoutNumber));
+        return Sim::ZoneMph(m_zones, at.main);
     }
 
     void TestLineComponent::DrawHud()

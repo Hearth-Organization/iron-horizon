@@ -1,4 +1,5 @@
 #include "Track.h"
+#include "TrackKind.h"
 #include "TestLineData.h"
 
 #include <algorithm>
@@ -61,10 +62,11 @@ namespace IronHorizon::Sim
         {
             return 0;
         }
-        // Balanced cant for the design speed, capped at 6 in (0.1524 m) over the gauge, like US main lines.
-        const double balanced = std::atan(designSpeed * designSpeed / (9.81 * radius));
-        const double cap = std::asin(0.1524 / Gauge);
-        return std::min(balanced, cap);
+        // The superelevation a US railroad gives the curve for its design speed (TrackKind: balanced less 1.5 in, at
+        // most 6 in), over the rails' centres (59.4 in apart).
+        const double degree = DegreeOfCurve(radius / 0.3048);
+        const double inches = DesignElevationInches(degree, designSpeed * 2.23694);
+        return std::asin(inches * 0.0254 / 1.509);
     }
 
     TrackPoint TrackSpline::At(double distance) const

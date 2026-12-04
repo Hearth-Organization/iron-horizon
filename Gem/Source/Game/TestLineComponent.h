@@ -25,6 +25,7 @@
 #include "../Sim/Signals.h"
 #include "../Sim/Railway.h"
 #include "../Sim/Industry.h"
+#include "../Sim/LinePlan.h"
 #include "../Debug/GameBridge.h"
 #include "Content.h"
 #include "GroundPatch.h"
@@ -90,7 +91,11 @@ namespace IronHorizon
 
         AZ::Entity* Spawn(const char* name, const char* model, const char* material);
         void BuildWorld();
-        void LayTrack(const Sim::TrackSpline& track, double from, double to);
+        // Lays one track's panels from its kind (Sim::TrackSpec: rail, ties, fastenings, ballast) into `out`.
+        void LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec, AZStd::vector<AZ::Entity*>& out);
+        // Lays the whole line from m_plan, and posts its speed limits (taking up any track and boards laid before).
+        void LayLine();
+        void PostSpeedBoards();
         void BuildSignals();
         void ShowSignals();
         void ThrowNextSwitch();
@@ -203,6 +208,11 @@ namespace IronHorizon
         double m_easyBrake = 0;
 
         AZStd::vector<AZ::Entity*> m_world;
+        // the track's kinds stretch by stretch, and the speed limits they give (Dec 4: track kinds); laid and posted
+        // apart from the rest of the world so a stretch can be re-laid
+        Sim::LinePlan m_plan;
+        std::vector<Sim::SpeedZone> m_zones;
+        AZStd::vector<AZ::Entity*> m_trackPieces, m_speedBoards;
         AZ::Entity* m_lake = nullptr;   // the lake's water (its level follows Weather::Lake)
         float m_lakeShown = 0.0f;
         int m_lakeState = 0;   // 0 open water, 1 ice, 2 snow on the ice

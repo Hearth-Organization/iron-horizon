@@ -9,6 +9,8 @@
 #include "Sim/Cover.h"
 #include "Sim/Ponds.h"
 #include "Sim/Industry.h"
+#include "Sim/TrackKind.h"
+#include "Sim/LinePlan.h"
 
 #include <cmath>
 #include <cstdio>
@@ -880,6 +882,106 @@ int main()
             ++days;
         }
         Check(days > 60 && days < 1500, "a brim-full pond dries out over months of dry weather", days);
+    }
+
+    // Track kinds (Dec 4, the owner: "just as many types of track like trainz 22"): real US rules
+    {
+        Check(ClassMaxMph(4, false) == 60.0 && ClassMaxMph(4, true) == 80.0, "FRA Class 4: 60 mph freight, 80 passenger");
+        Check(ClassMaxMph(1, false) == 10.0 && ClassMaxMph(0, true) == 0.0, "Class 1 freight 10 mph; no passengers on excepted track");
+        Check(std::fabs(DegreeOfCurve(RadiusForDegree(6.0)) - 6.0) < 1e-6, "degree of curve and radius turn round");
+        Check(std::fabs(RadiusForDegree(1.0) - 5729.65) < 0.5, "a 1 degree curve is 5,730 ft radius (chord)", RadiusForDegree(1.0));
+        // our 300 m horseshoes: about a 5.8 degree curve; with 4 in of elevation and 3 in unbalance, about 41 mph
+        const double d = DegreeOfCurve(300.0 / 0.3048);
+        Check(d > 5.7 && d < 5.95, "300 m is about a 5.8 degree curve", d);
+        const double v = CurveMaxMph(d, 4.0);
+        Check(v > 39.0 && v < 43.0, "the horseshoe with 4 in elevation is good for about 41 mph", v);
+        Check(DesignElevationInches(1.0, 70.0) == 2.0, "a 1 degree curve at 70 mph gets 2 in (balanced 3.4 less 1.5)", DesignElevationInches(1.0, 70.0));
+        Check(DesignElevationInches(10.0, 80.0) == 6.0, "elevation stops at 6 in");
+        Check(SpiralLengthFt(4.0, 3.0, 40.0) >= 248.0, "a 4 in curve at 40 mph needs at least a 248 ft spiral", SpiralLengthFt(4.0, 3.0, 40.0));
+        TrackSpec yard = FindPreset("yard")->spec;
+        Check(TrackMaxMph(yard, false) == 10.0, "yard track is restricted speed, 10 mph");
+        Check(TrackMaxMph(FindPreset("modern-main")->spec, true) == 80.0, "a modern main (Class 4) is good for 80 passenger");
+        Check(RailFor(136).height > 7.2 && RailFor(90).height < 5.7, "136 lb rail stands 7 5/16 in, 90 lb 5 5/8 in");
+        Check(TrackPresets().size() >= 14, "at least 14 ready-made kinds of track", double(TrackPresets().size()));
+        // the ride: worn track lies far rougher than new, and never past the FRA limit for its class
+        TrackSpec good = FindPreset("modern-main")->spec, worn = good;
+        good.condition = 1.0;
+        worn.condition = 0.0;
+        double roughGood = 0, roughWorn = 0, worst = 0;
+        for (double x = 0; x < 5000.0; x += 1.0)
+        {
+            roughGood = std::max(roughGood, std::fabs(LieAt(good, x).verticalFt));
+            roughWorn = std::max(roughWorn, std::fabs(LieAt(worn, x).verticalFt));
+            worst = std::max(worst, std::fabs(LieAt(worn, x).verticalFt - LieAt(worn, x + 62.0).verticalFt * 0.5 - LieAt(worn, x - 62.0).verticalFt * 0.5) * 12.0);
+        }
+        Check(roughWorn > 3.0 * roughGood, "worn track lies at least 3 times rougher than freshly surfaced", roughWorn / roughGood);
+        Check(worst <= SurfaceLimitInches(4) * 1.05, "even worn out it stays inside the Class 4 surface limit (2 in in 62 ft)", worst);
+        // jointed rail clicks every 19.5 ft (staggered 39 ft rails); welded never
+        int clicks = 0, weldedClicks = 0;
+        bool was = false;
+        for (double x = 0; x < 390.0; x += 0.1)
+        {
+            const bool at = LieAt(FindPreset("1950s-main")->spec, x).atJoint;
+            if (at && !was) ++clicks;
+            was = at;
+            if (LieAt(good, x).atJoint) ++weldedClicks;
+        }
+        Check(clicks >= 20 && clicks <= 21, "390 ft of jointed rail: 20 joints under a wheel", clicks);
+        Check(weldedClicks == 0, "welded rail has no joints");
+        // wear: 30 million tons takes a modern main from 85% to about 55%; a weedy branch wears many times faster
+        const double after = Wear(FindPreset("modern-main")->spec, 30e6);
+        Check(after > 0.5 && after < 0.6, "30 million gross tons wears a modern main to about 55%", after);
+        TrackSpec weedy = FindPreset("weedy-branch")->spec;
+        Check((weedy.condition - Wear(weedy, 1e6)) > 8.0 * (0.85 - Wear(FindPreset("modern-main")->spec, 1e6)), "a weedy branch wears many times faster");
+        std::printf("     %s\n", Describe(FindPreset("1950s-main")->spec).c_str());
+    }
+
+    // The test line's speed limits, from its track and curves (no hand-written limits)
+    {
+        const TrackSpline main(TestLinePoints());
+        const LinePlan plan = TestLinePlan(main.Length(), TestLineSidings());
+        const std::vector<SpeedZone> zones = PostedSpeeds(main, plan, false);
+        double lo = 1e9, hi = 0, shortestInside = 1e9;
+        for (size_t i = 0; i < zones.size(); ++i)
+        {
+            lo = std::min(lo, zones[i].mph);
+            hi = std::max(hi, zones[i].mph);
+            if (i > 0 && i + 1 < zones.size()) shortestInside = std::min(shortestInside, zones[i].to - zones[i].from);
+            std::printf("     %5.2f - %5.2f mi: %.0f mph\n", zones[i].from / 1609.344, zones[i].to / 1609.344, zones[i].mph);
+        }
+        Check(ZoneMph(zones, 100.0) == 10.0, "the yard is 10 mph");
+        Check(hi == 60.0, "the open main is Class 4 freight speed, 60 mph", hi);
+        Check(lo == 10.0, "nothing slower than the yards", lo);
+        Check(zones.size() >= 5 && zones.size() <= 30, "a timetable's worth of zones, not hundreds", double(zones.size()));
+        Check(shortestInside >= 0.4 * 1609.344 - 1.0 || zones.size() <= 2, "no posted zone shorter than 0.4 mi", shortestInside / 1609.344);
+        // the 300 m horseshoes (5.8 degrees) are elevated 5 in for 40 mph: good for 44, posted 40
+        bool horseshoe40 = false;
+        for (double s = 0; s < main.Length(); s += 50.0)
+        {
+            const TrackPoint p = main.At(s);
+            if (p.radius > 0 && p.radius < 320.0)
+            {
+                horseshoe40 = horseshoe40 || ZoneMph(zones, s) == 40.0;
+                Check(ZoneMph(zones, s) <= 40.0, "never faster than 40 on a horseshoe");
+                const double inches = std::sin(std::fabs(p.bank)) * 1.509 / 0.0254;
+                Check(inches > 4.5 && inches <= 6.0, "a horseshoe is elevated about 5 in", inches);
+                break;
+            }
+        }
+        Check(horseshoe40, "a horseshoe is posted 40 mph");
+        // AREMA spirals: the line's 150 m easements are long enough for its tightest curves at their posted speed
+        const double degree = DegreeOfCurve(300.0 / 0.3048), ea = DesignElevationInches(degree, 40.0);
+        const double eu = std::max(0.0, 0.0007 * degree * 40.0 * 40.0 - ea);
+        Check(150.0 / 0.3048 >= SpiralLengthFt(ea, eu, 40.0), "150 m easements meet AREMA for the 5.8 degree curves", SpiralLengthFt(ea, eu, 40.0));
+        // the timetable rule: a train slows for a lower limit before reaching it, and keeps to it until its rear clears
+        const std::vector<SpeedZone> test = {{0, 3000, 60}, {3000, 5000, 40}, {5000, 9000, 60}};
+        Check(AllowedMph(test, 1000, 0, 1) == 60.0, "far from the curve: 60");
+        const double near = AllowedMph(test, 2700, 1700, 1);
+        Check(near > 40.0 && near < 45.0, "300 m short of a 40: braking down to it", near);
+        Check(AllowedMph(test, 5300, 4500, 1) == 40.0, "head past the end, rear still in it: 40");
+        Check(AllowedMph(test, 6000, 5200, 1) == 60.0, "rear clear: back to 60");
+        Check(AllowedMph(test, 4900, 5700, -1) == 40.0, "westbound in the 40 too");
+        Check(TurnoutMph(10) == 20.0 && TurnoutMph(20) == 40.0, "No. 10 turnout 20 mph, No. 20 40 mph");
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);

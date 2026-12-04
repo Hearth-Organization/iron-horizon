@@ -27,6 +27,10 @@ set(FILES
     Source/Render/Sky.cpp
     Source/Render/Sky.h
     Source/Sim/Track.cpp
+    Source/Sim/TrackKind.h
+    Source/Sim/TrackKind.cpp
+    Source/Sim/LinePlan.h
+    Source/Sim/LinePlan.cpp
     Source/Sim/Ground.cpp
     Source/Sim/Ground.h
     Source/Sim/Industry.cpp
