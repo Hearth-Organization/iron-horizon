@@ -1866,6 +1866,7 @@ namespace IronHorizon
                     m_lakeState = state;
                 }
             }
+            if (m_lakeState == 0) UpdateLakeSurface(float(dt));
         }
         // snow on the track (Dec 4): it builds up on the track bed as everywhere, and the lead unit ploughs it off as it
         // goes; then it builds up again behind. The train feels what's lying where each car stands (Sim::Train).
@@ -2454,6 +2455,55 @@ namespace IronHorizon
             if (stopped) finish("Stopped", 0.0);
             return stopHere(0.6);
         }
+    }
+
+    void TestLineComponent::UpdateLakeSurface(float dt)
+    {
+        // Real lake water by the weather: in a calm it's a mirror (the hills and sky in it); a breeze roughens it into
+        // small waves that run downwind (short wind waves move ~1-3 ft a second, faster as the wind rises) and dull
+        // the reflections; rain pocks the whole surface with rings. Waves move in real time (not the weather's
+        // quickened clock). Sent ~20 times a second.
+        const float wind = m_sky.Wind(), rain = m_sky.Rain();
+        const float dir = m_sky.WindDirection();
+        const float ux = std::cos(dir), uy = std::sin(dir);
+        const float breeze = AZ::GetClamp(wind / 15.0f, 0.0f, 1.0f);
+        // the drift of the long ripples (their tile repeats every 4.6 m) and the fine ones (0.79 m, turned 37 degrees)
+        const float bigSpeed = 0.25f + 0.11f * wind, fineSpeed = 0.12f + 0.05f * wind;   // m/s
+        m_lakeWave[0] += ux * bigSpeed * dt / 4.625f;
+        m_lakeWave[1] += uy * bigSpeed * dt / 4.625f;
+        const float c37 = 0.7986f, s37 = 0.6018f;
+        m_lakeWave[2] += (ux * c37 + uy * s37) * fineSpeed * dt / 0.7875f;
+        m_lakeWave[3] += (-ux * s37 + uy * c37) * fineSpeed * dt / 0.7875f;
+        for (float& w : m_lakeWave) w -= std::floor(w);
+        m_lakeWaveTime += dt;
+        const float calm = breeze + rain;
+        if (m_lakeWaveTime < 0.05f && std::fabs(calm - m_lakeCalm) < 0.02f) return;
+        m_lakeWaveTime = 0;
+        m_lakeCalm = calm;
+        AZ::Data::AssetId id;
+        AZ::Data::AssetCatalogRequestBus::BroadcastResult(id, &AZ::Data::AssetCatalogRequests::GetAssetIdByPath,
+            "assets/materials/lakewater.azmaterial", AZ::Data::s_invalidAssetType, false);
+        if (!id.IsValid()) return;
+        auto asset = AZ::Data::AssetManager::Instance().FindAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad);
+        if (!asset.IsReady()) return;
+        auto mat = AZ::RPI::Material::FindOrCreate(asset);   // the instance the lake draws with
+        if (!mat) return;
+        auto set = [&](const char* name, float v)
+        {
+            const auto i = mat->FindPropertyIndex(AZ::Name(name));
+            if (i.IsValid()) mat->SetPropertyValue(i, v);
+        };
+        set("uv.offsetU", m_lakeWave[0]);
+        set("uv.offsetV", m_lakeWave[1]);
+        set("detailUV.offsetU", m_lakeWave[2]);   // (the detail layer's own UV group, by either of its names)
+        set("detailUV.offsetV", m_lakeWave[3]);
+        set("detailLayerGroup.detailUV.offsetU", m_lakeWave[2]);
+        set("detailLayerGroup.detailUV.offsetV", m_lakeWave[3]);
+        // calm: glassy; a fresh breeze (~15 mph): choppy, the reflections broken up; a gale: rough and grey
+        set("normal.factor", AZ::GetMin(0.08f + 0.6f * breeze + 0.15f * rain, 0.9f));
+        set("detailLayerGroup.normalDetailStrength", AZ::GetMin(0.25f + 0.55f * breeze + 0.9f * rain, 1.6f));
+        set("roughness.factor", AZ::GetMin(0.02f + 0.09f * breeze + 0.12f * rain, 0.25f));
+        mat->Compile();
     }
 
     void TestLineComponent::ApplyGraphics()
