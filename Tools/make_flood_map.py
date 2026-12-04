@@ -171,7 +171,7 @@ samples[0] = track[~in_tunnel]
 T = np.concatenate(samples)
 ti = np.clip(((T[:, 0] - ox) / cell).astype(int), 0, N - 1); tj = np.clip(((T[:, 1] - oy) / cell).astype(int), 0, N - 1)
 # the lowest drainage level within ~15 m either side (the line crosses gullies on culverts and bridges)
-low = ndimage.minimum_filter(np.where(lake, 1e9, drain_z), size=7)
+low = drain_z   # the same spot the flood water drawn there reads (the shader), so what you see is what the train feels
 with open(ROOT / "Assets/World/track_water.bin", "wb") as f:
     f.write(b"IHTW"); f.write(struct.pack("<ii", 1, len(T)))
     for k in range(len(T)):

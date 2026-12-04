@@ -71,6 +71,11 @@ namespace IronHorizon::Sim
         //! a diesel's traction motors sit low: railroads stop trains once water's over ~3 in above the rail head (the
         //! motors flash over); a steam engine's ash pan and fire go out somewhat deeper.
         std::function<double(const Vec3& railHead)> waterOverRail;
+        //! Snow lying on the track bed at a distance along the train's track (m; Dec 4: snow builds up with no limit
+        //! while it snows). The lead unit has to shove it aside: it packs ahead of the pilot and pushes back harder the
+        //! deeper it is (a few inches is nothing, 3 ft slows a freight, a 10 ft drift stops it); snow on the rail
+        //! head is crushed to ice under the wheels and halves the grip. Cars behind run in the cut the lead made.
+        std::function<double(double position)> snowOnTrack;
     };
     //! water over the rail head that stops a diesel's traction motors (about 3 in), and a steam engine's fire (about 8 in)
     constexpr double DieselWaterLimit = 0.076, SteamWaterLimit = 0.20;
@@ -84,6 +89,7 @@ namespace IronHorizon::Sim
             bool isLocomotive = false;
             double water = -1;        // m of water over the rail head where it stands (negative: clear)
             bool drowned = false;     // a locomotive in too deep: its motors (or fire) are out
+            double snow = 0;          // m of snow on the track bed where it stands
             LocomotiveSpec loco;
             std::shared_ptr<SteamEngine> steam;  // a steam locomotive's boiler and cylinders (null on a diesel)
             bool isTender = false;

@@ -1729,7 +1729,35 @@ namespace IronHorizon
         }
         // the weather: the sky follows it, the rails get wet, the rain or snow falls round the camera
         if (m_sky.Update(dt)) m_skyDirty = true;
-        if (m_forest) m_forest->SetSnow(m_sky.SnowDepth(), 1.0f);
+        // snow on the track (Dec 4): it builds up on the track bed as everywhere, and the lead unit ploughs it off as it
+        // goes; then it builds up again behind. The train feels what's lying where each car stands (Sim::Train).
+        {
+            const size_t segments = size_t(m_track->Length() / 10.0) + 1;
+            if (m_trackSnow.size() != segments) m_trackSnow.assign(segments, m_sky.SnowDepth());
+            const float depth = m_sky.SnowDepth();
+            const float fell = AZStd::max(0.0f, depth - m_trackSnowWas);
+            for (float& t : m_trackSnow) t = AZStd::min(t + fell, depth);   // falls as everywhere; melts as everywhere
+            m_trackSnowWas = depth;
+            auto plough = [&](const Sim::Train& train)
+            {
+                const double a = AZStd::min(train.HeadPosition(), train.TailPosition()), b = AZStd::max(train.HeadPosition(), train.TailPosition());
+                for (size_t k = size_t(AZStd::max(0.0, a / 10.0)); k < segments && k * 10.0 <= b + 10.0; ++k) m_trackSnow[k] = 0.0f;
+            };
+            plough(*m_train);
+            if (m_ai) plough(*m_ai);
+            auto* snow = &m_trackSnow;
+            m_weather.snowOnTrack = [snow](double s) { const size_t k = size_t(AZStd::max(0.0, s / 10.0)); return k < snow->size() ? double((*snow)[k]) : 0.0; };
+            // and the track bed drawn as the snow lies on it near the camera
+            float track = 1.0f;
+            if (depth > 0.004f)
+            {
+                // the nearest spot of the line to the camera, near enough (the train's own spot, or where the lineside shot looks)
+                const double s = m_view == View::Lineside && m_linesideAt >= 0 ? m_linesideAt : m_train->HeadPosition();
+                const size_t k = size_t(AZStd::max(0.0, s / 10.0));
+                track = k < segments ? m_trackSnow[k] / depth : 1.0f;
+            }
+            if (m_forest) m_forest->SetSnow(depth, track);
+        }
         // the water: the sun dries it (higher sun, more; less in winter), the flood water and the lake follow it
         {
             const double d = std::fmod(m_day, 365.0);
@@ -1832,7 +1860,9 @@ namespace IronHorizon
             {
                 // cab, chase, low beside the line (the train runs past), chase, high on the bank looking down
                 struct Shot { View view; float side, height; };
-                static const Shot shots[] = {{View::Chase, 0, 0}, {View::Lineside, 6.5f, 1.6f}, {View::Chase, 0, 0}, {View::Lineside, 28.0f, 14.0f}};
+                // (the high shot stays inside the cleared right of way, ~50 ft each side: the woods start ~65 ft out; Dec 4,
+                // a shot at 90 ft out put the camera inside a tree)
+                static const Shot shots[] = {{View::Chase, 0, 0}, {View::Lineside, 6.5f, 1.6f}, {View::Chase, 0, 0}, {View::Lineside, 15.0f, 9.0f}};
                 const Shot& shot = shots[m_tourStep++ % 4];
                 m_view = shot.view;
                 m_lookYaw = 0;

@@ -177,6 +177,7 @@ namespace IronHorizon::Sim
         const double kmh = std::fabs(car.speed) * 3.6;
         double mu = (car.isLocomotive ? car.loco.adhesionFactor : 0.9) * (0.161 + 7.5 / (kmh + 44.0));
         if (weather.wetRail) mu *= 0.65;
+        if (car.snow > 0.15) mu *= 0.55;   // snow over the rail head, crushed to ice under the wheels
         if (controls.sand) mu = std::min(mu * 1.15 + 0.01, 0.36);
         return mu;
     }
@@ -304,6 +305,19 @@ namespace IronHorizon::Sim
             {
                 const double degreeOfCurve = 1746.4 / at.radius;  // degrees per 100 ft chord
                 resist += 0.0004 * weight * degreeOfCurve;
+            }
+            // Snow on the track: the lead unit packs it ahead and shoves it aside. The pressure it takes to pack snow
+            // (~25 kPa fresh) grows as it piles deeper ahead of the pilot, over the ~10 ft the pilot and trucks meet,
+            // plus the snow's own momentum flung aside; the cars behind run in the cut the lead made
+            car.snow = weather.snowOnTrack ? std::max(0.0, weather.snowOnTrack(car.position)) : 0.0;
+            if (i == 0 && car.snow > 0.18)
+            {
+                const double h = car.snow - 0.18;   // above the rail heads (the flanges cut what's below)
+                resist += 25.0e3 * (1.0 + h) * 3.0 * h + 0.5 * 150.0 * 3.0 * h * v * v;
+            }
+            else if (car.snow > 0.02)
+            {
+                resist += 600.0 * std::min(car.snow, 0.3) * car.spec.axles;   // the flanges ploughing the packed cut
             }
             // Water over the line: it pushes on the wheels, trucks and underframe standing in it (drag, 1/2 rho Cd A v^2,
             // A = about 10 ft wide by the depth from the ballast's top, the rail standing ~7 in above it); the car ahead

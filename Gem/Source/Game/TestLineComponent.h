@@ -174,6 +174,8 @@ namespace IronHorizon
         AZStd::vector<SignalView> m_signalViews;
         Sim::Controls m_controls;
         Sim::Weather m_weather;
+        AZStd::vector<float> m_trackSnow;    // m of snow on the track bed, every 10 m along the line (ploughed by trains)
+        float m_trackSnowWas = 0.0f;
         Weather m_sky;
         AZ::Vector3 m_lastEye = AZ::Vector3::CreateZero();   // sunny, cloudy, fog, rain, storm, snow (ih_weather)
         Sim::EasyDriver m_easy;

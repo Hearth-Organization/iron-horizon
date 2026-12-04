@@ -629,6 +629,37 @@ int main()
               deep.HeadPosition());
     }
 
+    // ---- Snow on the track (Dec 4) ----
+    {
+        // two diesels and 20 loaded cars at 30 mph into a stretch of snow from 1,500 m on
+        auto into = [&](double depth)
+        {
+            TrackSpline flat({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
+            Train train(flat);
+            train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+            train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+            for (int c = 0; c < 20; ++c) train.AddCar(Boxcar(true));
+            train.PlaceAt(1000);
+            train.SetSpeed(13.4);
+            Weather w;
+            w.snowOnTrack = [depth](double s) { return s > 1500 ? depth : 0.0; };
+            Controls c;
+            c.reverser = Reverser::Forward;
+            c.throttle = 8;
+            double t = 0;
+            while (t < 600 && train.HeadPosition() < 4000)
+            {
+                train.Step(0.05, c, w);
+                t += 0.05;
+            }
+            return train;
+        };
+        const Train dusting = into(0.1), deep = into(0.9), drift = into(3.0);
+        Check(dusting.HeadPosition() >= 4000, "4 in of snow: no trouble", dusting.HeadPosition());
+        Check(deep.HeadPosition() >= 4000 && Mph(deep.Speed()) < Mph(dusting.Speed()) - 5, "3 ft of snow: it gets through, slower (mph)", Mph(deep.Speed()));
+        Check(drift.HeadPosition() < 4000 && drift.Speed() < 0.5, "a 10 ft drift stops it (m in)", drift.HeadPosition() - 1500);
+    }
+
     // ---- Erosion: running water carries the ground away (Dec 4) ----
     {
         // a 10 m ramp at 1 in 5 of the given material on bedrock, open at its foot, in an inch-an-hour storm for a

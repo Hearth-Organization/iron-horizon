@@ -322,7 +322,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         bool onMap = IH_GrassMap(root, params, ground, grow, mown);
         float drift = 0.7 + 0.3 * sin(root.x * 0.11 + sin(root.y * 0.07) * 2.0) * cos(root.y * 0.09 - root.x * 0.03);
         float depth = params.m_snowDepth * drift;
-        if (mown < 0.05) depth = min(depth, 0.09) * params.m_snowTrack;   // the track bed
+        if (mown < 0.05) depth *= params.m_snowTrack;   // the track bed: as deep as everywhere till a train ploughs it
         float dist = IH_Oval(root, params);
         depth *= saturate((params.m_windFadeEnd - dist) / max(params.m_windFadeLength, 0.1));
         // shells sit a hair below the ground where there's no snow yet (the ground shows through cleanly)
