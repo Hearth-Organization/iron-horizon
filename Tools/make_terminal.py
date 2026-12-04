@@ -68,12 +68,13 @@ def pit():
     segs = 72
     for i in range(segs):
         a0, a1 = math.tau * i / segs, math.tau * (i + 1) / segs
-        wall_between(m, polar(PIT_R + 0.3, a0, 0), polar(PIT_R + 0.3, a1, 0), -1.6, -0.12, 0.6)    # ring wall
+        # (the pit is shallow here: its floor just over the terrace's ground, which is 0.75 m under the rails)
+        wall_between(m, polar(PIT_R + 0.3, a0, 0), polar(PIT_R + 0.3, a1, 0), -1.2, -0.12, 0.6)    # ring wall
         wall_between(m, polar(PIT_R + 0.45, a0, 0), polar(PIT_R + 0.45, a1, 0), -0.12, -0.02, 0.9)  # coping
-        # the floor: a ring of quads down in the pit
-        m.quad(polar(0.0, a0, -1.6), polar(PIT_R, a0, -1.6), polar(PIT_R, a1, -1.6), polar(0.0, a1, -1.6))
-        wall_between(m, polar(TT_R - 0.6, a0, 0), polar(TT_R - 0.6, a1, 0), -1.6, -1.35, 0.15)      # circle rail
-    m.cylinder_z(0.0, 0.0, -1.6, -0.9, 1.3, 24)                                                   # pivot pier
+        # the floor: a ring of quads in the pit, a hair above the ground
+        m.quad(polar(0.0, a0, -0.72), polar(PIT_R, a0, -0.72), polar(PIT_R, a1, -0.72), polar(0.0, a1, -0.72))
+        wall_between(m, polar(TT_R - 0.6, a0, 0), polar(TT_R - 0.6, a1, 0), -0.72, -0.55, 0.15)     # circle rail
+    m.cylinder_z(0.0, 0.0, -0.72, -0.62, 1.3, 24)                                                 # pivot pier
     m.save("Terminal", "TurntablePit")
 
 
@@ -86,8 +87,8 @@ def bridge():
         for k in range(n):
             x0 = -TT_R + 2 * TT_R * k / n
             x1 = -TT_R + 2 * TT_R * (k + 1) / n
-            d0 = 0.7 + 0.85 * (1 - (x0 / TT_R) ** 2)
-            d1 = 0.7 + 0.85 * (1 - (x1 / TT_R) ** 2)
+            d0 = 0.2 + 0.0 * (1 - (x0 / TT_R) ** 2)       # shallow girders over the shallow pit
+            d1 = 0.2 + 0.0 * (1 - (x1 / TT_R) ** 2)
             d = min(d0, d1)
             m.box(x0, x1, y - 0.012, y + 0.012, top - d, top)                    # web
             m.box(x0, x1, y - 0.22, y + 0.22, top - 0.03, top)                    # top flange
@@ -96,10 +97,10 @@ def bridge():
     for x in np.arange(-TT_R + 0.3, TT_R - 0.2, 14 * IN):                       # ties
         m.box(x - 0.11, x + 0.11, -1.4, 1.4, top, top + 0.3)
     for x in (-TT_R + 0.4, TT_R - 0.4):                                           # end trucks over the circle rail
-        m.box(x - 0.35, x + 0.35, -1.3, 1.3, -1.35, top - 0.6)
+        m.box(x - 0.35, x + 0.35, -1.3, 1.3, -0.45, top - 0.2)
         for y in (-0.9, 0.9):
-            m.cylinder_y(x, -1.15, y - 0.08, y + 0.08, 0.2, 14)
-    m.box(-0.8, 0.8, -1.2, 1.2, -1.0, top - 1.5)                                  # pivot bearing
+            m.cylinder_y(x, -0.45, y - 0.08, y + 0.08, 0.1, 14)
+    m.box(-0.8, 0.8, -1.2, 1.2, -0.62, top - 0.2)                                 # pivot bearing
     # the operator's cab on the end, off to the right
     cx = TT_R - 3.0
     m.box(cx - 1.1, cx + 1.1, -3.4, -1.5, top, top + 0.1)                         # its platform
