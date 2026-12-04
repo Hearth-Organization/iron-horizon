@@ -217,6 +217,79 @@
                         }
                     },
                     {
+                        "name": "grassFadeIn",
+                        "displayName": "GPU grass fade in",
+                        "description": "GPU grass: oval metres where this detail level starts coming in (0: from the camera)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassFadeIn"
+                        }
+                    },
+                    {
+                        "name": "grassFadeInLength",
+                        "displayName": "GPU grass fade in length",
+                        "description": "GPU grass: metres over which it comes in",
+                        "type": "Float",
+                        "defaultValue": 15.0,
+                        "min": 0.1,
+                        "max": 200.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassFadeInLength"
+                        }
+                    },
+                    {
+                        "name": "grassLive",
+                        "displayName": "GPU grass live map",
+                        "description": "Set by the game: how much of the grass is left round the camera (dug, trampled)",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassLive"
+                        }
+                    },
+                    {
+                        "name": "grassLiveMin",
+                        "displayName": "GPU grass live map min corner",
+                        "type": "Vector2",
+                        "defaultValue": [
+                            0.0,
+                            0.0
+                        ],
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassLiveMin"
+                        }
+                    },
+                    {
+                        "name": "grassLiveSize",
+                        "displayName": "GPU grass live map size",
+                        "type": "Float",
+                        "defaultValue": 1.0,
+                        "min": 1.0,
+                        "max": 100000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassLiveSize"
+                        }
+                    },
+                    {
+                        "name": "grassLiveOn",
+                        "displayName": "GPU grass live map on",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_grassLiveOn"
+                        }
+                    },
+                    {
                         "name": "grassMap",
                         "displayName": "GPU grass map",
                         "description": "Tools/make_grass_map.py: R height, G grass, B mowing",

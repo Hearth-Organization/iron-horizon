@@ -173,13 +173,16 @@ def tiles():
 
 def gpu_materials():
     info = json.load(open(mw.ROOT / "Assets" / "World" / "grass_map.json"))
-    fades = {"Near": (0.0, 15.0), "Mid": (0.0, 15.0), "Far": (130.0, 30.0)}   # only the far ring fades out (an oval: farther ahead)
+    # each detail level hands over to the next across a 15 m band, a tuft at a time (Forest::m_gpuNear/Mid/Far are the
+    # band starts); the far ring fades out over its last 30 m. In oval metres (farther ahead).
+    fades = {"Near": (0.0, 15.0, 60.0, 15.0), "Mid": (45.0, 15.0, 110.0, 15.0), "Far": (95.0, 15.0, 160.0, 30.0)}   # fade in start, length, fade out end, length
     for season, col in SEASON_COLOURS.items():
         for name, (cell, _, _, _) in TILE_LODS.items():
-            end, length = fades[name]
+            fin, finlen, end, length = fades[name]
             mw.material(f"GrassGpu{season}{name}", "grass_blade.png", col, rough=0.9,
                         extra={"general.doubleSided": True, "specularF0.factor": 0.12, "wind.bend": 0.25, "wind.flutter": 0.015,
                                "wind.fadeEnd": end, "wind.fadeLength": length, "wind.grassCell": cell,
+                               "wind.grassFadeIn": fin, "wind.grassFadeInLength": finlen,
                                "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
                                "wind.grassMapMin": info["min"], "wind.grassMapSize": info["size"],
                                "wind.grassHeights": [info["height_min"], info["height_max"]]},

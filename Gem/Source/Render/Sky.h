@@ -21,6 +21,9 @@ namespace IronHorizon::Sky
     //! The haze by eye (ih_haze): its density (below 0: the level's own), and the top of the layer it fills in metres
     //! (0: no layer, it fills all the air, the sky included; 700 by default).
     void TuneHaze(float density, float top);
+    //! The weather (Game/Weather): cloud cover and fog, 0..1 each. Cloud dims and greys the sun, hides its disc, darkens
+    //! the sky and thickens the haze; fog fills all the air. Applied at the next Apply.
+    void SetWeather(float cloud, float fog);
     //! The sun's height above the horizon at that hour, in degrees (below zero at night).
     double SunElevation(double hours);
 } // namespace IronHorizon::Sky

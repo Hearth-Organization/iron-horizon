@@ -6,6 +6,8 @@
 #include <Atom/Feature/Decals/DecalFeatureProcessorInterface.h>
 #include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Material/Material.h>
+#include <Atom/RPI.Public/Image/StreamingImage.h>
+#include <AzCore/Math/Vector2.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <AzCore/Math/Vector3.h>
@@ -136,6 +138,16 @@ namespace IronHorizon
         float Oval(float x, float y, const AZ::Vector3& camera) const;
         void UpdateGpuGrass(const AZ::Vector3& camera);
         void ClearCpuGrass();
+        // The living ground round the camera for the GPU grass (Dec 4): a 256 m square, half a metre a texel, of how
+        // much grass is left (dug, trampled; it grows back), remade when the camera has gone 64 m or the ground changed.
+        // The start of the shared ground map (snow depth and packed snow come next).
+        static constexpr int LiveTexels = 512;
+        static constexpr float LiveSize = 256.0f;
+        AZ::Data::Instance<AZ::RPI::StreamingImage> m_liveImage;
+        AZ::Vector3 m_liveCentre = AZ::Vector3(1e9f, 1e9f, 0.0f);
+        bool m_liveDirty = true;
+        double m_liveDay = -1.0;
+        void UpdateLive(const AZ::Vector3& camera);
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats

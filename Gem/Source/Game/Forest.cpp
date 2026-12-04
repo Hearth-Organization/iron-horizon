@@ -2,6 +2,9 @@
 #include "../Sim/Cover.cpp"   // (in the game build here, so its build list stays as it is)
 
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
+#include <Atom/RPI.Public/Image/StreamingImagePool.h>
+#include <Atom/RPI.Public/Image/ImageSystemInterface.h>
+#include <Atom/RPI.Public/Image/StreamingImage.h>
 #include <Atom/RPI.Reflect/Model/ModelAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelLodAsset.h>
 #include <Atom/RPI.Reflect/Buffer/BufferAsset.h>
@@ -1049,6 +1052,7 @@ namespace IronHorizon
             {
                 if (!m_gpuOn) { ClearCpuGrass(); m_gpuOn = true; }
                 UpdateGpuGrass(camera);
+                UpdateLive(camera);
             }
             else
             {
@@ -1838,6 +1842,69 @@ namespace IronHorizon
         m_grassBusy.clear();
     }
 
+    void Forest::UpdateLive(const AZ::Vector3& camera)
+    {
+        if (!m_cover.HasBase()) return;
+        if (!m_cover.TakeChanges().empty()) m_liveDirty = true;
+        if (std::fabs(m_cover.Day() - m_liveDay) > 0.25) m_liveDirty = true;   // grass growing back
+        const float moved = AZ::Vector2(camera.GetX() - m_liveCentre.GetX(), camera.GetY() - m_liveCentre.GetY()).GetLength();
+        if (!m_liveDirty && moved < LiveSize * 0.25f) return;
+        // centred on the camera, on a whole texel so the picture doesn't swim
+        const float texel = LiveSize / LiveTexels;
+        const float x0 = std::floor((camera.GetX() - LiveSize * 0.5f) / texel) * texel;
+        const float y0 = std::floor((camera.GetY() - LiveSize * 0.5f) / texel) * texel;
+        AZStd::vector<uint8_t> data(size_t(LiveTexels) * LiveTexels, 255);
+        // only where the ground has been changed (most of it hasn't): in blocks of 16 texels
+        constexpr int Block = 16;
+        for (int bj = 0; bj < LiveTexels; bj += Block)
+        {
+            for (int bi = 0; bi < LiveTexels; bi += Block)
+            {
+                const double bx0 = x0 + bi * texel, by0 = y0 + bj * texel;
+                if (!m_cover.AnyPatchIn(bx0, by0, bx0 + Block * texel, by0 + Block * texel)) continue;
+                for (int j = bj; j < bj + Block; ++j)
+                {
+                    for (int i = bi; i < bi + Block; ++i)
+                    {
+                        const double x = x0 + (i + 0.5) * texel, y = y0 + (j + 0.5) * texel;
+                        const double base = m_cover.Potential(x, y);
+                        const double now = m_cover.Grass(x, y);
+                        const double left = base > 0.01 ? AZ::GetClamp(now / base, 0.0, 1.0) : 1.0;
+                        data[size_t(j) * LiveTexels + i] = uint8_t(std::lround(left * 255.0));
+                    }
+                }
+            }
+        }
+        auto* images = AZ::RPI::ImageSystemInterface::Get();
+        if (!images) return;
+        const auto& pool = images->GetSystemStreamingPool();
+        if (!pool) return;
+        m_liveImage = AZ::RPI::StreamingImage::CreateFromCpuData(*pool, AZ::RHI::ImageDimension::Image2D,
+            AZ::RHI::Size(LiveTexels, LiveTexels, 1), AZ::RHI::Format::R8_UNORM, data.data(), data.size());
+        if (!m_liveImage) return;
+        m_liveCentre = camera;
+        m_liveDirty = false;
+        m_liveDay = m_cover.Day();
+        for (int s = 0; s < Seasons; ++s)
+        {
+            for (int l = 0; l < GpuLods; ++l)
+            {
+                const auto& mat = m_tileMaterial[s][l];
+                if (!mat) continue;
+                const auto map = mat->FindPropertyIndex(AZ::Name("wind.grassLive"));
+                const auto lo = mat->FindPropertyIndex(AZ::Name("wind.grassLiveMin"));
+                const auto size = mat->FindPropertyIndex(AZ::Name("wind.grassLiveSize"));
+                const auto on = mat->FindPropertyIndex(AZ::Name("wind.grassLiveOn"));
+                if (!map.IsValid() || !lo.IsValid() || !size.IsValid() || !on.IsValid()) continue;
+                mat->SetPropertyValue(map, AZ::Data::Instance<AZ::RPI::Image>(m_liveImage));
+                mat->SetPropertyValue(lo, AZ::Vector2(x0, y0));
+                mat->SetPropertyValue(size, LiveSize);
+                mat->SetPropertyValue(on, 1.0f);
+                mat->Compile();
+            }
+        }
+    }
+
     void Forest::UpdateGpuGrass(const AZ::Vector3& camera)
     {
         // the old clumps still standing go a few hundred a frame (out of sight)
@@ -1849,33 +1916,41 @@ namespace IronHorizon
         }
         const float stretch = AZStd::max(m_grassAhead.GetZ(), 1.0f);
         const int cx = int(std::floor(camera.GetX() / GpuTileSize)), cy = int(std::floor(camera.GetY() / GpuTileSize));
-        const int r = int(std::ceil(m_gpuFar * stretch / GpuTileSize)) + 1;
+        // each detail level covers its own band of the oval, overlapping the next by the handover band (the grass
+        // materials hand over a tuft at a time across it, Tools/make_grass.py): near to m_gpuNear + 15, middle from
+        // m_gpuNear to m_gpuMid + 15, far from m_gpuMid to m_gpuFar + 30. A tile is laid for every level whose band it
+        // touches, so through the handover both stand (a key per level and place)
+        const float band = 15.0f;
+        const float from[GpuLods] = {-1.0f, m_gpuNear, m_gpuMid};
+        const float to[GpuLods] = {m_gpuNear + band, m_gpuMid + band, m_gpuFar + 2.0f * band};
+        const int r = int(std::ceil(to[GpuLods - 1] * stretch / GpuTileSize)) + 1;
         const float halfDiagonal = GpuTileSize * 0.7072f;
-        struct Want { float d; int64_t key; int tx, ty, lod; };
+        struct Want { float d; int64_t key; int tx, ty, lod; bool add; };
         AZStd::vector<Want> changes;
+        const auto keyOf = [](int lod, int tx, int ty) { return (int64_t(lod) << 40) | (int64_t((ty + 0x80000) & 0xFFFFF) << 20) | int64_t((tx + 0x80000) & 0xFFFFF); };
         for (int ty = cy - r; ty <= cy + r; ++ty)
         {
             for (int tx = cx - r; tx <= cx + r; ++tx)
             {
-                // the nearest part of the tile decides (its far corner may be a ring out)
-                const float d = AZStd::max(0.0f, Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera) - halfDiagonal);
-                int lod = m_season == 3 ? -1 : (d < m_gpuNear ? 0 : (d < m_gpuMid ? 1 : (d < m_gpuFar ? 2 : -1)));
-                const int64_t key = (int64_t(ty) << 32) | uint32_t(tx);
-                auto it = m_tiles.find(key);
-                const int now = it == m_tiles.end() ? -1 : it->second.lod;
-                // a tile keeps the detail it has till it's well past the edge (no flicker as the camera bobs about one)
-                if (m_season != 3 && now >= 0 && (lod > now || lod < 0))
+                const float centre = Oval((tx + 0.5f) * GpuTileSize, (ty + 0.5f) * GpuTileSize, camera);
+                const float dmin = AZStd::max(0.0f, centre - halfDiagonal), dmax = centre + halfDiagonal;
+                for (int lod = 0; lod < GpuLods; ++lod)
                 {
-                    const float edge = now == 0 ? m_gpuNear : (now == 1 ? m_gpuMid : m_gpuFar);
-                    if (d < edge + 10.0f) lod = now;
+                    // a little slack before a tile goes (no flicker as the camera bobs about the edge)
+                    const int64_t key = keyOf(lod, tx, ty);
+                    auto it = m_tiles.find(key);
+                    const bool have = it != m_tiles.end();
+                    const float slack = have ? 6.0f : 0.0f;
+                    const bool want = m_season != 3 && dmin < to[lod] + slack && dmax > from[lod] - slack;
+                    if (want != have) changes.push_back({want ? dmin : -1.0f, key, tx, ty, lod, want});
+                    else if (have && it->second.season != m_season) changes.push_back({dmin, key, tx, ty, lod, true});
                 }
-                if (lod != now || (it != m_tiles.end() && it->second.season != m_season)) changes.push_back({d, key, tx, ty, lod});
             }
         }
         for (auto& [key, t] : m_tiles)   // out of reach altogether
         {
-            const int tx = int(int32_t(uint32_t(key))), ty = int(int32_t(key >> 32));
-            if (std::abs(tx - cx) > r || std::abs(ty - cy) > r) changes.push_back({-1.0f, key, tx, ty, -1});
+            const int tx = int(key & 0xFFFFF) - 0x80000, ty = int((key >> 20) & 0xFFFFF) - 0x80000;
+            if (std::abs(tx - cx) > r || std::abs(ty - cy) > r) changes.push_back({-1.0f, key, tx, ty, t.lod, false});
         }
         AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
         const int most = (m_updates < 240 || m_catchUp > 0) ? 400 : m_tilesPerFrame;
@@ -1886,7 +1961,7 @@ namespace IronHorizon
             auto it = m_tiles.find(w.key);
             if (it != m_tiles.end())
             {
-                if (it->second.lod == w.lod)
+                if (w.add)
                 {
                     // the season changed: this season's grass
                     m_meshes->SetCustomMaterials(it->second.mesh, m_tileMaterial[m_season][w.lod]);
@@ -1899,7 +1974,7 @@ namespace IronHorizon
                 m_meshes->SetTransform(old.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
                 m_tilePool[old.lod].push_back(AZStd::move(old));
             }
-            if (w.lod < 0) { ++done; continue; }
+            if (!w.add) { ++done; continue; }
             GpuTile t;
             if (!m_tilePool[w.lod].empty())
             {

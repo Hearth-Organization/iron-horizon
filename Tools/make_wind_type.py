@@ -42,6 +42,18 @@ WIND_GROUP = {
          "type": "Vector3", "defaultValue": [0.0, 0.0, 0.0], "connection": {"type": "ShaderInput", "name": "m_windCamera"}},
         {"name": "grassCell", "displayName": "GPU grass cell", "description": "GPU grass: the size of each tuft's square in the tile mesh, m (0: not GPU grass)",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 20.0, "connection": {"type": "ShaderInput", "name": "m_grassCell"}},
+        {"name": "grassFadeIn", "displayName": "GPU grass fade in", "description": "GPU grass: oval metres where this detail level starts coming in (0: from the camera)",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1000.0, "connection": {"type": "ShaderInput", "name": "m_grassFadeIn"}},
+        {"name": "grassFadeInLength", "displayName": "GPU grass fade in length", "description": "GPU grass: metres over which it comes in",
+         "type": "Float", "defaultValue": 15.0, "min": 0.1, "max": 200.0, "connection": {"type": "ShaderInput", "name": "m_grassFadeInLength"}},
+        {"name": "grassLive", "displayName": "GPU grass live map", "description": "Set by the game: how much of the grass is left round the camera (dug, trampled)",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_grassLive"}},
+        {"name": "grassLiveMin", "displayName": "GPU grass live map min corner", "type": "Vector2", "defaultValue": [0.0, 0.0],
+         "connection": {"type": "ShaderInput", "name": "m_grassLiveMin"}},
+        {"name": "grassLiveSize", "displayName": "GPU grass live map size", "type": "Float", "defaultValue": 1.0, "min": 1.0, "max": 100000.0,
+         "connection": {"type": "ShaderInput", "name": "m_grassLiveSize"}},
+        {"name": "grassLiveOn", "displayName": "GPU grass live map on", "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0,
+         "connection": {"type": "ShaderInput", "name": "m_grassLiveOn"}},
         {"name": "grassMap", "displayName": "GPU grass map", "description": "Tools/make_grass_map.py: R height, G grass, B mowing",
          "type": "Image", "connection": {"type": "ShaderInput", "name": "m_grassMap"}},
         {"name": "grassMapMin", "displayName": "GPU grass map min corner", "type": "Vector2", "defaultValue": [0.0, 0.0],
@@ -145,6 +157,16 @@ float IH_Hash(float2 p)
     return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 }
 
+// how far a spot is from the camera, in an oval reaching m_windAhead.z times farther the way the camera is heading
+float IH_Oval(float2 p, const MaterialParameters params)
+{
+    float2 d = p - params.m_windCamera.xy;
+    float along = dot(d, params.m_windAhead.xy);
+    float2 side = d - along * params.m_windAhead.xy;
+    along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
+    return sqrt(along * along + dot(side, side));
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
@@ -177,10 +199,24 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
         float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
         float grow = m.b, mown = m.a;
+        // the living ground round the camera (Forest::UpdateLive): dug or trampled spots, grass coming back
+        if (params.m_grassLiveOn > 0.0)
+        {
+            float2 luv = (root - params.m_grassLiveMin) / params.m_grassLiveSize;
+            if (all(luv > 0.0) && all(luv < 1.0))
+                grow *= GetMaterialTexture(params.m_grassLive).SampleLevel(GetMaterialTextureSampler(), luv, 0).r;
+        }
         float r = IH_Hash(root);
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        // the handover between the near, middle and far tiles (Dec 4): over each band a tuft at a time drops out of the
+        // one and comes into the next (each tuft's own threshold), so there's no line where the grass changes, in
+        // every pass, shadows too
+        float dist = IH_Oval(root, params);
+        float t = IH_Hash(root + 29.0);
+        if (params.m_windFadeEnd > 0.0 && dist > params.m_windFadeEnd - params.m_windFadeLength * t) keep = 0.0;
+        if (params.m_grassFadeIn > 0.0 && dist < params.m_grassFadeIn + params.m_grassFadeInLength * t) keep = 0.0;
         float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
@@ -188,7 +224,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
-    if (params.m_windFadeEnd > 0.0)
+    if (params.m_windFadeEnd > 0.0 && params.m_grassCell <= 0.0)
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)

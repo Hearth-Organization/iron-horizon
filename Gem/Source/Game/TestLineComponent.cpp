@@ -1,4 +1,5 @@
 #include "TestLineComponent.h"
+#include "Weather.h"
 #include "Forest.h"
 #include "WorldAssets.h"
 #include "../Render/Photoreal.h"
@@ -71,6 +72,7 @@ namespace IronHorizon
         }
         void View(const AZ::ConsoleCommandContainer& a) { Run("ih_view", a); }
         void EnginesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_engines", a); }
+        void WeatherCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_weather", a); }
         void Speed(const AZ::ConsoleCommandContainer& a) { Run("ih_speed", a); }
         void Brake(const AZ::ConsoleCommandContainer& a) { Run("ih_brake", a); }
         void Goto(const AZ::ConsoleCommandContainer& a) { Run("ih_goto", a); }
@@ -117,6 +119,7 @@ namespace IronHorizon
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
+        AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes]: the weather");
         AZ_CONSOLEFREEFUNC("ih_speed", Speed, AZ::ConsoleFunctorFlags::Null, "ih_speed <mph>: easy controls, ask for this speed");
         AZ_CONSOLEFREEFUNC("ih_brake", Brake, AZ::ConsoleFunctorFlags::Null, "ih_brake <0..1>: easy controls brake");
         AZ_CONSOLEFREEFUNC("ih_goto", Goto, AZ::ConsoleFunctorFlags::Null, "ih_goto <miles>: put the train, stopped, this far along the line");
@@ -559,6 +562,21 @@ namespace IronHorizon
             AZStd::string list;
             for (const AZStd::string& id : Content::List()) list += id + " ";
             AZ_Printf("IronHorizon", "imported vehicles: %s", list.c_str());
+        }
+        else if (name == "ih_weather")
+        {
+            // ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes between changes, for auto]
+            Weather::Kind kind;
+            if (!args.empty() && args[0] == "auto")
+            {
+                m_sky.SetAuto(args.size() > 1 ? float(std::atof(args[1].c_str())) : 6.0f);
+            }
+            else if (!args.empty() && Weather::Parse(args[0], kind))
+            {
+                m_sky.SetAuto(0.0f);
+                m_sky.Set(kind);
+            }
+            AZ_Printf("IronHorizon", "ih_weather: %s", m_sky.Describe().c_str());
         }
         else if (name == "ih_engines")
         {
@@ -1651,6 +1669,27 @@ namespace IronHorizon
         {
             m_patch->Step(3);   // a few passes a frame: you see it slide and slump
             m_patch->Update(float(dt));
+        }
+        // the weather: the sky follows it, the rails get wet, the rain or snow falls round the camera
+        if (m_sky.Update(dt)) m_skyDirty = true;
+        m_weather.wetRail = m_sky.WetRail();
+        {
+            AZ::Transform eye = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(eye, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+            m_sky.Draw(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), eye.GetTranslation(), m_time);
+            // drops and frost on the "lens" (outside views; there's no cab view)
+            float aspect = 16.0f / 9.0f;
+            if (auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get())
+            {
+                if (auto viewport = viewports->GetDefaultViewportContext())
+                {
+                    const auto size = viewport->GetViewportSize();
+                    if (size.m_height > 0) aspect = float(size.m_width) / float(size.m_height);
+                }
+            }
+            const float cameraSpeed = eye.GetTranslation().GetDistance(m_lastEye) / float(AZ::GetMax(dt, 0.001));
+            m_lastEye = eye.GetTranslation();
+            m_sky.DrawScreen(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), aspect, m_time, AZ::GetMin(cameraSpeed, 40.0f));
         }
         if (m_hud) DrawHud();
         m_bridge.Tick(deltaTime);

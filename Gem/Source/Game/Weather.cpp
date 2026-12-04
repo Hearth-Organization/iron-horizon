@@ -1,0 +1,233 @@
+#include "Weather.h"
+#include "../Render/Sky.h"
+
+#include <Atom/RPI.Public/AuxGeom/AuxGeomDraw.h>
+#include <Atom/RPI.Public/AuxGeom/AuxGeomFeatureProcessorInterface.h>
+#include <Atom/RPI.Public/Scene.h>
+#include <AzCore/Math/Color.h>
+#include <AzCore/std/containers/vector.h>
+
+#include <cmath>
+
+namespace IronHorizon
+{
+    namespace
+    {
+        struct Target { float cloud, fog, rain, snow; };
+        Target TargetOf(Weather::Kind kind)
+        {
+            switch (kind)
+            {
+            case Weather::Kind::Cloudy: return {0.75f, 0.0f, 0.0f, 0.0f};
+            case Weather::Kind::Fog: return {0.6f, 1.0f, 0.0f, 0.0f};
+            case Weather::Kind::Rain: return {0.85f, 0.15f, 0.45f, 0.0f};
+            case Weather::Kind::Storm: return {1.0f, 0.3f, 1.0f, 0.0f};
+            case Weather::Kind::Snow: return {0.9f, 0.25f, 0.0f, 0.8f};
+            default: return {0.0f, 0.0f, 0.0f, 0.0f};
+            }
+        }
+        float Toward(float now, float want, float step) { return now < want ? AZStd::min(want, now + step) : AZStd::max(want, now - step); }
+        float Hash(unsigned n)
+        {
+            n = (n << 13u) ^ n;
+            n = n * (n * n * 15731u + 789221u) + 1376312589u;
+            return float(n & 0x7fffffffu) / float(0x7fffffff);
+        }
+    }
+
+    const char* Weather::Name(Kind kind)
+    {
+        static const char* names[] = {"sunny", "cloudy", "fog", "rain", "storm", "snow"};
+        return names[int(kind) < int(Kind::Count) ? int(kind) : 0];
+    }
+
+    bool Weather::Parse(const AZStd::string& text, Kind& kind)
+    {
+        for (int k = 0; k < int(Kind::Count); ++k)
+        {
+            if (text == Name(Kind(k))) { kind = Kind(k); return true; }
+        }
+        if (text == "clear") { kind = Kind::Sunny; return true; }
+        if (text == "heavyrain") { kind = Kind::Storm; return true; }
+        if (text == "foggy") { kind = Kind::Fog; return true; }
+        return false;
+    }
+
+    bool Weather::Update(double dt)
+    {
+        if (m_autoMinutes > 0.0f)
+        {
+            m_autoLeft -= float(dt);
+            if (m_autoLeft <= 0.0f)
+            {
+                // the next weather: mostly fair, sometimes worse (snow only when it's already cold enough to snow)
+                m_autoSeed = m_autoSeed * 1664525u + 1013904223u;
+                const float pick = Hash(m_autoSeed);
+                m_want = pick < 0.35f ? Kind::Sunny : (pick < 0.6f ? Kind::Cloudy : (pick < 0.72f ? Kind::Fog : (pick < 0.88f ? Kind::Rain : (pick < 0.95f ? Kind::Storm : Kind::Snow))));
+                m_autoLeft = m_autoMinutes * 60.0f;
+            }
+        }
+        // the sky clouds over in about 40 s; rain and snow come and go in about 20 s
+        const Target t = TargetOf(m_want);
+        const float slow = float(dt) / 40.0f, fast = float(dt) / 20.0f;
+        m_cloud = Toward(m_cloud, t.cloud, slow);
+        m_fog = Toward(m_fog, t.fog, slow);
+        // rain waits for the cloud (and stops before it clears)
+        m_rain = Toward(m_rain, m_cloud > 0.6f ? t.rain : 0.0f, fast);
+        m_snow = Toward(m_snow, m_cloud > 0.6f ? t.snow : 0.0f, fast);
+        if (std::fabs(m_cloud - m_sentCloud) > 0.02f || std::fabs(m_fog - m_sentFog) > 0.02f)
+        {
+            Sky::SetWeather(m_cloud, m_fog);
+            m_sentCloud = m_cloud;
+            m_sentFog = m_fog;
+            return true;
+        }
+        return false;
+    }
+
+    void Weather::Draw(AZ::RPI::Scene* scene, const AZ::Vector3& camera, double time) const
+    {
+        if (!scene || (m_rain < 0.01f && m_snow < 0.01f)) return;
+        AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(scene);
+        if (!draw) return;
+        // drops in a box round the camera, anchored to the world (they don't slide along with the camera), each falling
+        // through the box and starting again at the top
+        const float size = 36.0f, height = 22.0f;
+        AZStd::vector<AZ::Vector3> lines;
+        AZStd::vector<AZ::Color> colours;
+        auto place = [&](unsigned i, float speed, float drift, float& x, float& y, float& z)
+        {
+            const float hx = Hash(i * 3u + 1u) * size, hy = Hash(i * 3u + 2u) * size, hz = Hash(i * 3u + 3u) * height;
+            const float wx = float(time) * drift;
+            x = camera.GetX() - size * 0.5f + std::fmod(std::fmod(hx + wx - camera.GetX(), size) + size, size);
+            y = camera.GetY() - size * 0.5f + std::fmod(std::fmod(hy - camera.GetY(), size) + size, size);
+            z = camera.GetZ() + height * 0.6f - std::fmod(hz + float(time) * speed, height);
+        };
+        const int rain = int(m_rain * 5000.0f);
+        for (int i = 0; i < rain; ++i)
+        {
+            float x, y, z;
+            place(unsigned(i), 9.0f, 1.2f, x, y, z);
+            // a streak the length the eye sees a falling drop in a frame or two, leaning with the wind
+            lines.push_back(AZ::Vector3(x, y, z));
+            lines.push_back(AZ::Vector3(x + 0.05f, y + 0.03f, z - 0.55f));
+        }
+        const int snow = int(m_snow * 6000.0f);
+        for (int i = 0; i < snow; ++i)
+        {
+            float x, y, z;
+            place(unsigned(i) + 100000u, 1.1f, 0.6f, x, y, z);
+            // a flake wanders as it falls
+            const float wob = std::sin(float(time) * 1.7f + float(i)) * 0.25f;
+            x += wob;
+            y += std::cos(float(time) * 1.3f + float(i) * 0.7f) * 0.2f;
+            lines.push_back(AZ::Vector3(x, y, z));
+            lines.push_back(AZ::Vector3(x + 0.03f, y + 0.02f, z - 0.03f));
+        }
+        if (lines.empty()) return;
+        const AZ::Color colour = m_snow > m_rain ? AZ::Color(0.95f, 0.96f, 1.0f, 0.85f) : AZ::Color(0.7f, 0.74f, 0.8f, 0.28f);
+        AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
+        args.m_verts = lines.data();
+        args.m_vertCount = uint32_t(lines.size());
+        args.m_colors = &colour;
+        args.m_colorCount = 1;
+        args.m_size = m_snow > m_rain ? 3 : 1;
+        args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
+        args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::On;
+        args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
+        draw->DrawLines(args);
+    }
+
+    void Weather::DrawScreen(AZ::RPI::Scene* scene, float aspect, double time, float speed)
+    {
+        const float dt = m_lastScreen < 0 ? 0.0f : AZStd::min(float(time - m_lastScreen), 0.1f);
+        m_lastScreen = time;
+        // frost grows over a couple of minutes of snow, and thaws over a few once it stops
+        m_frost = m_snow > 0.2f ? AZStd::min(1.0f, m_frost + dt * m_snow / 120.0f) : AZStd::max(0.0f, m_frost - dt / 240.0f);
+        if (!scene || (m_rain < 0.02f && m_frost < 0.02f)) return;
+        AZ::RPI::AuxGeomDrawPtr draw = AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(scene);
+        if (!draw) return;
+        AZStd::vector<AZ::Vector3> verts;
+        AZStd::vector<AZ::Color> colours;
+        // screen units: y 0..1 down, x 0..1 across; circles are made round with the aspect
+        auto tri = [&](float ax, float ay, float bx, float by, float cx, float cy, const AZ::Color& ca, const AZ::Color& cb, const AZ::Color& cc)
+        {
+            verts.push_back(AZ::Vector3(ax, ay, 0)); verts.push_back(AZ::Vector3(bx, by, 0)); verts.push_back(AZ::Vector3(cx, cy, 0));
+            colours.push_back(ca); colours.push_back(cb); colours.push_back(cc);
+        };
+        auto blob = [&](float x, float y, float r, const AZ::Color& middle, const AZ::Color& rim, float stretch)
+        {
+            const int n = 14;
+            for (int k = 0; k < n; ++k)
+            {
+                const float a = 6.2831853f * k / n, b = 6.2831853f * (k + 1) / n;
+                tri(x, y, x + std::cos(a) * r / aspect, y + std::sin(a) * r * (std::sin(a) > 0 ? stretch : 1.0f),
+                    x + std::cos(b) * r / aspect, y + std::sin(b) * r * (std::sin(b) > 0 ? stretch : 1.0f), middle, rim, rim);
+            }
+        };
+        // rain on the lens: a drop lands at a random spot, sits a few seconds, then runs down (quicker as the train goes
+        // faster, and blown back across the screen at speed), and fades; a bright edge and a darker middle like a lens
+        if (m_rain > 0.02f)
+        {
+            const int drops = int(m_rain * 70.0f);
+            for (int i = 0; i < drops; ++i)
+            {
+                const float life = 4.0f + Hash(unsigned(i) * 7u + 1u) * 5.0f;
+                const float born = Hash(unsigned(i) * 7u + 2u) * life;
+                const float age = std::fmod(float(time) + born, life);
+                const unsigned cycle = unsigned((float(time) + born) / life);
+                const float x = Hash(unsigned(i) * 131u + cycle * 7919u);
+                const float y0 = Hash(unsigned(i) * 151u + cycle * 104729u) * 0.9f;
+                const float r = 0.004f + Hash(unsigned(i) * 17u + cycle) * 0.011f;
+                const float sit = 1.5f;
+                const float run = AZStd::max(0.0f, age - sit);
+                const float y = y0 + run * run * (0.02f + speed * 0.004f);
+                const float xs = x - run * speed * 0.004f;
+                const float fade = AZStd::min(1.0f, (life - age) / 1.0f) * AZStd::min(1.0f, age / 0.1f);
+                if (y > 1.05f || xs < -0.05f) continue;
+                blob(xs, y, r, AZ::Color(0.55f, 0.6f, 0.66f, 0.10f * fade), AZ::Color(0.9f, 0.93f, 1.0f, 0.38f * fade), run > 0 ? 1.6f : 1.0f);
+                if (run > 0.2f)   // the wet trail it leaves
+                {
+                    const float w = r * 0.35f / aspect;
+                    tri(xs - w, y, xs + w, y, x, y0, AZ::Color(0.8f, 0.85f, 0.9f, 0.10f * fade), AZ::Color(0.8f, 0.85f, 0.9f, 0.10f * fade), AZ::Color(0.8f, 0.85f, 0.9f, 0.0f));
+                }
+            }
+        }
+        // frost: white creeping in from the edges, thickest in the corners, with ragged ice feathers
+        if (m_frost > 0.02f)
+        {
+            const AZ::Color ice(0.86f, 0.92f, 0.97f, 0.55f * m_frost), clear(0.86f, 0.92f, 0.97f, 0.0f);
+            const float depth = 0.05f + 0.13f * m_frost;
+            const int steps = 40;
+            for (int k = 0; k < steps; ++k)
+            {
+                // round all four edges; how far in it reaches wanders (feathers), more at the corners
+                const float a = float(k) / steps, b = float(k + 1) / steps;
+                auto reach = [&](float t, unsigned side) { return depth * (0.6f + 0.8f * Hash(unsigned(t * 997.0f) + side * 31u)) * (1.0f + 1.5f * std::pow(std::fabs(t - 0.5f) * 2.0f, 4.0f)); };
+                const float ra = reach(a, 1u), rb = reach(b, 1u), rc = reach(a, 2u), rd = reach(b, 2u);
+                tri(a, 0, b, 0, b, rb, ice, ice, clear); tri(a, 0, b, rb, a, ra, ice, clear, clear);           // top
+                tri(a, 1, a, 1 - rc, b, 1 - rd, ice, clear, clear); tri(a, 1, b, 1 - rd, b, 1, ice, clear, ice);   // bottom
+                const float re = reach(a, 3u) / aspect, rf = reach(b, 3u) / aspect, rg = reach(a, 4u) / aspect, rh = reach(b, 4u) / aspect;
+                tri(0, a, re, a, rf, b, ice, clear, clear); tri(0, a, rf, b, 0, b, ice, clear, ice);              // left
+                tri(1, a, 1, b, 1 - rh, b, ice, ice, clear); tri(1, a, 1 - rh, b, 1 - rg, a, ice, clear, clear);   // right
+            }
+        }
+        if (verts.empty()) return;
+        AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
+        args.m_verts = verts.data();
+        args.m_vertCount = uint32_t(verts.size());
+        args.m_colors = colours.data();
+        args.m_colorCount = uint32_t(colours.size());
+        args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
+        args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::Off;
+        args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
+        args.m_viewProjectionOverrideIndex = draw->GetOrAdd2DViewProjOverride();
+        draw->DrawTriangles(args);
+    }
+
+    AZStd::string Weather::Describe() const
+    {
+        return AZStd::string::format("%s%s (cloud %.0f%%, fog %.0f%%, rain %.0f%%, snow %.0f%%)%s", Name(m_want),
+            m_autoMinutes > 0 ? ", changing by itself" : "", m_cloud * 100, m_fog * 100, m_rain * 100, m_snow * 100, WetRail() ? ", rails wet" : "");
+    }
+}

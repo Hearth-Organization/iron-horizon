@@ -31,6 +31,8 @@ namespace IronHorizon::Sky
         struct Tune { float light = 0.8f, sky = 0.2f, ambient = 0.8f;   // by eye for the green valley (the dawn snow tune was 0 0 0)
                        float fogDensity = -1, fogTop = 700; };   // the haze fills the air up to 700 m: clear sky overhead
         Tune s_tune;
+        // the weather on top (Game/Weather): cloud cover and fog, 0..1 each
+        float s_cloud = 0.0f, s_fog = 0.0f;
 
         double Rad(double d) { return d * AZ::Constants::Pi / 180.0; }
 
@@ -58,6 +60,12 @@ namespace IronHorizon::Sky
         s_tune.light = light;
         s_tune.sky = sky;
         s_tune.ambient = ambient;
+    }
+
+    void SetWeather(float cloud, float fog)
+    {
+        s_cloud = AZ::GetClamp(cloud, 0.0f, 1.0f);
+        s_fog = AZ::GetClamp(fog, 0.0f, 1.0f);
     }
 
     void TuneHaze(float density, float top)
@@ -121,7 +129,10 @@ namespace IronHorizon::Sky
         AZ::Vector3 colour = Mix(AZ::Vector3(1.0f, 0.50f, 0.26f), AZ::Vector3(1.0f, 0.76f, 0.56f), Ramp(elevation, 0.0, 3.0));
         colour = Mix(colour, AZ::Vector3(1.0f, 0.95f, 0.88f), Ramp(elevation, 3.0, 30.0));
         colour = Mix(AZ::Vector3(0.55f, 0.65f, 1.0f), colour, day);
-        const float light = s_base.light * (day * slant * std::pow(2.0f, stops) + (1.0f - day) * 0.009f);
+        // overcast: the sun's own light is mostly blocked (about 3 stops at full cloud), and greyer
+        const float overcast = std::pow(2.0f, -3.0f * s_cloud);
+        colour = Mix(colour, AZ::Vector3(0.85f, 0.88f, 0.92f), s_cloud * 0.7f);
+        const float light = s_base.light * (day * slant * std::pow(2.0f, stops) + (1.0f - day) * 0.009f) * overcast;
         AZ::Render::DirectionalLightRequestBus::Event(e.sun, &AZ::Render::DirectionalLightRequests::SetColor,
             AZ::Color(colour.GetX(), colour.GetY(), colour.GetZ(), 1.0f));
         AZ::Render::DirectionalLightRequestBus::Event(e.sun, SetLight, light);
@@ -135,16 +146,16 @@ namespace IronHorizon::Sky
             return (4.0453 * t - 4.9710) * std::tan(chi) - 0.2155 * t + 2.4192;
         };
         const float own = float(std::log2(zenith(up) / zenith(3.0)));
-        const float skyStops = (stops - own) * day - (1.0f - day) * 6.0f + s_tune.sky;
+        const float skyStops = (stops - own) * day - (1.0f - day) * 6.0f + s_tune.sky - 1.3f * s_cloud;
         AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSky, s_base.sky + skyStops);
-        AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSun, s_base.sunDisc + skyStops - (1.0f - day) * 6.0f);
+        AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSun, s_base.sunDisc + skyStops - (1.0f - day) * 6.0f - 8.0f * s_cloud);   // the disc hidden by cloud
         // Light from all round the sky (the image-based light): it follows the ground's light, so shade is lit at noon
         // and dark at night.
         if (e.globalSky.IsValid())
         {
             AZ::Render::ImageBasedLightComponentRequestBus::Event(e.globalSky,
                 &AZ::Render::ImageBasedLightComponentRequests::SetExposure,
-                s_base.ambient + stops * day - (1.0f - day) * 5.0f + s_tune.ambient);
+                s_base.ambient + stops * day - (1.0f - day) * 5.0f + s_tune.ambient - 0.7f * s_cloud);
         }
         const float strength = std::pow(2.0f, stops * day);
 
@@ -161,14 +172,19 @@ namespace IronHorizon::Sky
                         {
                             AZ::Vector3 haze = Mix(AZ::Vector3(0.72f, 0.58f, 0.50f), AZ::Vector3(0.60f, 0.70f, 0.84f), Ramp(elevation, 3.0, 25.0));
                             haze = Mix(AZ::Vector3(0.03f, 0.035f, 0.05f), haze, day) * AZ::GetMin(strength, 3.0f) * 0.6f;
+                            // cloud greys the haze; fog thickens it and fills all the air
+                            const float grey = (haze.GetX() + haze.GetY() + haze.GetZ()) / 3.0f;
+                            haze = Mix(haze, AZ::Vector3(grey, grey, grey * 1.05f), AZ::GetMax(s_cloud, s_fog) * 0.8f);
                             fog->SetFogColor(haze);
-                            if (s_tune.fogDensity >= 0) fog->SetFogDensity(s_tune.fogDensity);
+                            const float density = (s_tune.fogDensity >= 0 ? s_tune.fogDensity : s_base.fogDensity) * (1.0f + 1.5f * s_cloud) + 2.5f * s_fog;
+                            if (s_tune.fogDensity >= 0 || s_cloud > 0.0f || s_fog > 0.0f) fog->SetFogDensity(density);
                             // a layer: haze only in the air near the ground, thinning upward, so the sky overhead stays clear
-                            fog->SetEnableFogLayerShaderOption(s_tune.fogTop > 0);
-                            if (s_tune.fogTop > 0)
+                            const float top = s_fog > 0.05f ? 0.0f : s_tune.fogTop;
+                            fog->SetEnableFogLayerShaderOption(top > 0);
+                            if (top > 0)
                             {
                                 fog->SetFogMinHeight(-200.0f);
-                                fog->SetFogMaxHeight(s_tune.fogTop);
+                                fog->SetFogMaxHeight(top);
                             }
                             fog->OnSettingsChanged();
                         }

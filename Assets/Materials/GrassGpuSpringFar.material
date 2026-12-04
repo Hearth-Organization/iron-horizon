@@ -15,9 +15,11 @@
         "specularF0.factor": 0.12,
         "wind.bend": 0.25,
         "wind.flutter": 0.015,
-        "wind.fadeEnd": 130.0,
+        "wind.fadeEnd": 160.0,
         "wind.fadeLength": 30.0,
         "wind.grassCell": 4.8,
+        "wind.grassFadeIn": 95.0,
+        "wind.grassFadeInLength": 15.0,
         "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
         "wind.grassMapMin": [
             -8301.09375,

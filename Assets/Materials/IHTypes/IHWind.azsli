@@ -72,6 +72,16 @@ float IH_Hash(float2 p)
     return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 }
 
+// how far a spot is from the camera, in an oval reaching m_windAhead.z times farther the way the camera is heading
+float IH_Oval(float2 p, const MaterialParameters params)
+{
+    float2 d = p - params.m_windCamera.xy;
+    float along = dot(d, params.m_windAhead.xy);
+    float2 side = d - along * params.m_windAhead.xy;
+    along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
+    return sqrt(along * along + dot(side, side));
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
@@ -104,10 +114,24 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
         float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
         float grow = m.b, mown = m.a;
+        // the living ground round the camera (Forest::UpdateLive): dug or trampled spots, grass coming back
+        if (params.m_grassLiveOn > 0.0)
+        {
+            float2 luv = (root - params.m_grassLiveMin) / params.m_grassLiveSize;
+            if (all(luv > 0.0) && all(luv < 1.0))
+                grow *= GetMaterialTexture(params.m_grassLive).SampleLevel(GetMaterialTextureSampler(), luv, 0).r;
+        }
         float r = IH_Hash(root);
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        // the handover between the near, middle and far tiles (Dec 4): over each band a tuft at a time drops out of the
+        // one and comes into the next (each tuft's own threshold), so there's no line where the grass changes, in
+        // every pass, shadows too
+        float dist = IH_Oval(root, params);
+        float t = IH_Hash(root + 29.0);
+        if (params.m_windFadeEnd > 0.0 && dist > params.m_windFadeEnd - params.m_windFadeLength * t) keep = 0.0;
+        if (params.m_grassFadeIn > 0.0 && dist < params.m_grassFadeIn + params.m_grassFadeInLength * t) keep = 0.0;
         float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
@@ -115,7 +139,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
-    if (params.m_windFadeEnd > 0.0)
+    if (params.m_windFadeEnd > 0.0 && params.m_grassCell <= 0.0)
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)
@@ -251,6 +275,16 @@ float IH_Hash(float2 p)
     return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 }
 
+// how far a spot is from the camera, in an oval reaching m_windAhead.z times farther the way the camera is heading
+float IH_Oval(float2 p, const MaterialParameters params)
+{
+    float2 d = p - params.m_windCamera.xy;
+    float along = dot(d, params.m_windAhead.xy);
+    float2 side = d - along * params.m_windAhead.xy;
+    along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
+    return sqrt(along * along + dot(side, side));
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
@@ -283,10 +317,24 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
         float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
         float grow = m.b, mown = m.a;
+        // the living ground round the camera (Forest::UpdateLive): dug or trampled spots, grass coming back
+        if (params.m_grassLiveOn > 0.0)
+        {
+            float2 luv = (root - params.m_grassLiveMin) / params.m_grassLiveSize;
+            if (all(luv > 0.0) && all(luv < 1.0))
+                grow *= GetMaterialTexture(params.m_grassLive).SampleLevel(GetMaterialTextureSampler(), luv, 0).r;
+        }
         float r = IH_Hash(root);
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        // the handover between the near, middle and far tiles (Dec 4): over each band a tuft at a time drops out of the
+        // one and comes into the next (each tuft's own threshold), so there's no line where the grass changes, in
+        // every pass, shadows too
+        float dist = IH_Oval(root, params);
+        float t = IH_Hash(root + 29.0);
+        if (params.m_windFadeEnd > 0.0 && dist > params.m_windFadeEnd - params.m_windFadeLength * t) keep = 0.0;
+        if (params.m_grassFadeIn > 0.0 && dist < params.m_grassFadeIn + params.m_grassFadeInLength * t) keep = 0.0;
         float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
@@ -294,7 +342,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
-    if (params.m_windFadeEnd > 0.0)
+    if (params.m_windFadeEnd > 0.0 && params.m_grassCell <= 0.0)
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)
@@ -369,6 +417,16 @@ float IH_Hash(float2 p)
     return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 }
 
+// how far a spot is from the camera, in an oval reaching m_windAhead.z times farther the way the camera is heading
+float IH_Oval(float2 p, const MaterialParameters params)
+{
+    float2 d = p - params.m_windCamera.xy;
+    float along = dot(d, params.m_windAhead.xy);
+    float2 side = d - along * params.m_windAhead.xy;
+    along = along > 0.0 ? along / max(params.m_windAhead.z, 1.0) : along;
+    return sqrt(along * along + dot(side, side));
+}
+
 float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const MaterialParameters params)
 {
     float3 foot = mul(objectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;   // the plant's own foot (its origin)
@@ -401,10 +459,24 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
         float4 m = lerp(lerp(a, b, fr.x), lerp(c, d, fr.x), fr.y);
         float ground = lerp(params.m_grassHeights.x, params.m_grassHeights.y, hgt);
         float grow = m.b, mown = m.a;
+        // the living ground round the camera (Forest::UpdateLive): dug or trampled spots, grass coming back
+        if (params.m_grassLiveOn > 0.0)
+        {
+            float2 luv = (root - params.m_grassLiveMin) / params.m_grassLiveSize;
+            if (all(luv > 0.0) && all(luv < 1.0))
+                grow *= GetMaterialTexture(params.m_grassLive).SampleLevel(GetMaterialTextureSampler(), luv, 0).r;
+        }
         float r = IH_Hash(root);
         // keep it in proportion to the grass there (bare under the trees, thick in the meadows), none on the ballast
         float keep = (r < saturate(grow * 1.6) && mown > 0.02 && all(uv > 0.0) && all(uv < 1.0)) ? 1.0 : 0.0;
         keep *= abs(position.z) < 5.0 ? 1.0 : 0.0;   // the tile's tall bounds sliver is never drawn (nor its shadow)
+        // the handover between the near, middle and far tiles (Dec 4): over each band a tuft at a time drops out of the
+        // one and comes into the next (each tuft's own threshold), so there's no line where the grass changes, in
+        // every pass, shadows too
+        float dist = IH_Oval(root, params);
+        float t = IH_Hash(root + 29.0);
+        if (params.m_windFadeEnd > 0.0 && dist > params.m_windFadeEnd - params.m_windFadeLength * t) keep = 0.0;
+        if (params.m_grassFadeIn > 0.0 && dist < params.m_grassFadeIn + params.m_grassFadeInLength * t) keep = 0.0;
         float size = (0.6 + 0.4 * grow) * lerp(0.4, 1.0, mown) * (0.85 + 0.3 * IH_Hash(root + 17.0)) * keep;   // wild meadow up to ~22 in, mown ~8 in
         float3 rootW = float3(root, ground - 0.03);
         wp = rootW + float3(position.xy - cellLocal, position.z) * size;
@@ -412,7 +484,7 @@ float3 IH_WindWorld(float4x4 objectToWorld, float3 position, float time, const M
     }
     // grass: shrinks down into the ground over the last stretch before it stops, so there's no edge (the owner,
     // Dec 3: "the grass rendering needs to be fixed"); measured from the camera in every pass, shadows too
-    if (params.m_windFadeEnd > 0.0)
+    if (params.m_windFadeEnd > 0.0 && params.m_grassCell <= 0.0)
     {
         // an oval, reaching m_windAhead.z times farther the way the camera is heading (the owner, Dec 3: "grass needs
         // to be far out infront of the train"); both set by the game each frame (Forest::Update)

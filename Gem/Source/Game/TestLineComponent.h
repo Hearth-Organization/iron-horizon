@@ -28,6 +28,7 @@
 #include "Content.h"
 #include "GroundPatch.h"
 #include "Sound.h"
+#include "Weather.h"
 
 namespace AZ
 {
@@ -173,6 +174,8 @@ namespace IronHorizon
         AZStd::vector<SignalView> m_signalViews;
         Sim::Controls m_controls;
         Sim::Weather m_weather;
+        Weather m_sky;
+        AZ::Vector3 m_lastEye = AZ::Vector3::CreateZero();   // sunny, cloudy, fog, rain, storm, snow (ih_weather)
         Sim::EasyDriver m_easy;
         bool m_easyMode = false;
         int m_engines = 2;   // diesels at the head, in multiple (the owner, Dec 4: double the power)
