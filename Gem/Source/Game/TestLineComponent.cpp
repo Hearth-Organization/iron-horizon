@@ -61,6 +61,14 @@ static AZ::Data::Instance<AZ::RPI::Material> s_terrainMaterial;
 
 namespace IronHorizon
 {
+    struct TestLineComponent::TrackRender
+    {
+        AZ::Render::MeshFeatureProcessorInterface* fp = nullptr;
+        AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles;
+        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> models;
+        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
+    };
+
     namespace LineCommands
     {
         TestLineComponent* s_running = nullptr;
@@ -1075,14 +1083,6 @@ namespace IronHorizon
         }
         if (m_geometry) PostSpeedBoards();
     }
-
-    struct TestLineComponent::TrackRender
-    {
-        AZ::Render::MeshFeatureProcessorInterface* fp = nullptr;
-        AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> handles;
-        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ModelAsset>> models;
-        AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
-    };
 
     void TestLineComponent::ClearTrack()
     {
