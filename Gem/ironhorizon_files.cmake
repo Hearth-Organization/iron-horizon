@@ -33,6 +33,9 @@ set(FILES
     Source/Sim/LinePlan.cpp
     Source/Sim/Turnout.h
     Source/Sim/Turnout.cpp
+    Source/Sim/Detector.h
+    Source/Sim/Detector.cpp
+    Source/Sim/CrossingData.h
     Source/Sim/Ground.cpp
     Source/Sim/Ground.h
     Source/Sim/Industry.cpp
