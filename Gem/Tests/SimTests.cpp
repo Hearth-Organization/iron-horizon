@@ -630,6 +630,22 @@ int main()
               deep.HeadPosition());
     }
 
+    // ---- High water shorts the track circuits (Dec 4) ----
+    {
+        TrackNetwork net(TestLinePoints(), TestLineSidings());
+        Railway railway(net, 2400.0);
+        railway.Update();
+        auto stops = [&]() { int n = 0; for (const auto& sig : railway.Signals()) n += sig.aspect == Aspect::Stop ? 1 : 0; return n; };
+        const int before = stops();
+        const int block = railway.BlockCount() / 2;
+        railway.SetFouled(block, true);
+        railway.Update();
+        const int during = stops();
+        railway.SetFouled(block, false);
+        railway.Update();
+        Check(during >= before + 2 && stops() == before, "water over the rails in a block sets the signals into it to Stop, both ways (and clears after)", during - before);
+    }
+
     // ---- Industries: a quarry loads hoppers, a plant empties them (Dec 4) ----
     {
         TrackSpline flat({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});

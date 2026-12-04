@@ -1779,6 +1779,23 @@ namespace IronHorizon
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
         m_drive = drive;
+        // high water over the rails shorts the track circuits: those blocks' signals show Stop (checked a few times a second)
+        m_foulCheck -= float(dt);
+        if (m_railway && m_forest && m_foulCheck <= 0.0f)
+        {
+            m_foulCheck = 0.5f;
+            for (int b = 0; b < m_railway->BlockCount(); ++b)
+            {
+                const auto [from, to] = m_railway->BlockRange(b);
+                bool wet = false;
+                for (double s = from; s <= to && !wet; s += 25.0)
+                {
+                    const Sim::TrackPoint p = m_geometry->Main().At(s);
+                    wet = m_forest->WaterLevelOnLine(float(p.position.x), float(p.position.y)) > float(p.position.z) + 0.01f;
+                }
+                m_railway->SetFouled(b, wet);
+            }
+        }
         // the industries: the quarry crushes and loads, the plant takes in and uses; a car is worked while it stands
         // still under the chute or over the pit (only on that industry's own track)
         {

@@ -174,6 +174,20 @@ namespace IronHorizon::Sim
         }
     }
 
+    std::pair<double, double> Railway::BlockRange(int block) const
+    {
+        const double from = block <= 0 ? 0.0 : m_bounds[size_t(block - 1)];
+        const double to = block >= int(m_bounds.size()) ? m_line.Main().Length() : m_bounds[size_t(block)];
+        return {from, to};
+    }
+
+    void Railway::SetFouled(int block, bool fouled)
+    {
+        if (block < 0) return;
+        if (int(m_fouled.size()) < BlockCount()) m_fouled.resize(size_t(BlockCount()), false);
+        if (block < int(m_fouled.size())) m_fouled[size_t(block)] = fouled;
+    }
+
     Aspect Railway::AspectFor(int movement, int boundary, bool westbound, int depth) const
     {
         const int block = westbound ? boundary : boundary + 1;
@@ -185,6 +199,7 @@ namespace IronHorizon::Sim
         {
             lined = m_moves[movement].route->Lined(m_zones[zone].siding);
         }
+        if (!lined && Fouled(block)) return Aspect::Stop;   // water over the rails shorts the track circuit
         const std::vector<int>& users = lined ? m_sidingUsers[m_zones[zone].siding] : m_blockUsers[block];
         for (int u : users)
         {

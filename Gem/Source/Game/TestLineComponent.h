@@ -201,6 +201,7 @@ namespace IronHorizon
         AZ::Entity* m_lake = nullptr;   // the lake's water (its level follows Weather::Lake)
         float m_lakeShown = 0.0f;
         int m_lakeState = 0;   // 0 open water, 1 ice, 2 snow on the ice
+        float m_foulCheck = 0.0f;   // next check of the track circuits for high water
         AZStd::vector<CarView> m_cars;
         // the AI freight coming the other way, up the south face, lined into the summit siding for the meet
         AZStd::unique_ptr<Sim::TrackNetwork> m_aiRoute;

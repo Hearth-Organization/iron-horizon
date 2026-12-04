@@ -45,6 +45,14 @@ namespace IronHorizon::Sim
         // every signal and what it shows to a train lined along the main
         std::vector<SignalInfo> Signals() const;
 
+        // Track circuits shorted by water over the rail (Dec 4: floods): a block with water standing over its rails reads as
+        // occupied, so the signals into it show Stop, as real track circuits do in high water.
+        int BlockCount() const { return int(m_bounds.size()) + 1; }
+        // the stretch of main line a block covers, m
+        std::pair<double, double> BlockRange(int block) const;
+        void SetFouled(int block, bool fouled);
+        bool Fouled(int block) const { return block >= 0 && block < int(m_fouled.size()) && m_fouled[block]; }
+
         // Two trains on the same track at the same place: a collision.
         bool Clash() const { return m_clash; }
         // Where a train is, by main-line distance, and on which siding (-1: main) its head is.
@@ -70,6 +78,7 @@ namespace IronHorizon::Sim
         // occupancy: which movements are in each main block and each siding
         std::vector<std::vector<int>> m_blockUsers, m_sidingUsers;
         std::vector<int> m_stretchHolder;      // the movement holding each stretch, or -1
+        std::vector<bool> m_fouled;            // blocks with water over the rail
         bool m_clash = false;
     };
 
