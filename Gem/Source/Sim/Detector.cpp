@@ -50,8 +50,8 @@ namespace IronHorizon::Sim
 
     std::vector<double> TestLineDetectors()
     {
-        // miles 6.6 and 16.0 on the mountain line: straight track, clear of the sidings and the crossings
-        return {6.6 * 1609.344, 16.0 * 1609.344};
+        // miles 6.6 and 16.0 on the climb and descent, 26.4 on the way home: clear of the sidings, crossings and bridges
+        return {6.6 * 1609.344, 16.0 * 1609.344, 26.4 * 1609.344};
     }
 
     bool TestDetector()

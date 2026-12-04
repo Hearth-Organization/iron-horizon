@@ -66,6 +66,21 @@ DESCENT = [
     (None, 0, -GRADE, "Down to the valley floor"),  # as long as it takes to reach the valley floor at 2%
     (1000, 0, 0, "South valley yard"),
 ]
+# The way home (the owner, Dec 4: "make the train line connect in a massive loop, have bridges over water, over a
+# few canyons"): out of the south valley yard, round to the north-west and up into the western foothills, north along
+# them over the canyons their rivers have cut (the bridges), through the spurs (tunnels), down across the river that
+# drains the lake (a bridge over water) and east into the west valley yard again. The last stretch is worked out to
+# meet the start exactly (closing()).
+RETURN = [
+    (math.radians(75) * 800, -1 / 800, 0.0, "Out of the south valley"),
+    (600, 0, GRADE * 0.75, "Up into the western foothills"),
+    (1600, 1 / 4000, GRADE * 0.75, "Up into the western foothills"),
+    (math.radians(50) * 1000, -1 / 1000, GRADE * 0.5, "Turning north along the foothills"),
+    (1800, -1 / 6000, 0.004, "North along the foothills"),
+    (1800, 1 / 6000, -0.004, "North along the foothills"),
+    (1800, -1 / 6000, 0.0, "North along the foothills"),
+    (900, 0, -GRADE * 0.9, "Down toward the lake valley"),
+]
 START = (-7600.0, 5600.0, 0.0)
 
 
@@ -91,11 +106,34 @@ def lay(stretches, x, y, z, heading, curvature, grade, out, names):
     return x, y, z, heading, curvature, grade
 
 
+def closing(x, y, z, heading, out, names, name="Home to the west valley yard"):
+    """From where the return leaves off to the start, meeting it level and heading east (so the loop has no kink): a
+    cubic Hermite curve in plan, sampled finely and then every STEP m, its grade easing to level."""
+    p0, p1 = np.array([x, y]), np.array(START[:2])
+    d = np.linalg.norm(p1 - p0)
+    t0 = np.array([math.cos(heading), math.sin(heading)]) * d * 0.9
+    t1 = np.array([1.0, 0.0]) * d * 0.9
+    u = np.linspace(0, 1, 4001)[:, None]
+    h00, h10, h01, h11 = 2 * u ** 3 - 3 * u ** 2 + 1, u ** 3 - 2 * u ** 2 + u, -2 * u ** 3 + 3 * u ** 2, u ** 3 - u ** 2
+    c = h00 * p0 + h10 * t0 + h01 * p1 + h11 * t1
+    seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
+    L = seg[-1]
+    n = max(1, int(round(L / STEP)))
+    for i in range(1, n + 1):
+        s = L * i / n
+        q = np.array([np.interp(s, seg, c[:, 0]), np.interp(s, seg, c[:, 1])])
+        f = s / L
+        out.append((float(q[0]), float(q[1]), z * (1 - f * f * (3 - 2 * f))))
+        names.append(name)
+    out[-1] = START                     # the loop closes exactly on the first point
+
+
 def layout():
     pts, names = [START], ["West valley yard"]
     state = (*START, 0.0, 0.0, 0.0)
-    for part in (CLIMB, TOP, DESCENT):
+    for part in (CLIMB, TOP, DESCENT, RETURN):
         state = lay(part, *state, pts, names)
+    closing(state[0], state[1], state[2], state[3], pts, names)
     return np.array(pts), names
 
 
@@ -112,7 +150,9 @@ def check(pts):
     worst = 1e9
     for i in range(0, n, 5):
         j = np.arange(n)
-        far = np.abs(j - i) * STEP > 1000
+        gap = np.abs(j - i)
+        gap = np.minimum(gap, n - 1 - gap)          # a loop: along it either way
+        far = gap * STEP > 1000
         if not far.any():
             continue
         dist = np.hypot(*(pts[far, :2] - pts[i, :2]).T)
@@ -124,10 +164,13 @@ def check(pts):
 
 
 def sidings(names):
-    """A passing siding across the top (about 1.2 km, room for a 60-car train) and a second track in the west yard."""
+    """A passing siding across the top (about 1.2 km, room for a 60-car train), one along the foothills on the way
+    home, and a second track in the west yard."""
     top = [i for i, n in enumerate(names) if n == "Over the top"]
+    foot = [i for i, n in enumerate(names) if n == "Up into the western foothills"]
     return [
         {"name": "Summit siding", "from": top[0] * STEP + 60.0, "to": top[-1] * STEP - 60.0, "offset": 4.27},
+        {"name": "Foothills siding", "from": foot[0] * STEP + 100.0, "to": foot[0] * STEP + 1500.0, "offset": -4.27},
         {"name": "West yard track 2", "from": 120.0, "to": 940.0, "offset": -4.27},
     ]
 

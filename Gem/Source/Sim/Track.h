@@ -45,8 +45,12 @@ namespace IronHorizon::Sim
     class TrackSpline : public Track
     {
     public:
-        // Control points the curve passes through, in order. At least two.
+        // Control points the curve passes through, in order. At least two. A line whose last point is its first (within
+        // a metre) is a loop: distances wrap round it, and it runs on through the join with no kink.
         explicit TrackSpline(std::vector<Vec3> points, double sampleStep = 0.5);
+        bool Closed() const { return m_closed; }
+        // A distance on a loop brought into [0, Length()) (unchanged on a line with ends).
+        double Wrap(double distance) const;
 
         double Length() const override { return m_length; }
         TrackPoint At(double distance) const override;
@@ -63,6 +67,7 @@ namespace IronHorizon::Sim
         std::vector<int> m_samplePiece;
         std::vector<double> m_sampleT;
         double m_length = 0;
+        bool m_closed = false;
         double m_designSpeed = 17.88;  // 40 mph: the mountain line's curves are elevated for its freight (LinePlan)
     };
 
@@ -101,6 +106,8 @@ namespace IronHorizon::Sim
         // main line it is level with.
         struct Place { int siding = -1; double main = 0; };
         Place Locate(double distance) const;
+        // On a loop: a distance along the route brought into [0, Length()) (unchanged on a line with ends).
+        double WrapRoute(double distance) const;
 
     private:
         struct SidingState

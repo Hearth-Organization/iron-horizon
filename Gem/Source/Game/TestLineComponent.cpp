@@ -8,6 +8,7 @@
 #include "../Sim/Turnout.h"
 #include "../Sim/CrossingData.h"
 #include "../Sim/Detector.h"
+#include "../Sim/BridgeData.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -993,7 +994,7 @@ namespace IronHorizon
     }
 
     void TestLineComponent::LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec,
-                                     [[maybe_unused]] AZStd::vector<AZ::Entity*>& out, bool ties)
+                                     [[maybe_unused]] AZStd::vector<AZ::Entity*>& out, int bed)
     {
         // Panels laid end to end, each following the curve and the banking at its start: long panels where the line is
         // nearly straight, short ones on the curves so the rails never stray from the curve. Each panel is its kind's
@@ -1056,12 +1057,13 @@ namespace IronHorizon
             }
             else
             {
-                if (ties)
+                if (bed == 1)
                 {
                     parts.push_back({model(AZStd::string::format("ties%s%c%c", tie, joints, size)), tieMaterial, true});
                     parts.push_back({model(AZStd::string::format("fast%s%c%c", tie, joints, size)), "assets/materials/trackfastenings.azmaterial", true});
                 }
-                parts.push_back({model(AZStd::string::format("ballast%s%c%c", *gauge == 'n' ? "narrow" : "std", joints, size)), ballastMaterial, true});
+                if (bed != 2)
+                    parts.push_back({model(AZStd::string::format("ballast%s%c%c", *gauge == 'n' ? "narrow" : "std", joints, size)), ballastMaterial, true});
             }
             for (const Part& part : parts)
             {
@@ -1098,7 +1100,13 @@ namespace IronHorizon
             zones.push_back({sp.from - 1.2, sp.from + e});
             zones.push_back({sp.to - e, sp.to + 1.2});
         }
+        AZStd::vector<AZStd::pair<double, double>> decks;   // bridges: the rails on the bridge's own deck
+        for (int b = 0; b < Sim::BridgeData::BridgeCount; ++b)
+            decks.push_back({Sim::BridgeData::Bridges[b].from, Sim::BridgeData::Bridges[b].to});
         for (const auto& [a, b] : zones)
+            for (double c : {a, b})
+                if (c > 0.0 && c < main.Length()) cuts.push_back(c);
+        for (const auto& [a, b] : decks)
             for (double c : {a, b})
                 if (c > 0.0 && c < main.Length()) cuts.push_back(c);
         AZStd::sort(cuts.begin(), cuts.end());
@@ -1106,9 +1114,10 @@ namespace IronHorizon
         {
             if (cuts[i + 1] - cuts[i] < 0.5) continue;
             const double mid = 0.5 * (cuts[i] + cuts[i + 1]);
-            bool inZone = false;
+            bool inZone = false, onDeck = false;
             for (const auto& [a, b] : zones) inZone = inZone || (mid > a && mid < b);
-            LayTrack(main, cuts[i], cuts[i + 1], m_plan.MainAt(mid), m_trackPieces, !inZone);
+            for (const auto& [a, b] : decks) onDeck = onDeck || (mid > a && mid < b);
+            LayTrack(main, cuts[i], cuts[i + 1], m_plan.MainAt(mid), m_trackPieces, onDeck ? 2 : (inZone ? 0 : 1));
         }
         for (int i = 0; i < m_track->SidingCount(); ++i)
         {
@@ -1119,6 +1128,7 @@ namespace IronHorizon
             LayTrack(t, t.Length() - e, t.Length(), m_plan.SidingSpec(i), m_trackPieces, false);
         }
         LayTurnouts();
+        LayBridges();
         LayCrossings();
         LayLineside();
         if (m_geometry) PostSpeedBoards();
@@ -1476,6 +1486,88 @@ namespace IronHorizon
             m_messageUntil = m_time + 9;
             AZ_Printf("IronHorizon", "Radio: %s", r.text.c_str());
         }
+    }
+
+    void TestLineComponent::WrapLap(Sim::Train& train)
+    {
+        if (!m_track || !m_track->Main().Closed()) return;
+        const double lap = m_track->Length();
+        const double lo = AZ::GetMin(train.HeadPosition(), train.TailPosition());
+        const double hi = AZ::GetMax(train.HeadPosition(), train.TailPosition());
+        if (lo > lap + 30.0) train.Shift(-lap);
+        else if (hi < -30.0) train.Shift(lap);
+    }
+
+    void TestLineComponent::LayBridges()
+    {
+        // Each bridge (Tools/make_bridges.py): its spans one after another along the line, each set on the chord from
+        // its start to its end; a pier where two spans meet, its shaft stretched down to the ground (or the river's bed)
+        // under it; an abutment at each end facing the span.
+        namespace BD = Sim::BridgeData;
+        const Sim::TrackSpline& main = m_track->Main();
+        auto model = [](const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/models/bridges/%s/%s.fbx.azmodel", l.c_str(), l.c_str());
+        };
+        auto chord = [&main](double a, double b)
+        {
+            const AZ::Vector3 pa = V(main.At(a).position), pb = V(main.At(b).position);
+            const AZ::Vector3 f = (pb - pa).GetNormalized();
+            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), pa);   // pitched with the grade, level across
+        };
+        auto groundAt = [](const AZ::Vector3& p, float fallback)
+        {
+            bool exists = false;
+            float h = fallback;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                p.GetX(), p.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            return exists ? h : fallback;
+        };
+        int spans = 0, piers = 0;
+        for (int bi = 0; bi < BD::BridgeCount; ++bi)
+        {
+            const BD::Bridge& b = BD::Bridges[bi];
+            if (b.from <= 0 || b.to >= main.Length()) continue;
+            for (int k = 0; k < b.spans; ++k)
+            {
+                const BD::Span& sp = BD::Spans[b.firstSpan + k];
+                const AZ::Transform tm = chord(sp.from, sp.from + sp.length);
+                const bool truss = sp.kind == 1;
+                m_trackQueue.push_back({model(truss ? "ThroughTruss160" : "DeckGirder80"), "assets/materials/bridgesteel.azmaterial", tm});
+                m_trackQueue.push_back({model(truss ? "ThroughTrussTies160" : "DeckGirderTies80"), "assets/materials/bridgeties.azmaterial", tm});
+                m_trackQueue.push_back({model(truss ? "Handrail160" : "Handrail80"), "assets/materials/bridgegalvanised.azmaterial", tm});
+                ++spans;
+            }
+            for (int k = 0; k < b.piers; ++k)
+            {
+                const BD::Pier& pr = BD::Piers[b.firstPier + k];
+                const Sim::TrackPoint p = main.At(pr.at);
+                AZ::Vector3 f = V(p.forward);
+                f.SetZ(0);
+                f.Normalize();
+                const AZ::Vector3 top = V(p.position) + AZ::Vector3(0, 0, -3.1f);       // the bearings' seat
+                const float ground = groundAt(top, float(pr.ground));
+                const AZ::Transform cap = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()),
+                    top - AZ::Vector3(0, 0, 1.0f));
+                m_trackQueue.push_back({model("ConcretePierCap"), "assets/materials/bridgeconcrete.azmaterial", cap});
+                const float height = AZ::GetMax(0.5f, top.GetZ() - 1.0f - ground + 1.0f);   // a metre into the ground
+                m_trackQueue.push_back({model("ConcretePier"), "assets/materials/bridgeconcrete.azmaterial", cap, AZ::Vector3(1.0f, 1.0f, height)});
+                ++piers;
+            }
+            for (const bool end : {false, true})
+            {
+                const Sim::TrackPoint p = main.At(end ? b.to : b.from);
+                AZ::Vector3 f = V(p.forward);
+                f.SetZ(0);
+                f.Normalize();
+                if (end) f = -f;
+                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position));
+                m_trackQueue.push_back({model("Abutment"), "assets/materials/bridgeconcrete.azmaterial", tm});
+            }
+        }
+        AZ_Printf("IronHorizon", "Bridges: %d, %d spans, %d piers", BD::BridgeCount, spans, piers);
     }
 
     void TestLineComponent::ShowSwitchTargets()
@@ -2510,6 +2602,7 @@ namespace IronHorizon
         lap(1);   // controls, seasons, sky
         const double before = m_train->HeadPosition();
         m_train->Step(dt, drive, m_weather);
+        WrapLap(*m_train);
         m_drive = drive;
         // high water over the rails shorts the track circuits: those blocks' signals show Stop (checked a few times a second)
         m_foulCheck -= float(dt);
@@ -2544,10 +2637,12 @@ namespace IronHorizon
         if (m_ai)
         {
             m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
+            WrapLap(*m_ai);
         }
         for (auto& cut : m_cuts)
         {
             cut->train->Step(dt, Sim::Controls{}, m_weather);
+            WrapLap(*cut->train);
         }
         CoupleUp();
         CheckCollision();

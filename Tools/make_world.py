@@ -304,7 +304,13 @@ class Mountain:
              (3700, 1200, 520), (-6400, 3100, 430), (-5600, 1300, 380), (-2000, -300, 300)]
     VALLEYS = [(x, 8600, 0) for x in range(-11000, 6001, 1000)] + [(x, -6200, 0) for x in range(-11000, 6001, 1000)] + \
               [(-10500, y, 0) for y in range(-5000, 8001, 1000)] + [(6800, y, 180) for y in range(-5000, 8001, 1000)]
-    SPURS = [220, 470, 700, 1180, 1450]   # stations (line points, 20 m apart) where a rock spur crosses the line
+    SPURS = [220, 470, 700, 1180, 1450,   # stations (line points, 20 m apart) where a rock spur crosses the line
+             2245, 2345]                  # on the way home, along the foothills (between the canyons)
+    # Canyons the foothills' creeks have cut across the line on the way home (the owner, Dec 4: "bridges ... over a
+    # few canyons"): (line point, depth below the rails at the line m, floor half width m, wall slope (rise per m)).
+    # Each runs square across the line, wandering, its floor falling west to the valley and rising east into the
+    # mountain till it runs out.
+    CANYONS = [(2195, 42.0, 14.0, 2.2), (2295, 34.0, 32.0, 1.1), (2400, 48.0, 10.0, 3.0)]
 
     def __init__(self, pts):
         from scipy.interpolate import RBFInterpolator
@@ -327,6 +333,17 @@ class Mountain:
                 dense.append(a + (b - a) * t)
         dense.append(pts[-1])
         self.dense = np.array(dense)
+        self.canyons = []
+        for i, depth, half, wall in self.CANYONS:
+            if i + 1 >= len(pts):
+                continue
+            p = pts[i]
+            d = pts[i + 1, :2] - pts[i - 1, :2]
+            d /= np.linalg.norm(d)
+            across = np.array([d[1], -d[0]])       # the line's right
+            if across[0] > 0:                      # point it west (downhill, to the valley)
+                across = -across
+            self.canyons.append((p[:2].copy(), across, p[2] - depth, half, wall, i))
         self.station = np.arange(len(self.dense)) * (STEP_M / 5)
 
     def gradient(self, x, y, h=20.0):
@@ -361,6 +378,16 @@ class Mountain:
             downhill = np.exp(-np.maximum(-along - 40, 0) ** 2 / 120.0 ** 2)
             uphill = np.exp(-np.maximum(along - 450, 0) ** 2 / 250.0 ** 2)
             h = h + height * np.exp(-(across / 90.0) ** 2) * downhill * uphill
+        for c, axis, floor0, half, wall, seed in self.canyons:
+            d = P - c
+            u = d @ axis                              # along the canyon: + west, down to the valley
+            v = d @ np.array([-axis[1], axis[0]])     # across it
+            v = v - value_noise(u, u * 0 + seed, 60 + seed % 7, 240) * 70.0   # it wanders
+            floor = floor0 - np.clip(u, 0, None) * 0.012 + np.clip(-u, 0, None) * 0.035
+            rough = value_noise(P[:, 0], P[:, 1], 80 + seed % 5, 14) * 1.5
+            walls = floor + np.maximum(np.abs(v) - half, 0) * wall + rough
+            reach = np.clip((1800.0 - np.abs(u)) / 300.0, 0, 1)   # fades out 1.8 km either side
+            h = np.where(walls < h, h + (walls - h) * reach, h)
         return h
 
     def nearest(self, P):
@@ -410,7 +437,13 @@ class Mountain:
         # Out to the sides it falls away like a ridge, so low ground beside the hill isn't lifted.
         cover = z + PORTAL_HEIGHT + 0.5 - np.maximum(dist - (PORTAL_WIDTH + 3.0), 0) * 1.2
         h = np.where(in_tunnel, np.maximum(nat, cover), h)
-        h = lake_bed(P, h, dist)
+        # under a bridge (Tools/make_bridges.py) the valley stays as it is: no fill, the piers stand on the ground
+        bridged = np.zeros(len(P), bool)
+        for b0, b1 in bridge_spans():
+            bridged |= (st > b0 + 6.0) & (st < b1 - 6.0) & (dist < 60.0)
+        if bridged.any():
+            h = np.where(bridged, np.minimum(h, nat), h)
+        h = lake_bed(P, h, dist, bridged)
         h = road_beds(P, h)
         return h, dist, z, st
 
@@ -418,6 +451,15 @@ class Mountain:
 # ---------------------------------------------------------------- the crossing roads
 
 _ROADS = None
+_BRIDGES = None
+
+
+def bridge_spans():
+    global _BRIDGES
+    if _BRIDGES is None:
+        import make_bridges as mb
+        _BRIDGES = mb.read_spans()
+    return _BRIDGES
 
 
 def road_beds(P, h):
@@ -455,9 +497,36 @@ LAKE_LEVEL = -2.5                 # the water's surface, m (the line along it ru
 LAKE_DEPTH = 24.0                 # the deepest water, m (a valley-floor mountain lake)
 
 
+# The river that drains the lake west to the valley (the owner, Dec 4: "bridges over water"): the loop's last
+# stretch home crosses it. Its water is at the lake's level; how far inside it a point is counts as inside the lake.
+RIVER = [(-7350.0, 6250.0), (-7900.0, 5900.0), (-8500.0, 5500.0), (-9200.0, 5150.0), (-9900.0, 4800.0),
+         (-10600.0, 4500.0), (-11400.0, 4300.0)]
+RIVER_HALF = 26.0
+
+
+def river_inside(P):
+    from scipy.spatial import cKDTree
+    pts = []
+    for a, b in zip(RIVER, RIVER[1:]):
+        for t in np.linspace(0, 1, 60, endpoint=False):
+            pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    pts.append(RIVER[-1])
+    pts = np.array(pts)
+    wob_x = value_noise(pts[:, 0], pts[:, 1], 77, 500) * 60.0
+    wob_y = value_noise(pts[:, 0], pts[:, 1], 78, 500) * 60.0
+    pts = pts + np.c_[wob_x, wob_y]
+    dist = cKDTree(pts).query(P)[0]
+    width = RIVER_HALF * (1.0 + 0.25 * value_noise(P[:, 0], P[:, 1], 79, 300))
+    return width - dist
+
+
 def lake_shore(P):
-    """How far inside the lake each point is, in metres (negative outside): an ellipse along the valley with its shore
-    pushed in and out by noise, so it has bays and points like a real lake."""
+    """How far inside the lake (or its river) each point is, in metres (negative outside): an ellipse along the valley
+    with its shore pushed in and out by noise, so it has bays and points like a real lake."""
+    return np.maximum(lake_only(P), river_inside(P))
+
+
+def lake_only(P):
     d = P - np.array(LAKE_CENTRE)
     c, s = np.cos(LAKE_TURN), np.sin(LAKE_TURN)
     u, v = d[:, 0] * c + d[:, 1] * s, -d[:, 0] * s + d[:, 1] * c
@@ -467,7 +536,7 @@ def lake_shore(P):
     return (1.0 + wobble - r) * LAKE_AXES[1]
 
 
-def lake_bed(P, h, dist):
+def lake_bed(P, h, dist, bridged=None):
     """The ground with the lake in it: a bed that shelves down from the shore to LAKE_DEPTH, and banks that come
     gently down to the water (a narrow beach of gravel just above it). Never near the railway's own ground."""
     inside = lake_shore(P)
@@ -475,6 +544,8 @@ def lake_bed(P, h, dist):
     bank = LAKE_LEVEL + 0.4 + np.maximum(-inside, 0) * 0.22
     lowered = np.where(inside > 0, np.minimum(h, bed), np.minimum(h, bank))
     keep = np.clip((dist - 40.0) / 40.0, 0, 1)   # the line's shelf and cuttings stay as they are
+    if bridged is not None:
+        keep = np.where(bridged, 1.0, keep)       # except under a bridge: the water runs under it
     return h + (lowered - h) * keep
 
 
@@ -505,8 +576,9 @@ def lake_water():
     m = Mountain(pts)
     step = 20.0
     span = max(LAKE_AXES) * 1.35
-    xs = np.arange(LAKE_CENTRE[0] - span, LAKE_CENTRE[0] + span + step, step)
-    ys = np.arange(LAKE_CENTRE[1] - span, LAKE_CENTRE[1] + span + step, step)
+    rx, ry = [p[0] for p in RIVER], [p[1] for p in RIVER]
+    xs = np.arange(min(LAKE_CENTRE[0] - span, min(rx) - 200), max(LAKE_CENTRE[0] + span, max(rx) + 200) + step, step)
+    ys = np.arange(min(LAKE_CENTRE[1] - span, min(ry) - 200), max(LAKE_CENTRE[1] + span, max(ry) + 200) + step, step)
     X, Y = np.meshgrid(xs, ys)
     P = np.c_[X.ravel(), Y.ravel()]
     wet = (m.ground(P, [])[0] < LAKE_LEVEL + 0.6).reshape(X.shape) & (lake_shore(P) > -80).reshape(X.shape)

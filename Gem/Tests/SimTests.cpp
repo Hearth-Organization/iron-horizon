@@ -63,7 +63,7 @@ int main()
     // ---- Track: the mountain line ----
     const TrackSpline line(TestLinePoints());
     const double miles = line.Length() / 1609.344;
-    Check(miles > 23 && miles < 26, "the mountain line is about 24.5 real miles", miles);
+    Check(miles > 31 && miles < 34 && line.Closed(), "the mountain line is a loop of about 32 real miles", miles);
     double top = -1e9, steepest = 0, tightest = 1e9;
     for (double s = 0; s < line.Length(); s += 10)
     {
@@ -84,7 +84,7 @@ int main()
     // ---- Sidings and switches ----
     {
         TrackNetwork net(TestLinePoints(), TestLineSidings());
-        Check(net.SidingCount() == 2, "the line has its two sidings (summit, west yard)");
+        Check(net.SidingCount() == 3, "the line has its three sidings (summit, foothills, west yard)");
         const double mainLength = net.Length();
         const SidingSpec top = net.Siding(0);
         Check(top.to - top.from > 1000, "the summit siding holds a long train (m)", top.to - top.from);
@@ -984,6 +984,18 @@ int main()
         Check(AllowedMph(test, 6000, 5200, 1) == 60.0, "rear clear: back to 60");
         Check(AllowedMph(test, 4900, 5700, -1) == 40.0, "westbound in the 40 too");
         Check(TurnoutMph(10) == 20.0 && TurnoutMph(20) == 40.0, "No. 10 turnout 20 mph, No. 20 40 mph");
+    }
+
+    // A loop (the owner, Dec 4: "connect in a massive loop"): distances wrap, no kink at the join
+    {
+        std::vector<Vec3> ring;
+        for (int i = 0; i <= 72; ++i) ring.push_back({500.0 * std::cos(i * M_PI / 36), 500.0 * std::sin(i * M_PI / 36), 0});
+        const TrackSpline loop(ring);
+        const TrackPoint a = loop.At(5.0), b = loop.At(loop.Length() + 5.0), c = loop.At(-loop.Length() + 5.0);
+        const TrackPoint j0 = loop.At(loop.Length() - 0.5), j1 = loop.At(0.5);
+        Check(loop.Closed() && (a.position - b.position).Length() < 1e-6 && (a.position - c.position).Length() < 1e-6 &&
+              j0.forward.Dot(j1.forward) > 0.9999 && std::fabs(loop.Length() - 2 * M_PI * 500) < 2.0,
+              "a loop wraps its distances and runs through the join with no kink");
     }
 
     // Defect detectors (track plan step 3)

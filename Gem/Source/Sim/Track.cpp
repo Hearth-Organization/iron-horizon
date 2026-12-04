@@ -22,6 +22,11 @@ namespace IronHorizon::Sim
         {
             m_points = {{0, 0, 0}, {1, 0, 0}};
         }
+        if (m_points.size() > 3 && (m_points.back() - m_points.front()).Length() < 1.0)
+        {
+            m_closed = true;
+            m_points.back() = m_points.front();
+        }
         const int pieces = int(m_points.size()) - 1;
         Vec3 last = Evaluate(0, 0.0);
         m_sampleDistance.push_back(0);
@@ -50,8 +55,9 @@ namespace IronHorizon::Sim
         const int n = int(m_points.size());
         const Vec3& p1 = m_points[piece];
         const Vec3& p2 = m_points[piece + 1];
-        const Vec3 p0 = piece > 0 ? m_points[piece - 1] : p1 * 2.0 - p2;
-        const Vec3 p3 = piece + 2 < n ? m_points[piece + 2] : p2 * 2.0 - p1;
+        // (on a loop the ends' neighbours are the points either side of the join)
+        const Vec3 p0 = piece > 0 ? m_points[piece - 1] : (m_closed ? m_points[n - 2] : p1 * 2.0 - p2);
+        const Vec3 p3 = piece + 2 < n ? m_points[piece + 2] : (m_closed ? m_points[1] : p2 * 2.0 - p1);
         const double t2 = t * t, t3 = t2 * t;
         return (p1 * 2.0 + (p2 - p0) * t + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2 +
                 (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3) * 0.5;
@@ -70,11 +76,19 @@ namespace IronHorizon::Sim
         return std::asin(inches * 0.0254 / 1.509);
     }
 
+    double TrackSpline::Wrap(double distance) const
+    {
+        if (!m_closed || m_length <= 0) return distance;
+        double s = std::fmod(distance, m_length);
+        if (s < 0) s += m_length;
+        return s;
+    }
+
     TrackPoint TrackSpline::At(double distance) const
     {
         auto positionAt = [this](double s)
         {
-            s = std::clamp(s, 0.0, m_length);
+            s = m_closed ? Wrap(s) : std::clamp(s, 0.0, m_length);
             const auto it = std::lower_bound(m_sampleDistance.begin(), m_sampleDistance.end(), s);
             size_t i = size_t(std::max<ptrdiff_t>(1, it - m_sampleDistance.begin()));
             i = std::min(i, m_sampleDistance.size() - 1);
@@ -86,7 +100,7 @@ namespace IronHorizon::Sim
             return Evaluate(piece, t);
         };
         TrackPoint out;
-        const double s = std::clamp(distance, 0.0, m_length);
+        const double s = m_closed ? Wrap(distance) : std::clamp(distance, 0.0, m_length);
         out.position = positionAt(s);
         const double h = 1.0;
         const Vec3 a = positionAt(s - h), b = positionAt(s + h);
@@ -158,7 +172,7 @@ namespace IronHorizon::Sim
 
     TrackPoint TrackNetwork::At(double distance) const
     {
-        const double d = std::clamp(distance, 0.0, m_length);
+        const double d = m_main.Closed() ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
         const Piece* piece = &m_pieces.front();
         for (const Piece& p : m_pieces)
         {
@@ -167,9 +181,17 @@ namespace IronHorizon::Sim
         return piece->track->At(piece->from + (d - piece->routeStart));
     }
 
+    double TrackNetwork::WrapRoute(double distance) const
+    {
+        if (!m_main.Closed() || m_length <= 0) return distance;
+        double d = std::fmod(distance, m_length);
+        if (d < 0) d += m_length;
+        return d;
+    }
+
     TrackNetwork::Place TrackNetwork::Locate(double distance) const
     {
-        const double d = std::clamp(distance, 0.0, m_length);
+        const double d = m_main.Closed() ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
         const Piece* piece = &m_pieces.front();
         for (const Piece& p : m_pieces)
         {

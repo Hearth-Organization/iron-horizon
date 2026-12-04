@@ -94,7 +94,7 @@ namespace IronHorizon
         void BuildWorld();
         // Lays one track's panels from its kind (Sim::TrackSpec: rail, ties, fastenings, ballast) into `out`.
         void LayTrack(const Sim::TrackSpline& track, double from, double to, const Sim::TrackSpec& spec, AZStd::vector<AZ::Entity*>& out,
-                      bool ties = true);
+                      int bed = 1);   // 1 ballast and ties, 0 ballast only (a turnout's own ties), 2 rails only (a bridge's open deck)
         // the turnouts' own parts at each siding's ends (switch ties, points, frog, guard rails, stand and target)
         void LayTurnouts();
         void ShowSwitchTargets();
@@ -237,6 +237,10 @@ namespace IronHorizon
         void LayCrossings();
         // yard limit boards, the sidings' derails and their signs, the defect detectors (Tools/make_lineside.py)
         void LayLineside();
+        // the line's bridges (Tools/make_bridges.py, Sim/BridgeData.h): spans, their decks and walkways, piers, abutments
+        void LayBridges();
+        // on a loop: a train wholly past the join is moved back a lap (its distances stay within one lap)
+        void WrapLap(Sim::Train& train);
         void UpdateDetectors();
         struct DetectorView { double station = 0; bool passing = false; double mph = 0; };
         AZStd::vector<DetectorView> m_detectors;

@@ -58,9 +58,9 @@
                 "Id": 17603871973518473220,
                 "LocalBookmarkFileName": "MountainLine.setreg"
             },
-            "Component_[6163943587611760980]": {
+            "Component_[7801804794873153424]": {
                 "$type": "EditorTerrainWorldComponent",
-                "Id": 6163943587611760980,
+                "Id": 7801804794873153424,
                 "Configuration": {
                     "MinHeight": -50.0,
                     "MaxHeight": 1200.0,
@@ -68,9 +68,9 @@
                     "SurfaceDataQueryResolution": 2.0
                 }
             },
-            "Component_[2189105762878063535]": {
+            "Component_[3582582136847412892]": {
                 "$type": "EditorTerrainWorldRendererComponent",
-                "Id": 2189105762878063535,
+                "Id": 3582582136847412892,
                 "Configuration": {
                     "MeshConfiguration": {
                         "RenderDistance": 16000.0,
@@ -859,9 +859,9 @@
                     "Parent Entity": "Entity_[1146574390643]",
                     "Transform Data": {
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994
+                            520.414
                         ]
                     }
                 },
@@ -871,9 +871,9 @@
                     "AxisAlignedBoxShape": {
                         "Configuration": {
                             "Dimensions": [
+                                19200.0,
                                 17280.0,
-                                17280.0,
-                                1094.98828125
+                                1095.8284912109375
                             ]
                         }
                     }
@@ -1089,14 +1089,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1180,14 +1180,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1271,14 +1271,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1362,14 +1362,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1453,14 +1453,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1544,14 +1544,14 @@
                     "Configuration": {
                         "ShapeReference": "",
                         "Bounds": [
+                            19200.0,
                             17280.0,
-                            17280.0,
-                            1094.98828125
+                            1095.8284912109375
                         ],
                         "Translate": [
-                            -2880.0,
+                            -3840.0,
                             960.0,
-                            519.994140625
+                            520.4142456054688
                         ]
                     }
                 },
@@ -1608,7 +1608,7 @@
                         "Translate": [
                             -3436.0,
                             6349.0,
-                            72.345
+                            72.27
                         ]
                     }
                 },
@@ -1620,7 +1620,7 @@
                             "Dimensions": [
                                 28.0,
                                 86.0,
-                                72.01
+                                72.16
                             ]
                         }
                     }
@@ -1679,7 +1679,7 @@
                         "Translate": [
                             -3228.75,
                             6334.5,
-                            79.57
+                            79.495
                         ]
                     }
                 },
@@ -1691,7 +1691,7 @@
                             "Dimensions": [
                                 35.5,
                                 88.0,
-                                78.3
+                                78.45
                             ]
                         }
                     }
@@ -1750,7 +1750,7 @@
                         "Translate": [
                             -3255.75,
                             4740.75,
-                            176.065
+                            176.055
                         ]
                     }
                 },
@@ -1762,7 +1762,7 @@
                             "Dimensions": [
                                 61.5,
                                 90.5,
-                                80.63
+                                80.65
                             ]
                         }
                     }
@@ -1821,7 +1821,7 @@
                         "Translate": [
                             -3458.75,
                             4656.0,
-                            185.015
+                            184.98
                         ]
                     }
                 },
@@ -1833,7 +1833,7 @@
                             "Dimensions": [
                                 55.5,
                                 91.0,
-                                89.41
+                                89.48
                             ]
                         }
                     }
@@ -1892,7 +1892,7 @@
                         "Translate": [
                             -2564.0,
                             3687.25,
-                            269.685
+                            269.695
                         ]
                     }
                 },
@@ -1963,7 +1963,7 @@
                         "Translate": [
                             -2360.0,
                             3689.5,
-                            275.81
+                            275.795
                         ]
                     }
                 },
@@ -1975,7 +1975,7 @@
                             "Dimensions": [
                                 30.0,
                                 87.0,
-                                119.08
+                                119.03
                             ]
                         }
                     }
@@ -2034,7 +2034,7 @@
                         "Translate": [
                             -862.75,
                             1641.5,
-                            309.29
+                            309.31
                         ]
                     }
                 },
@@ -2176,7 +2176,7 @@
                         "Translate": [
                             -1643.5,
                             380.25,
-                            205.105
+                            205.07
                         ]
                     }
                 },
@@ -2188,7 +2188,7 @@
                             "Dimensions": [
                                 61.0,
                                 90.5,
-                                87.51
+                                87.58
                             ]
                         }
                     }
@@ -2247,7 +2247,7 @@
                         "Translate": [
                             -1451.0,
                             302.0,
-                            196.66
+                            196.62
                         ]
                     }
                 },
@@ -2259,7 +2259,7 @@
                             "Dimensions": [
                                 55.0,
                                 91.0,
-                                78.76
+                                78.84
                             ]
                         }
                     }
@@ -2267,6 +2267,290 @@
                 "Component_[4195210326226243195]": {
                     "$type": "EditorTerrainLayerSpawnerComponent",
                     "Id": 4195210326226243195,
+                    "Configuration": {
+                        "Priority": 100,
+                        "UseGroundPlane": false
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000018]": {
+            "Id": "Entity_[7300000000018]",
+            "Name": "Terrain Hole 11",
+            "Components": {
+                "Component_[2565100906996005159]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 2565100906996005159
+                },
+                "Component_[4568179008522631317]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 4568179008522631317
+                },
+                "Component_[8514489090052306199]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 8514489090052306199
+                },
+                "Component_[8033757341937692717]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 8033757341937692717
+                },
+                "Component_[3673403749224653914]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 3673403749224653914
+                },
+                "Component_[5127844485455499338]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 5127844485455499338
+                },
+                "Component_[7032277693567670009]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 7032277693567670009
+                },
+                "Component_[7774762527163743496]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 7774762527163743496
+                },
+                "Component_[768158868724910762]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 768158868724910762,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -9126.25,
+                            -41.5,
+                            58.73
+                        ]
+                    }
+                },
+                "Component_[6163943587611760980]": {
+                    "$type": "EditorAxisAlignedBoxShapeComponent",
+                    "Id": 6163943587611760980,
+                    "AxisAlignedBoxShape": {
+                        "Configuration": {
+                            "Dimensions": [
+                                87.5,
+                                31.0,
+                                72.5
+                            ]
+                        }
+                    }
+                },
+                "Component_[2189105762878063535]": {
+                    "$type": "EditorTerrainLayerSpawnerComponent",
+                    "Id": 2189105762878063535,
+                    "Configuration": {
+                        "Priority": 100,
+                        "UseGroundPlane": false
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000019]": {
+            "Id": "Entity_[7300000000019]",
+            "Name": "Terrain Hole 12",
+            "Components": {
+                "Component_[7499443618503833531]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 7499443618503833531
+                },
+                "Component_[2597290726470736344]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 2597290726470736344
+                },
+                "Component_[8533302307698469811]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 8533302307698469811
+                },
+                "Component_[5905596025554694076]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 5905596025554694076
+                },
+                "Component_[4258803854065027275]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 4258803854065027275
+                },
+                "Component_[6169335775362978637]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 6169335775362978637
+                },
+                "Component_[5317533255119960222]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 5317533255119960222
+                },
+                "Component_[4920813028505244425]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 4920813028505244425
+                },
+                "Component_[6926269202764088960]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 6926269202764088960,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -9135.5,
+                            162.25,
+                            61.155
+                        ]
+                    }
+                },
+                "Component_[5165548604885286104]": {
+                    "$type": "EditorAxisAlignedBoxShapeComponent",
+                    "Id": 5165548604885286104,
+                    "AxisAlignedBoxShape": {
+                        "Configuration": {
+                            "Dimensions": [
+                                86.0,
+                                28.5,
+                                75.73
+                            ]
+                        }
+                    }
+                },
+                "Component_[8771217393416011339]": {
+                    "$type": "EditorTerrainLayerSpawnerComponent",
+                    "Id": 8771217393416011339,
+                    "Configuration": {
+                        "Priority": 100,
+                        "UseGroundPlane": false
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000020]": {
+            "Id": "Entity_[7300000000020]",
+            "Name": "Terrain Hole 13",
+            "Components": {
+                "Component_[3201447523492461338]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 3201447523492461338
+                },
+                "Component_[4279631688390494125]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 4279631688390494125
+                },
+                "Component_[6905616957979241177]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 6905616957979241177
+                },
+                "Component_[2217160445982671976]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 2217160445982671976
+                },
+                "Component_[2402542349818145856]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 2402542349818145856
+                },
+                "Component_[5059516813145548170]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 5059516813145548170
+                },
+                "Component_[2130499437961233926]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 2130499437961233926
+                },
+                "Component_[6320600943057132395]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 6320600943057132395
+                },
+                "Component_[3952351404444304014]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 3952351404444304014,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -9365.0,
+                            1933.5,
+                            55.085
+                        ]
+                    }
+                },
+                "Component_[6539634207241332700]": {
+                    "$type": "EditorAxisAlignedBoxShapeComponent",
+                    "Id": 6539634207241332700,
+                    "AxisAlignedBoxShape": {
+                        "Configuration": {
+                            "Dimensions": [
+                                91.0,
+                                49.0,
+                                75.41
+                            ]
+                        }
+                    }
+                },
+                "Component_[6419615807904139924]": {
+                    "$type": "EditorTerrainLayerSpawnerComponent",
+                    "Id": 6419615807904139924,
+                    "Configuration": {
+                        "Priority": 100,
+                        "UseGroundPlane": false
+                    }
+                }
+            }
+        },
+        "Entity_[7300000000021]": {
+            "Id": "Entity_[7300000000021]",
+            "Name": "Terrain Hole 14",
+            "Components": {
+                "Component_[8710047387317158901]": {
+                    "$type": "EditorLockComponent",
+                    "Id": 8710047387317158901
+                },
+                "Component_[880762149061201566]": {
+                    "$type": "EditorDisabledCompositionComponent",
+                    "Id": 880762149061201566
+                },
+                "Component_[3889128613487520867]": {
+                    "$type": "EditorPendingCompositionComponent",
+                    "Id": 3889128613487520867
+                },
+                "Component_[8243482446973978501]": {
+                    "$type": "EditorEntitySortComponent",
+                    "Id": 8243482446973978501
+                },
+                "Component_[592887065771468621]": {
+                    "$type": "EditorOnlyEntityComponent",
+                    "Id": 592887065771468621
+                },
+                "Component_[4067121140953105996]": {
+                    "$type": "EditorEntityIconComponent",
+                    "Id": 4067121140953105996
+                },
+                "Component_[7924237784109523844]": {
+                    "$type": "EditorVisibilityComponent",
+                    "Id": 7924237784109523844
+                },
+                "Component_[2900734348985281423]": {
+                    "$type": "EditorInspectorComponent",
+                    "Id": 2900734348985281423
+                },
+                "Component_[6460172605631892020]": {
+                    "$type": "{27F1E1A1-8D9D-4C3B-BD3A-AFB9762449C0} TransformComponent",
+                    "Id": 6460172605631892020,
+                    "Parent Entity": "Entity_[1146574390643]",
+                    "Transform Data": {
+                        "Translate": [
+                            -9426.0,
+                            2136.25,
+                            58.665
+                        ]
+                    }
+                },
+                "Component_[3423845532416849142]": {
+                    "$type": "EditorAxisAlignedBoxShapeComponent",
+                    "Id": 3423845532416849142,
+                    "AxisAlignedBoxShape": {
+                        "Configuration": {
+                            "Dimensions": [
+                                91.0,
+                                50.5,
+                                83.69
+                            ]
+                        }
+                    }
+                },
+                "Component_[4998564784453644748]": {
+                    "$type": "EditorTerrainLayerSpawnerComponent",
+                    "Id": 4998564784453644748,
                     "Configuration": {
                         "Priority": 100,
                         "UseGroundPlane": false
