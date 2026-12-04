@@ -90,6 +90,8 @@ WIND_GROUP = {
          "type": "Float", "defaultValue": 1.0, "min": 0.0, "max": 10.0, "connection": {"type": "ShaderInput", "name": "m_windStrength"}},
         {"name": "direction", "displayName": "Wind direction", "description": "Set by the game: the way the wind blows (x, y)",
          "type": "Vector2", "defaultValue": [0.8, 0.6], "connection": {"type": "ShaderInput", "name": "m_windDirection"}},
+        {"name": "snowLine", "displayName": "Snow line", "description": "Set by the game: above this height (m) snow lies on things (the freezing level)",
+         "type": "Float", "defaultValue": 100000.0, "min": -1000.0, "max": 100000.0, "connection": {"type": "ShaderInput", "name": "m_snowLine"}},
         {"name": "wetness", "displayName": "Wet", "description": "Set by the game: how wet from rain (0-1): wet paint, bark and leaves go darker and shine",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_wetness"}},
         {"name": "trainLine", "displayName": "Train", "description": "Set by the game each frame: the train from its head (x, y) to its tail (z, w)",
@@ -167,11 +169,14 @@ void IH_SnowCover(inout Surface surface, const MaterialParameters params)
         surface.roughnessLinear = lerp(surface.roughnessLinear, surface.roughnessLinear * 0.3, real(w));
         surface.CalculateRoughnessA();
     }
-    if (params.m_snowCover <= 0.0) return;
+    // above the freezing level (the snow line) the trees and rocks hold snow too, more the higher they stand
+    float lineCover = saturate((surface.position.z - params.m_snowLine) / 150.0) * 0.9;
+    float cover = max(params.m_snowCover, lineCover);
+    if (cover <= 0.0) return;
     float3 p = surface.position;
     float clumps = 0.5 + 0.25 * sin(p.x * 3.1 + sin(p.y * 2.3) * 2.0) + 0.25 * sin(p.y * 4.7 - p.z * 3.9);
     float up = surface.normal.z;
-    float need = lerp(0.95, 0.15, params.m_snowCover) + (clumps - 0.5) * 0.35;
+    float need = lerp(0.95, 0.15, cover) + (clumps - 0.5) * 0.35;
     float w = saturate((up - need) * 5.0);
     if (w <= 0.0) return;
     real3 snow = real3(0.82, 0.84, 0.88);

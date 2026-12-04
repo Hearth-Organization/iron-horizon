@@ -1875,6 +1875,7 @@ namespace IronHorizon
             }
             if (m_forest) m_forest->SetSnow(depth, track);
             if (m_forest) m_forest->SetWet(m_sky.Wetness() * AZStd::min(1.0f, m_sky.Rain() * 3.0f + 0.3f));
+            if (m_forest) m_forest->SetSnowLine(m_sky.FreezingLevel() > 1500.0f ? 100000.0f : m_sky.FreezingLevel());
             // the wind: trees and grass sway with it (a gale several times a breeze), and it pushes on the train (a head
             // wind adds to the air drag, a tail wind takes from it)
             if (m_forest)

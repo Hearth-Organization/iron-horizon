@@ -514,6 +514,19 @@
                         }
                     },
                     {
+                        "name": "snowLine",
+                        "displayName": "Snow line",
+                        "description": "Set by the game: above this height (m) snow lies on things (the freezing level)",
+                        "type": "Float",
+                        "defaultValue": 100000.0,
+                        "min": -1000.0,
+                        "max": 100000.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_snowLine"
+                        }
+                    },
+                    {
                         "name": "wetness",
                         "displayName": "Wet",
                         "description": "Set by the game: how wet from rain (0-1): wet paint, bark and leaves go darker and shine",

@@ -2048,7 +2048,8 @@ namespace IronHorizon
         // snow settled on the trees and rocks: a couple of inches covers what faces the sky
         const float cover = AZStd::min(1.0f, m_snowDepth * 20.0f);
         if (std::fabs(cover - m_coverSent) > 0.04f || (cover == 0.0f && m_coverSent > 0.0f) ||
-            std::fabs(m_wet - m_wetSent) > 0.05f || (m_wet == 0.0f && m_wetSent > 0.0f) || std::fabs(m_windStrength - m_windStrengthSent) > 0.08f)
+            std::fabs(m_wet - m_wetSent) > 0.05f || (m_wet == 0.0f && m_wetSent > 0.0f) || std::fabs(m_windStrength - m_windStrengthSent) > 0.08f ||
+            std::fabs(m_snowLine - m_snowLineSent) > 25.0f)
         {
             // the wind first: everything that sways (trees, grass, plants)
             auto wind = [&](const AZ::Data::Instance<AZ::RPI::Material>& mat)
@@ -2071,6 +2072,8 @@ namespace IronHorizon
                 if (!index.IsValid()) return;
                 mat->SetPropertyValue(index, cover);
                 if (wet.IsValid()) mat->SetPropertyValue(wet, m_wet);
+                const auto line = mat->FindPropertyIndex(AZ::Name("wind.snowLine"));
+                if (line.IsValid()) mat->SetPropertyValue(line, m_snowLine);
                 wind(mat);
                 mat->Compile();
             };
@@ -2088,6 +2091,7 @@ namespace IronHorizon
             send(m_impLive);
             m_coverSent = cover;
             m_wetSent = m_wet;
+            m_snowLineSent = m_snowLine;
         }
         const bool lying = m_snowDepth > 0.004f;
         const float stretch = AZStd::max(m_grassAhead.GetZ(), 1.0f);
