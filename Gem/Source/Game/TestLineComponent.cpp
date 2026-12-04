@@ -596,6 +596,23 @@ namespace IronHorizon
                     AZ_Printf("IronHorizon", "  %-15s %s: %s", p.id, p.name, Sim::Describe(p.spec).c_str());
                 return;
             }
+            if (args[0] == "off" || args[0] == "on")
+            {
+                // a test (the FPS hunt): take the whole track up, or lay it again
+                if (args[0] == "off")
+                {
+                    for (AZ::Entity* e : m_trackPieces)
+                        if (e) AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequestBus::Events::DestroyGameEntity, e->GetId());
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", m_trackPieces.size());
+                    m_trackPieces.clear();
+                }
+                else
+                {
+                    LayLine();
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes laid", m_trackPieces.size());
+                }
+                return;
+            }
             const Sim::TrackPreset* kind = Sim::FindPreset(args[0].c_str());
             if (!kind)
             {
