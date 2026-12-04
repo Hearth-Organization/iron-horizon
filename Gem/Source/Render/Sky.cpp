@@ -210,6 +210,10 @@ namespace IronHorizon::Sky
                     {
                         if (auto* fog = settings->GetOrCreateDeferredFogSettingsInterface())
                         {
+                            // our own noise for the fog layer (Tools/make_fog_noise.py): the engine's is a .jpg that
+                            // won't build here, and without it the layer drew nothing
+                            fog->SetNoiseTexture("assets/textures/fog_noise_lutrgba8.png.streamingimage");
+                            fog->SetEnabled(true);   // (the level's own fog settings may start it switched off)
                             AZ::Vector3 haze = Mix(AZ::Vector3(0.72f, 0.58f, 0.50f), AZ::Vector3(0.60f, 0.70f, 0.84f), Ramp(elevation, 3.0, 25.0));
                             haze = Mix(AZ::Vector3(0.03f, 0.035f, 0.05f), haze, day) * AZ::GetMin(strength, 3.0f) * 0.6f;
                             // cloud greys the haze; fog thickens it and fills all the air
