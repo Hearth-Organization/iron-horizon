@@ -3621,7 +3621,7 @@ namespace IronHorizon
                 card(sx + 6.5f, sy + 6.5f, 57, 77, face, 3);
                 text(sx + 35, sy + 18, 11, ink, Align::Center, "SPEED");
                 text(sx + 35, sy + 31, 11, ink, Align::Center, "LIMIT");
-                text(sx + 35, sy + 60, 34, ink, Align::Center, AZStd::string::format("%.0f", limit));
+                text(sx + 35, sy + 51, 34, ink, Align::Center, AZStd::string::format("%.0f", limit));   // centred in the space under LIMIT
                 // the signal ahead: a three-light head, the lit one in its colour
                 const float hx = cx + 38, hy = 146;
                 card(hx, hy, 34, 90, black, 10);
