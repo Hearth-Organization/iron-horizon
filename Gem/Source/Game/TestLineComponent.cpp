@@ -1219,7 +1219,7 @@ namespace IronHorizon
             };
             for (const float side : {-1.0f, 1.0f})
             {
-                AZStd::vector<double> ys = {2.35};
+                AZStd::vector<double> ys = {2.16};   // from the panels' outer edges
                 for (double y = CD::Step; y <= c.length + 0.01; y += CD::Step) ys.push_back(y);
                 for (size_t k = 0; k + 1 < ys.size(); ++k)
                 {
@@ -1230,11 +1230,16 @@ namespace IronHorizon
                     const AZ::Vector3 dir = (B - A).GetNormalized();
                     const AZ::Vector3 up = dir.Cross(f * -side).GetNormalized() * (side > 0 ? -1.0f : 1.0f);
                     const AZ::Vector3 upFixed = up.GetZ() < 0 ? -up : up;
-                    const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(dir, upFixed), A - dir * 0.05f);
+                    const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(dir, upFixed), k == 0 ? A : A - dir * 0.05f);
                     const AZ::Vector3 scale(float((B - A).GetLength()) + 0.1f, float(c.width), 1.0f);
                     m_trackQueue.push_back({model("crossings", "RoadSegment"), mat("Asphalt"), tm, scale});
                     m_trackQueue.push_back({model("crossings", "RoadPaintWhite"), mat("RoadPaintWhite"), tm, scale});
                     m_trackQueue.push_back({model("crossings", "RoadPaintYellow"), mat("RoadPaintYellow"), tm, scale});
+                    // its gravel shoulders and fill slopes, down to the ground each side
+                    const AZ::Vector3 one(scale.GetX(), 1.0f, 1.0f);
+                    m_trackQueue.push_back({model("crossings", "RoadShoulder"), mat("RoadGravel"), tm * AZ::Transform::CreateTranslation(AZ::Vector3(0, hw, 0)), one});
+                    m_trackQueue.push_back({model("crossings", "RoadShoulder"), mat("RoadGravel"),
+                        tm * AZ::Transform::CreateTranslation(AZ::Vector3(scale.GetX(), -hw, 0)) * AZ::Transform::CreateRotationZ(AZ::Constants::Pi), one});
                 }
             }
 

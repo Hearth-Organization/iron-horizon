@@ -256,7 +256,7 @@ def asphalt_textures():
         gi = np.kron(g, np.ones((n // scale + 1, n // scale + 1)))[:n, :n]
         base += (gi - 0.5) * amp
     stones = rng.random((n, n))
-    grain = np.where(stones > 0.82, 0.10 + 0.12 * rng.random((n, n)), 0.0)
+    grain = np.where(stones > 0.85, 0.04 + 0.05 * rng.random((n, n)), 0.0)
     worn = 0.5 + 0.5 * np.sin(yy * math.tau * 2.0)            # the wheel paths are paler (u across the lane)
     val = base + grain * (0.4 + 0.6 * worn)
     # sealed cracks: thin dark wandering lines
@@ -273,7 +273,7 @@ def asphalt_textures():
     hgt = grain + base
     gy, gx = np.gradient(hgt)
     nz = np.ones_like(gx)
-    nrm = np.stack([-gx * 18, -gy * 18, nz], -1)
+    nrm = np.stack([-gx * 5, -gy * 5, nz], -1)
     nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
     Image.fromarray(((nrm * 0.5 + 0.5) * 255).astype(np.uint8)).save(ROOT / "Assets" / "Textures" / "asphalt_normal.png")
 
@@ -306,6 +306,12 @@ def road():
     for y in (-0.008, 0.008):                      # double yellow: no passing over the tracks
         q.box(0.0, 1.0, y - line / 2 / 7.3, y + line / 2 / 7.3, 0.0, 0.004)
     q.save("Crossings", "RoadPaintYellow")
+    # the gravel shoulder and the fill's side slope down to the ground, for the road's +y edge (x 0..1 stretched like
+    # the road; the game turns it round for the other edge): 2 ft of level gravel, then 1 on 1.5 down 5 ft
+    sh = kit.Mesh(2.0)
+    sh.quad((0, 0, -0.02), (1, 0, -0.02), (1, 0.6, -0.04), (0, 0.6, -0.04))
+    sh.quad((0, 0.6, -0.04), (1, 0.6, -0.04), (1, 0.6 + 2.25, -1.54), (0, 0.6 + 2.25, -1.54))
+    sh.save("Crossings", "RoadShoulder")
 
 
 def uvquad(m, pts, uvs=((0, 0), (1, 0), (1, 1), (0, 1))):
@@ -328,7 +334,7 @@ def crossbuck_blades(m_rail, m_cross, z, front=-0.07):
             return (u * c - v * s, y, z + u * s + v * c)
         a, b, cc, d = P(-L / 2, -H / 2), P(L / 2, -H / 2), P(L / 2, H / 2), P(-L / 2, H / 2)
         uvquad(mesh, (a, b, cc, d))                     # the front, facing -y
-        uvquad(mesh, (d, cc, b, a), ((0, 1), (1, 1), (1, 0), (0, 0)))   # its back (the same white, mirrored)
+        uvquad(mesh, (d, cc, b, a), ((0.03, 0.5),) * 4)    # its back: plain (a white patch of the face's texture)
 
 
 def crossbuck_post(m, top):
@@ -495,6 +501,7 @@ def materials():
     asphalt_textures()
     mw.material("CrossingConcrete", "concrete_basecolor.png", (0.72, 0.70, 0.66), rough=0.85, normal="concrete_normal.png", tile=0.5)
     mw.material("Asphalt", "asphalt_basecolor.png", (1, 1, 1), rough=0.88, normal="asphalt_normal.png", tile=0.25)
+    mw.material("RoadGravel", "gravel_basecolor.png", (0.85, 0.82, 0.78), rough=0.9, normal="gravel_normal.png", tile=0.5)
     mw.material("RoadPaintWhite", None, (0.80, 0.80, 0.76), rough=0.6)
     mw.material("RoadPaintYellow", None, (0.85, 0.62, 0.08), rough=0.6)
     mw.material("CrossingSteel", "metal_basecolor.png", (0.55, 0.56, 0.57), rough=0.45, metal=0.8)
