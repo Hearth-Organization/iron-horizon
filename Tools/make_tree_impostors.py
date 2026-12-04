@@ -188,11 +188,11 @@ def main():
         atlases["colour"].save(TEX / f"impostor_{season.lower()}.png")
         # the normal map keeps no alpha (the colour picture's is the one used)
         atlases["normal"].convert("RGB").save(TEX / f"impostor_{season.lower()}_normal.png")
-        # a whole crown, not one leaf: no light through it, so the cheaper StandardPBR (Dec 4, the FPS hunt)
-        mt.write_material(f"Impostor{season}", {k: v for k, v in dict(mt.FOLIAGE, **{
+        mt.write_material(f"Impostor{season}", dict(mt.FOLIAGE, **{
             "baseColor.textureMap": f"../../Textures/Trees/impostor_{season.lower()}.png",
-            "normal.textureMap": f"../../Textures/Trees/impostor_{season.lower()}_normal.png"}).items()
-            if not k.startswith("subsurfaceScattering")})
+            "normal.textureMap": f"../../Textures/Trees/impostor_{season.lower()}_normal.png",
+            # a whole crown, not one leaf: no light through it
+            "subsurfaceScattering.transmissionMode": "None"}), enhanced=True)
     out = ROOT / "Assets" / "World" / "impostors.json"
     json.dump({"kinds": KINDS, "views": VIEWS, "cell": [CELL_W, CELL_H], "cols": COLS, "atlas": [CELL_W * COLS, CELL_H * ROWS],
                "sizes": sizes}, open(out, "w"), indent=1)
