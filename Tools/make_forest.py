@@ -44,6 +44,9 @@ FAR_CELL = 512.0                             # each far cell is one mesh in the 
 TREE_LINE = (700.0, 820.0)
 
 
+ROAD_CLEAR = None                            # 0 on the crossing roads, 1 clear of them (fields() sets it)
+
+
 def smooth(t):
     t = np.clip(t, 0.0, 1.0)
     return t * t * (3 - 2 * t)
@@ -89,6 +92,8 @@ def fields(h, lo, cell, pts):
         ri = np.minimum(ri, len(rh) - 1)
         del GX, GY
         density *= smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 6.0) / 10.0)
+        global ROAD_CLEAR
+        ROAD_CLEAR = smooth((rd.reshape(h.shape) - rh[ri].reshape(h.shape) - 2.5) / 3.0).astype(np.float32)
     density *= smooth((-inside - 12.0) / 25.0) * (inside < 0)
     density *= smooth((clear + 0.36 + edge * 0.10) / 0.12)          # meadows and clearings (about one tenth), ragged edges
     density *= np.where(h < LOW_MEADOW, smooth((h - 1.0) / 6.0), 1.0)   # the wet valley floor stays open grass
@@ -198,6 +203,8 @@ def main():
     gw = {"Juniper": (0.35 + dry) * (1 - rocky * 0.4) * smooth((h - 60.0) / 80.0),
           "Serviceberry": near_trees * 2.0 + 0.15,
           "Boulder": 0.25 + rocky * 2.5}
+    if ROAD_CLEAR is not None:                                       # nothing growing on the crossing roads
+        open_ = open_ * ROAD_CLEAR
     gdensity = open_ * np.clip(0.10 + 0.35 * rocky + 0.25 * near_trees + 0.10 * dry, 0, 0.6)
     gkinds = list(gw)
     gweights = np.stack([np.broadcast_to(gw[k], density.shape) for k in gkinds], -1).astype(np.float32)
@@ -208,6 +215,8 @@ def main():
     # The forest floor: fallen trunks and stumps where the forest is thick, bracken in its shade on the lower, moister
     # slopes, thickest in patches (bracken spreads by its roots)
     floor = smooth((density - 0.35) / 0.3) * smooth((dist - 8.0) / 4.0)
+    if ROAD_CLEAR is not None:
+        floor = floor * ROAD_CLEAR
     xs, ys = lo[0] + (np.arange(nx) + 0.5) * cell, lo[1] + (np.arange(ny) + 0.5) * cell
     patch = np.zeros_like(density)
     for j0 in range(0, ny, 256):   # a band of rows at a time (all at once runs out of memory)
