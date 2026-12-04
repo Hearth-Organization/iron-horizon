@@ -187,7 +187,11 @@ namespace IronHorizon
         // the wind: eases to the weather's over a minute or so, gusting (gusts ~40% over the mean, as real wind does), its
         // direction wandering slowly
         m_clock += dt;
-        m_windMean += (WindOf(m_want) - m_windMean) * AZStd::min(1.0f, float(dt) / 50.0f);
+        // on a clear night the wind near the ground dies down (realism: the ground cools, the cold air settles under the
+        // breeze above and goes near calm till the morning sun stirs it); cloud keeps it blowing
+        const bool dark = m_hours < 7.5 || m_hours > 20.0;
+        const float settled = dark ? 1.0f - 0.65f * (1.0f - m_cloud) : 1.0f;
+        m_windMean += (WindOf(m_want) * settled - m_windMean) * AZStd::min(1.0f, float(dt) / 50.0f);
         const float gust = 1.0f + 0.25f * float(std::sin(m_clock * 0.31) * std::sin(m_clock * 0.093 + 1.3)) + 0.15f * float(std::sin(m_clock * 1.7));
         m_wind = AZStd::max(0.0f, m_windMean * gust);
         m_windDir = 0.65f + 0.35f * float(std::sin(m_clock * 0.004));   // radians, the way it blows to
