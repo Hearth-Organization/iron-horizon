@@ -132,6 +132,7 @@ namespace IronHorizon
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
         void Cam(const AZ::ConsoleCommandContainer& a) { Run("ih_cam", a); }
+        void Throw(const AZ::ConsoleCommandContainer& a) { Run("ih_throw", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
         void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
@@ -219,6 +220,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_import", Import, AZ::ConsoleFunctorFlags::Null, "ih_import: import anything new in ~/Iron Horizon/Drop trains here");
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
+        AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
         AZ_CONSOLEFREEFUNC("ih_cam", Cam, AZ::ConsoleFunctorFlags::Null,
             "ih_cam <x> <y> <z> <look x> <look y> <look z>: a camera fixed at a world point looking at another; ih_cam off");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
@@ -521,6 +523,11 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_throw")
+        {
+            ThrowNextSwitch();
+            AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
+        }
         else if (name == "ih_cam")
         {
             if (args.size() >= 6)
@@ -824,7 +831,7 @@ namespace IronHorizon
         LineCommands::s_running = this;
         m_bridge.Start();
         Content::StartDropIn();
-        m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        m_track = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings(), Sim::TestLineSpurs());
         m_plan = Sim::TestLinePlan(m_track->Main().Length(), Sim::TestLineSidings());
         m_zones = Sim::PostedSpeeds(m_track->Main(), m_plan, false);
         BuildWorld();
@@ -997,6 +1004,7 @@ namespace IronHorizon
                     };
                     add(m_track->Main());
                     for (int i = 0; i < m_track->SidingCount(); ++i) add(m_track->SidingTrack(i));
+                    for (int i = 0; i < m_track->SpurCount(); ++i) add(m_track->SpurTrack(i));
                     m_forest->AddLine(line);
                 }
                 if (!near && !far)
@@ -1117,6 +1125,11 @@ namespace IronHorizon
             zones.push_back({sp.from - 1.2, sp.from + e});
             zones.push_back({sp.to - e, sp.to + 1.2});
         }
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+        {
+            const Sim::SpurSpec& sp = m_track->Spur(i);
+            zones.push_back({sp.from - 1.2, sp.from + tieEnd(sp.number)});
+        }
         AZStd::vector<AZStd::pair<double, double>> decks;   // bridges: the rails on the bridge's own deck
         for (int b = 0; b < Sim::BridgeData::BridgeCount; ++b)
             decks.push_back({Sim::BridgeData::Bridges[b].from, Sim::BridgeData::Bridges[b].to});
@@ -1144,6 +1157,16 @@ namespace IronHorizon
             LayTrack(t, e, t.Length() - e, m_plan.SidingSpec(i), m_trackPieces, true);
             LayTrack(t, t.Length() - e, t.Length(), m_plan.SidingSpec(i), m_trackPieces, false);
         }
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+        {
+            // the spur: no ties of its own over the turnout's long switch ties, then yard track to its end
+            const Sim::TrackSpline& t = m_track->SpurTrack(i);
+            const Sim::TrackPreset* yard = Sim::FindPreset("yard");
+            const Sim::TrackSpec& spec = yard ? yard->spec : m_plan.main;
+            const double e = AZ::GetMin(tieEnd(m_track->Spur(i).number), t.Length() * 0.4);
+            LayTrack(t, 0, e, spec, m_trackPieces, 0);
+            LayTrack(t, e, t.Length(), spec, m_trackPieces, 1);
+        }
         LayTurnouts();
         LayBridges();
         LayTerminal();
@@ -1169,6 +1192,48 @@ namespace IronHorizon
             return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, up), V(p.position));
         };
         auto model = [](const char* name) { return AZStd::string::format("assets/models/turnouts/%s/%s.fbx.azmodel", name, name); };
+        // one turnout: switch number sw (SwitchLined), its frame at the points, the diverging track to the left or right
+        auto addTurnout = [&](int sw, int number, bool left, const AZ::Transform& tm)
+        {
+            const AZStd::string tag = AZStd::string::format("%d%c", number, left ? 'l' : 'r');
+            m_trackQueue.push_back({model(AZStd::string::format("turnoutties%s", tag.c_str()).c_str()), "assets/materials/tiewood.azmaterial", tm});
+            m_trackQueue.push_back({model(AZStd::string::format("turnoutsteel%s", tag.c_str()).c_str()), "assets/materials/trackrails.azmaterial", tm});
+            // the two switch points, each about its heel; the one on the diverging side lies closed when lined normal
+            {
+                static const AZStd::unordered_map<int, float> pointLen = {{6, 3.35f}, {8, 4.12f}, {10, 5.03f}, {12, 5.94f},
+                                                                          {15, 7.16f}, {20, 9.14f}, {24, 11.89f}};
+                const auto pl = pointLen.find(number);
+                const float plen = pl == pointLen.end() ? 5.03f : pl->second;
+                const float half = (1.435f + 0.074f) * 0.5f, back = half - (0.074f * 0.5f + 0.002f);
+                SwitchPoints pts;
+                pts.siding = sw;
+                pts.divergeSide = left ? 1.0f : -1.0f;
+                pts.angle = std::atan(0.12f / plen);
+                pts.pos = SwitchLined(sw) ? 1.0f : 0.0f;
+                for (int k = 0; k < 2; ++k)
+                {
+                    const float sd = k == 0 ? 1.0f : -1.0f;
+                    pts.side[k] = sd;
+                    pts.heel[k] = tm * AZ::Transform::CreateTranslation(AZ::Vector3(plen, sd * back, 0.0f));
+                    TrackPiece p{model(AZStd::string::format("switchpoint%d%c", number, k == 0 ? 'l' : 'r').c_str()),
+                                 "assets/materials/trackrails.azmaterial", pts.heel[k]};
+                    p.live = pts.live[k] = m_liveCount++;
+                    m_trackQueue.push_back(p);
+                }
+                m_switchPoints.push_back(pts);
+            }
+            // the stand: 7 ft out from the near rail on the side away from the diverging track, facing the track
+            const float out = left ? -2.75f : 2.75f;
+            AZ::Transform stand = tm * AZ::Transform::CreateTranslation(AZ::Vector3(0.6f, out, -0.19f));
+            stand = stand * AZ::Transform::CreateRotationZ(left ? 0.0f : AZ::Constants::Pi);
+            m_trackQueue.push_back({model("switchstand"), "assets/materials/switchstand.azmaterial", stand});
+            const AZ::Transform reversed = stand;                                                    // disc face-on along the track
+            const AZ::Transform normal = stand * AZ::Transform::CreateRotationZ(AZ::Constants::HalfPi);   // edge-on
+            m_switchTargets.push_back({sw, normal, reversed});
+            TrackPiece target{model("switchtarget"), "assets/materials/switchtargetred.azmaterial", SwitchLined(sw) ? reversed : normal};
+            target.target = int(m_switchTargets.size()) - 1;
+            m_trackQueue.push_back(target);
+        };
         for (int i = 0; i < m_track->SidingCount(); ++i)
         {
             const Sim::SidingSpec& sp = m_track->Siding(i);
@@ -1176,46 +1241,13 @@ namespace IronHorizon
             {
                 // the siding is on the left going east if its offset is +; seen from the east end looking west, the other side
                 const bool left = (sp.offset > 0) != east;
-                const AZStd::string tag = AZStd::string::format("%d%c", sp.number, left ? 'l' : 'r');
-                const AZ::Transform tm = frameAt(east ? sp.to : sp.from, east);
-                m_trackQueue.push_back({model(AZStd::string::format("turnoutties%s", tag.c_str()).c_str()), "assets/materials/tiewood.azmaterial", tm});
-                m_trackQueue.push_back({model(AZStd::string::format("turnoutsteel%s", tag.c_str()).c_str()), "assets/materials/trackrails.azmaterial", tm});
-                // the two switch points, each about its heel; the one on the siding's side lies closed when lined normal
-                {
-                    static const AZStd::unordered_map<int, float> pointLen = {{6, 3.35f}, {8, 4.12f}, {10, 5.03f}, {12, 5.94f},
-                                                                              {15, 7.16f}, {20, 9.14f}, {24, 11.89f}};
-                    const auto pl = pointLen.find(sp.number);
-                    const float plen = pl == pointLen.end() ? 5.03f : pl->second;
-                    const float half = (1.435f + 0.074f) * 0.5f, back = half - (0.074f * 0.5f + 0.002f);
-                    SwitchPoints pts;
-                    pts.siding = i;
-                    pts.divergeSide = left ? 1.0f : -1.0f;
-                    pts.angle = std::atan(0.12f / plen);
-                    pts.pos = m_track->Lined(i) ? 1.0f : 0.0f;
-                    for (int k = 0; k < 2; ++k)
-                    {
-                        const float sd = k == 0 ? 1.0f : -1.0f;
-                        pts.side[k] = sd;
-                        pts.heel[k] = tm * AZ::Transform::CreateTranslation(AZ::Vector3(plen, sd * back, 0.0f));
-                        TrackPiece p{model(AZStd::string::format("switchpoint%d%c", sp.number, k == 0 ? 'l' : 'r').c_str()),
-                                     "assets/materials/trackrails.azmaterial", pts.heel[k]};
-                        p.live = pts.live[k] = m_liveCount++;
-                        m_trackQueue.push_back(p);
-                    }
-                    m_switchPoints.push_back(pts);
-                }
-                // the stand: 7 ft out from the near rail on the side away from the siding, facing the track
-                const float out = left ? -2.75f : 2.75f;
-                AZ::Transform stand = tm * AZ::Transform::CreateTranslation(AZ::Vector3(0.6f, out, -0.19f));
-                stand = stand * AZ::Transform::CreateRotationZ(left ? 0.0f : AZ::Constants::Pi);
-                m_trackQueue.push_back({model("switchstand"), "assets/materials/switchstand.azmaterial", stand});
-                const AZ::Transform reversed = stand;                                                    // disc face-on along the track
-                const AZ::Transform normal = stand * AZ::Transform::CreateRotationZ(AZ::Constants::HalfPi);   // edge-on
-                m_switchTargets.push_back({i, normal, reversed});
-                TrackPiece target{model("switchtarget"), "assets/materials/switchtargetred.azmaterial", m_track->Lined(i) ? reversed : normal};
-                target.target = int(m_switchTargets.size()) - 1;
-                m_trackQueue.push_back(target);
+                addTurnout(i, sp.number, left, frameAt(east ? sp.to : sp.from, east));
             }
+        }
+        for (int k = 0; k < m_track->SpurCount(); ++k)
+        {
+            const Sim::SpurSpec& sp = m_track->Spur(k);
+            addTurnout(-2 - k, sp.number, sp.side > 0, frameAt(sp.from, false));
         }
         // bumping posts a few feet short of each end of the main line, facing the trains coming at them
         for (const bool east : {false, true})
@@ -1393,7 +1425,7 @@ namespace IronHorizon
         TrackRender& r = *m_trackRender;
         for (SwitchPoints& p : m_switchPoints)
         {
-            const float target = m_track->Lined(p.siding) ? 1.0f : 0.0f;
+            const float target = SwitchLined(p.siding) ? 1.0f : 0.0f;
             const float before = p.pos;
             const float step = dt / 1.25f;
             p.pos = target > p.pos ? AZ::GetMin(target, p.pos + step) : AZ::GetMax(target, p.pos - step);
@@ -1557,10 +1589,12 @@ namespace IronHorizon
         }
     }
 
-    void TestLineComponent::WrapLap(Sim::Train& train)
+    void TestLineComponent::WrapLap(Sim::Train& train, const Sim::TrackNetwork* route)
     {
-        if (!m_track || !m_track->Main().Closed()) return;
-        const double lap = m_track->Length();
+        // each train by its own route: one with a spur lined has ends, and nothing wraps
+        if (!route) route = m_track.get();
+        if (!route || !route->RouteClosed()) return;
+        const double lap = route->Length();
         const double lo = AZ::GetMin(train.HeadPosition(), train.TailPosition());
         const double hi = AZ::GetMax(train.HeadPosition(), train.TailPosition());
         if (lo > lap + 30.0) train.Shift(-lap);
@@ -1674,19 +1708,20 @@ namespace IronHorizon
             return t.Length();
         };
 
-        // the turntable, lined for the lead (north, toward the yard), its bridge's rails on it
-        const float lead = AZ::Constants::HalfPi;
+        // the turntable, lined for the lead (northwest: the engine terminal lead, Tools/make_line.py spurs, comes in from
+        // the yard's west end), its bridge's rails on it
+        const float lead = AZ::DegToRad(135.0f);
         m_trackQueue.push_back({model("TurntablePit"), "assets/materials/terminalconcrete.azmaterial", turned(0.0f)});
         m_trackQueue.push_back({model("TurntableBridge"), "assets/materials/turntablesteel.azmaterial", turned(lead)});
         m_trackQueue.push_back({model("TurntableCab"), "assets/materials/terminalglass.azmaterial", turned(lead)});
         lay(at(lead + AZ::Constants::Pi, ttR - 0.3f), at(lead, ttR - 0.3f), yard, 2);   // rails on the bridge's own ties
-        // the lead: from the turntable north to the yard's south track, ending at a bumping post short of it
-        lay(at(lead, ttR + 0.1f), at(lead, 112.0f), yard);
+        // from the pit's edge out to where the lead's own track ends
+        if (m_track->SpurCount() > 0)
         {
-            const AZ::Vector3 end = at(lead, 108.0f);
-            const AZ::Transform bump = AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(lead + AZ::Constants::Pi), end);
-            m_trackQueue.push_back({"assets/models/turnouts/bumpersteel/bumpersteel.fbx.azmodel", "assets/materials/trackrails.azmaterial", bump});
-            m_trackQueue.push_back({"assets/models/turnouts/bumperblock/bumperblock.fbx.azmodel", "assets/materials/bumperblockred.azmaterial", bump});
+            const Sim::TrackSpline& sp = m_track->SpurTrack(0);
+            const AZ::Vector3 end = V(sp.At(sp.Length()).position);
+            const float r = (end - centre).GetLength();
+            if (r > ttR + 0.3f) lay(at(lead, ttR + 0.1f), at(lead, r), yard);
         }
 
         // two roundhouses: seven stalls each, fanned to the south-west and the south-east
@@ -1750,7 +1785,7 @@ namespace IronHorizon
         {
             if (index < 0 || index >= int(m_switchTargets.size()) || handle >= m_trackRender->handles.size()) continue;
             const SwitchTarget& t = m_switchTargets[index];
-            m_trackRender->fp->SetTransform(m_trackRender->handles[handle], m_track->Lined(t.siding) ? t.reversed : t.normal);
+            m_trackRender->fp->SetTransform(m_trackRender->handles[handle], SwitchLined(t.siding) ? t.reversed : t.normal);
         }
     }
 
@@ -1869,7 +1904,7 @@ namespace IronHorizon
     {
         // The railway's signals: at every block boundary, one facing each way, on the engineer's (right-hand) side of
         // the track for that direction; at a siding, the one on the siding's side stands beside the siding.
-        m_geometry = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        m_geometry = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings(), Sim::TestLineSpurs());
         m_railway = AZStd::make_unique<Sim::Railway>(*m_geometry, 2400.0);
         static const float lensHeights[3] = {5.82f, 5.52f, 5.22f};  // green, yellow, red
         for (const Sim::Railway::SignalInfo& sig : m_railway->Signals())
@@ -1973,9 +2008,31 @@ namespace IronHorizon
         }
     }
 
+    bool TestLineComponent::SwitchLined(int sw) const
+    {
+        if (sw >= 0) return sw < m_track->SidingCount() && m_track->Lined(sw);
+        const int k = -2 - sw;
+        return k >= 0 && k < m_track->SpurCount() && m_track->SpurLined(k);
+    }
+
+    double TestLineComponent::SwitchFrom(int sw) const
+    {
+        if (sw >= 0) return m_track->RouteFrom(sw);
+        const int k = -2 - sw;
+        double f = m_track->SpurRouteFrom(k);
+        // on the loop, a spur's switch behind the train is still ahead of it, round the loop
+        if (m_track->RouteClosed() && f < m_train->HeadPosition() - 1.0) f += m_track->Length();
+        return f;
+    }
+
+    const char* TestLineComponent::SwitchName(int sw) const
+    {
+        return sw >= 0 ? m_track->Siding(sw).name : m_track->Spur(-2 - sw).name;
+    }
+
     int TestLineComponent::NextSwitch() const
     {
-        // the nearest siding whose points are ahead of the train (or that the train is on)
+        // the nearest switch whose points are ahead of the train (or that the train is on)
         int best = -1;
         double bestAt = 1e12;
         const double head = m_train->HeadPosition();
@@ -1985,15 +2042,60 @@ namespace IronHorizon
             if (to < head - 1.0) continue;
             if (from < bestAt) { best = i; bestAt = from; }
         }
+        for (int k = 0; k < m_track->SpurCount(); ++k)
+        {
+            const int sw = -2 - k;
+            const double from = SwitchFrom(sw), to = m_track->SpurLined(k) ? m_track->SpurRouteTo(k) : from;
+            if (to < head - 1.0) continue;
+            if (from < bestAt) { best = sw; bestAt = from; }
+        }
         return best;
     }
 
     void TestLineComponent::ThrowNextSwitch()
     {
         const int i = NextSwitch();
-        if (i < 0)
+        if (i == -1)
         {
             m_message = "No switch ahead";
+            m_messageUntil = m_time + 3;
+            return;
+        }
+        if (i <= -2)
+        {
+            // a spur's switch (the engine terminal lead). The points won't move with a train on them or anywhere on the
+            // spur; lined from beyond it round the loop, the route keeps a whole lap ahead of the spur.
+            const int k = -2 - i;
+            const Sim::SpurSpec& sp = m_track->Spur(k);
+            const bool lined = m_track->SpurLined(k);
+            const double f = m_track->SpurRouteFrom(k);
+            const double lo = AZ::GetMin(m_train->HeadPosition(), m_train->TailPosition());
+            const double hi = AZ::GetMax(m_train->HeadPosition(), m_train->TailPosition());
+            const double zone = 45.0;    // the points to past the turnout's long ties
+            const bool before = hi < f - 5.0;
+            const bool past = !lined && m_track->RouteClosed() && lo > f + zone;
+            bool aiOn = false;
+            auto near = [&](double a, double b) { return AZ::GetMax(a, b) > sp.from - 5.0 && AZ::GetMin(a, b) < sp.from + zone; };
+            if (m_ai)
+            {
+                const double l = m_aiRoute->Length();
+                aiOn = near(m_aiRoute->Locate(l - m_ai->HeadPosition()).main, m_aiRoute->Locate(l - m_ai->TailPosition()).main);
+            }
+            for (auto& cut : m_cuts)
+            {
+                if (cut->train->Cars().empty()) continue;
+                const auto a = cut->route->Locate(cut->train->HeadPosition()), b = cut->route->Locate(cut->train->TailPosition());
+                aiOn = aiOn || a.spur == k || b.spur == k || near(a.main, b.main);
+            }
+            if (aiOn || (!before && !past))
+            {
+                m_message = AZStd::string::format("%s: %s", sp.name, lined && !aiOn ? "the train is on the spur" : "the train is on the switch");
+                m_messageUntil = m_time + 3;
+                return;
+            }
+            m_track->LineSpur(k, !lined, past);
+            ShowSwitchTargets();
+            m_message = AZStd::string::format("%s: lined for the %s", sp.name, lined ? "main" : "spur");
             m_messageUntil = m_time + 3;
             return;
         }
@@ -2345,8 +2447,10 @@ namespace IronHorizon
             return;
         }
         auto cut = AZStd::make_unique<Cut>();
-        cut->route = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+        cut->route = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings(), Sim::TestLineSpurs());
         for (int i = 0; i < m_track->SidingCount(); ++i) cut->route->Line(i, m_track->Lined(i));
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+            if (m_track->SpurLined(i)) cut->route->LineSpur(i, true, m_track->SpurLap(i));
         cut->train = AZStd::unique_ptr<Sim::Train>(m_train->Uncouple(index, *cut->route).release());
         cut->views.assign(m_cars.begin() + index + 1, m_cars.end());
         m_cars.erase(m_cars.begin() + index + 1, m_cars.end());
@@ -2844,12 +2948,12 @@ namespace IronHorizon
         if (m_ai)
         {
             m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
-            WrapLap(*m_ai);
+            WrapLap(*m_ai, m_aiRoute.get());
         }
         for (auto& cut : m_cuts)
         {
             cut->train->Step(dt, Sim::Controls{}, m_weather);
-            WrapLap(*cut->train);
+            WrapLap(*cut->train, cut->route.get());
         }
         CoupleUp();
         CheckCollision();
@@ -3947,12 +4051,12 @@ namespace IronHorizon
                 const float jx = cx + 25, jy = 272;
                 card(jx, jy, 60, 60, greyDark, 8);
                 const int sw = NextSwitch();
-                const bool toSiding = sw >= 0 && m_track->Lined(sw);
-                bar(jx + 30, jy + 52, jx + 30, jy + 10, 5, sw < 0 || !toSiding ? white : faint);
+                const bool toSiding = sw != -1 && SwitchLined(sw);
+                bar(jx + 30, jy + 52, jx + 30, jy + 10, 5, sw == -1 || !toSiding ? white : faint);
                 bar(jx + 30, jy + 36, jx + 12, jy + 14, 5, toSiding ? white : faint);
-                if (sw >= 0)
+                if (sw != -1)
                 {
-                    const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
+                    const double ahead = SwitchFrom(sw) - m_train->HeadPosition();
                     text(cx + 55, jy + 48 + 26, 13, dim, Align::Center, ahead > 0 ? AZStd::string::format("%.1f mi", ahead / MetresPerMile) : "on it");
                 }
             }
@@ -3994,6 +4098,7 @@ namespace IronHorizon
                     if (s.to < us.main - reach * 1.5 || s.from > us.main + reach * 1.5) continue;
                     drawLine(m_geometry->SidingTrack(i), 0, 1e9, 3, railCol);
                 }
+                for (int i = 0; i < m_geometry->SpurCount(); ++i) drawLine(m_geometry->SpurTrack(i), 0, 1e9, 3, railCol);
                 for (const Sim::Railway::SignalInfo& sig : m_railway->Signals())
                 {
                     if (sig.westbound) continue;   // the ones facing us
@@ -4181,10 +4286,10 @@ namespace IronHorizon
             float y = 40;
             const float x = 24, cw = 470;
             AZStd::vector<AZStd::pair<AZStd::string, AZ::Color>> rows;
-            if (const int sw = NextSwitch(); sw >= 0)
+            if (const int sw = NextSwitch(); sw != -1)
             {
-                const double ahead = m_track->RouteFrom(sw) - m_train->HeadPosition();
-                rows.push_back({AZStd::string::format("Switch: %s, %s%s", m_track->Siding(sw).name, m_track->Lined(sw) ? "to the siding" : "main line",
+                const double ahead = SwitchFrom(sw) - m_train->HeadPosition();
+                rows.push_back({AZStd::string::format("Switch: %s, %s%s", SwitchName(sw), SwitchLined(sw) ? (sw >= 0 ? "to the siding" : "to the spur") : "main line",
                     ahead > 0 ? AZStd::string::format(", %.1f mi  (T)", ahead / MetresPerMile).c_str() : " (on it)"), dim});
             }
             if (m_ai)

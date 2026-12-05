@@ -29,7 +29,10 @@ grass = np.frombuffer(raw, dtype=np.uint8, count=N * N, offset=24).reshape(N, N)
 
 # the line and its sidings, a point every metre
 text = open(ROOT / "Gem/Source/Sim/TestLineData.h").read()
-pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(r"\{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}", text)])
+trip = r"\{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}"
+pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(trip, text[text.index("Points[Count]"):])])
+# the spurs (the engine terminal lead): their own points, before the main line's in the header
+spur_pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(trip, text[text.index("SpurPoints["):text.index("Points[Count]")])]) if "SpurPoints[" in text else np.zeros((0, 2))
 seg = np.diff(pts, axis=0); seglen = np.hypot(*seg.T); along = np.concatenate([[0], np.cumsum(seglen)])
 dense_s = np.arange(0, along[-1], 1.0)
 line = np.stack([np.interp(dense_s, along, pts[:, 0]), np.interp(dense_s, along, pts[:, 1])], 1)
@@ -40,6 +43,10 @@ for name, a, b, off in re.findall(r'\{"([^"]+)", ([\d.]+), ([\d.]+), (-?[\d.]+)\
     x = np.interp(s, along, pts[:, 0]); y = np.interp(s, along, pts[:, 1])
     dx = np.gradient(x); dy = np.gradient(y); l = np.hypot(dx, dy) + 1e-9
     side.append(np.stack([x - dy / l * off, y + dx / l * off], 1))   # left of the way the line runs (+ offset)
+if len(spur_pts):                                                    # the spur, a point every metre
+    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(spur_pts, axis=0).T))])
+    ss = np.arange(0, sl[-1], 1.0)
+    side.append(np.stack([np.interp(ss, sl, spur_pts[:, 0]), np.interp(ss, sl, spur_pts[:, 1])], 1))
 track = np.concatenate([line] + side)
 tree = cKDTree(track)
 

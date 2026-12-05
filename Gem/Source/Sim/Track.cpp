@@ -123,9 +123,17 @@ namespace IronHorizon::Sim
         return out;
     }
 
-    TrackNetwork::TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings)
+    TrackNetwork::TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings, const std::vector<SpurSpec>& spurs)
         : m_main(std::move(main))
     {
+        for (const SpurSpec& spec : spurs)
+        {
+            if (spec.points.size() < 2) continue;
+            SpurState t;
+            t.spec = spec;
+            t.track = std::make_unique<TrackSpline>(spec.points, 0.25);
+            m_spurs.push_back(std::move(t));
+        }
         for (const SidingSpec& spec : sidings)
         {
             // The siding's own curve: the main line's centre moved sideways, out through the turnout and back in.
@@ -148,31 +156,55 @@ namespace IronHorizon::Sim
         Rebuild();
     }
 
-    void TrackNetwork::Rebuild()
+    void TrackNetwork::AppendMain(double& route, double a, double b)
     {
-        m_pieces.clear();
-        double route = 0, onMain = 0;
+        // the main from a to b, through each lined siding wholly between them
+        double onMain = a;
         std::vector<int> order;
         for (int i = 0; i < int(m_sidings.size()); ++i) order.push_back(i);
-        std::sort(order.begin(), order.end(), [this](int a, int b) { return m_sidings[a].spec.from < m_sidings[b].spec.from; });
+        std::sort(order.begin(), order.end(), [this](int x, int y) { return m_sidings[x].spec.from < m_sidings[y].spec.from; });
         for (int i : order)
         {
             const SidingState& t = m_sidings[i];
-            if (!t.lined) continue;
+            if (!t.lined || t.spec.from < a || t.spec.to > b) continue;
             m_pieces.push_back({&m_main, route, onMain, t.spec.from, -1});
             route += t.spec.from - onMain;
             m_pieces.push_back({t.track.get(), route, 0.0, t.track->Length(), i});
             route += t.track->Length();
             onMain = t.spec.to;
         }
-        m_pieces.push_back({&m_main, route, onMain, m_main.Length(), -1});
-        route += m_main.Length() - onMain;
+        m_pieces.push_back({&m_main, route, onMain, b, -1});
+        route += b - onMain;
+    }
+
+    void TrackNetwork::Rebuild()
+    {
+        m_pieces.clear();
+        double route = 0;
+        int spur = -1;
+        for (int k = 0; k < int(m_spurs.size()); ++k)
+        {
+            if (m_spurs[k].lined) { spur = k; break; }
+        }
+        if (spur < 0)
+        {
+            AppendMain(route, 0.0, m_main.Length());
+        }
+        else
+        {
+            const SpurState& s = m_spurs[spur];
+            if (s.lap && m_main.Closed()) AppendMain(route, 0.0, m_main.Length());
+            AppendMain(route, 0.0, s.spec.from);
+            m_pieces.push_back({s.track.get(), route, 0.0, s.track->Length(), -2 - spur});
+            route += s.track->Length();
+        }
         m_length = route;
+        m_routeClosed = m_main.Closed() && spur < 0;
     }
 
     TrackPoint TrackNetwork::At(double distance) const
     {
-        const double d = m_main.Closed() ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
+        const double d = m_routeClosed ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
         const Piece* piece = &m_pieces.front();
         for (const Piece& p : m_pieces)
         {
@@ -183,7 +215,7 @@ namespace IronHorizon::Sim
 
     double TrackNetwork::WrapRoute(double distance) const
     {
-        if (!m_main.Closed() || m_length <= 0) return distance;
+        if (!m_routeClosed || m_length <= 0) return distance;
         double d = std::fmod(distance, m_length);
         if (d < 0) d += m_length;
         return d;
@@ -191,7 +223,7 @@ namespace IronHorizon::Sim
 
     TrackNetwork::Place TrackNetwork::Locate(double distance) const
     {
-        const double d = m_main.Closed() ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
+        const double d = m_routeClosed ? WrapRoute(distance) : std::clamp(distance, 0.0, m_length);
         const Piece* piece = &m_pieces.front();
         for (const Piece& p : m_pieces)
         {
@@ -199,7 +231,12 @@ namespace IronHorizon::Sim
         }
         Place place;
         const double along = piece->from + (d - piece->routeStart);
-        if (piece->siding < 0)
+        if (piece->siding <= -2)
+        {
+            place.spur = -2 - piece->siding;
+            place.main = m_spurs[place.spur].spec.from;
+        }
+        else if (piece->siding < 0)
         {
             place.main = along;
         }
@@ -236,6 +273,54 @@ namespace IronHorizon::Sim
     {
         const SidingState& t = m_sidings[i];
         return RouteFrom(i) + (t.lined ? t.track->Length() : t.spec.to - t.spec.from);
+    }
+
+    void TrackNetwork::LineSpur(int i, bool spur, bool lap)
+    {
+        if (i < 0 || i >= int(m_spurs.size())) return;
+        for (SpurState& s : m_spurs) s.lined = false;   // one spur at a time: lining one ends the route there
+        m_spurs[i].lined = spur;
+        m_spurs[i].lap = spur && lap;
+        Rebuild();
+    }
+
+    double TrackNetwork::SpurRouteFrom(int i) const
+    {
+        for (const Piece& p : m_pieces)
+        {
+            if (p.siding == -2 - i) return p.routeStart;
+        }
+        double shift = 0;
+        for (const SidingState& t : m_sidings)
+        {
+            if (t.lined && t.spec.to <= m_spurs[i].spec.from) shift += t.track->Length() - (t.spec.to - t.spec.from);
+        }
+        return m_spurs[i].spec.from + shift;
+    }
+
+    double TrackNetwork::SpurRouteTo(int i) const
+    {
+        return SpurRouteFrom(i) + (m_spurs[i].lined ? m_spurs[i].track->Length() : 0.0);
+    }
+
+    std::vector<SpurSpec> TestLineSpurs()
+    {
+        std::vector<SpurSpec> out;
+        for (const auto& s : TestLineData::Spurs)
+        {
+            SpurSpec spec;
+            spec.name = s.name;
+            spec.from = s.from;
+            spec.number = s.number;
+            spec.side = s.side;
+            for (int k = 0; k < s.count; ++k)
+            {
+                const auto& p = TestLineData::SpurPoints[s.first + k];
+                spec.points.push_back({p[0], p[1], p[2]});
+            }
+            out.push_back(spec);
+        }
+        return out;
     }
 
     std::vector<SidingSpec> TestLineSidings()

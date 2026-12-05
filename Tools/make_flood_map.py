@@ -99,13 +99,17 @@ keep = (area >= 4) & (deepest >= 0.3)      # a puddle of under ~70 sq ft or 1 ft
 # culverts (real railroads put one under the line at every gully, so water dammed by the embankment drains through):
 # hollows the line runs along are not ponds
 text = open(ROOT / "Gem/Source/Sim/TestLineData.h").read()
-pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(r"\{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}", text)])
+trip = r"\{(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\}"
+pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(trip, text[text.index("Points[Count]"):])])
+# the spurs (the engine terminal lead): their own points, before the main line's in the header
+spur_pts = np.array([[float(a), float(b)] for a, b, _ in re.findall(trip, text[text.index("SpurPoints["):text.index("Points[Count]")])]) if "SpurPoints[" in text else np.zeros((0, 2))
 seg = np.diff(pts, axis=0); along = np.concatenate([[0], np.cumsum(np.hypot(*seg.T))])
 ds = np.arange(0, along[-1], 2.0)
 track = np.stack([np.interp(ds, along, pts[:, 0]), np.interp(ds, along, pts[:, 1])], 1)
+track_all = np.concatenate([track, spur_pts]) if len(spur_pts) else track   # the culvert check takes the spur too
 jj, ii = np.nonzero(mask)
 lab = labels[jj, ii]
-near, _ = cKDTree(track).query(np.stack([ox + (ii + 0.5) * cell, oy + (jj + 0.5) * cell], 1), distance_upper_bound=15.0)
+near, _ = cKDTree(track_all).query(np.stack([ox + (ii + 0.5) * cell, oy + (jj + 0.5) * cell], 1), distance_upper_bound=15.0)
 by_track = np.unique(lab[np.isfinite(near)])
 keep[by_track - 1] = False
 ids = np.zeros(n + 1, np.int32)

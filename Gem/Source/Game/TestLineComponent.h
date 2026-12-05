@@ -109,6 +109,10 @@ namespace IronHorizon
         void ShowSignals();
         void ThrowNextSwitch();
         int NextSwitch() const;
+        // switches by one number: a siding's index (>= 0), or -2 - k for spur k (the engine terminal lead); -1 none
+        bool SwitchLined(int sw) const;
+        double SwitchFrom(int sw) const;            // its points along the route, ahead of the train (round the loop)
+        const char* SwitchName(int sw) const;
         void BuildTrain(double headAt);
         void ClearTrain();
         bool SteamInput(const AzFramework::InputChannel& input);
@@ -244,15 +248,15 @@ namespace IronHorizon
         void LayTerminal();
         AZStd::vector<AZStd::unique_ptr<Sim::TrackSpline>> m_terminalTracks;
         // on a loop: a train wholly past the join is moved back a lap (its distances stay within one lap)
-        void WrapLap(Sim::Train& train);
+        void WrapLap(Sim::Train& train, const Sim::TrackNetwork* route = nullptr);
         void UpdateDetectors();
         struct DetectorView { double station = 0; bool passing = false; double mph = 0; };
         AZStd::vector<DetectorView> m_detectors;
         void UpdateCrossings(float dt);
-        struct SwitchTarget { int siding; AZ::Transform normal, reversed; };
+        struct SwitchTarget { int siding; AZ::Transform normal, reversed; };   // siding: a switch number (SwitchLined)
         AZStd::vector<SwitchTarget> m_switchTargets;   // the switch stands' targets (TrackPiece::target indexes them)
         // the switch points (Tools/make_turnouts.py point_rail): live pieces swung about their heels when a switch is thrown
-        struct SwitchPoints { int siding; int live[2]; AZ::Transform heel[2]; float side[2]; float divergeSide; float angle; float pos; bool shown = false; };
+        struct SwitchPoints { int siding;   /* a switch number */ int live[2]; AZ::Transform heel[2]; float side[2]; float divergeSide; float angle; float pos; bool shown = false; };
         AZStd::vector<SwitchPoints> m_switchPoints;
         void UpdatePoints(float dt);
         AZStd::vector<TrackPiece> m_trackQueue;

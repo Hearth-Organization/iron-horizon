@@ -81,6 +81,45 @@ int main()
     Check(std::fabs(horseshoe.bank) > 0.01 && std::fabs(horseshoe.bank) <= std::asin(0.1524 / TrackSpline::Gauge) + 1e-9,
           "curves are banked, at most 6 inches", std::fabs(horseshoe.bank));
 
+    // ---- The engine terminal's lead: a spur off the main (Dec 5) ----
+    {
+        TrackNetwork net(TestLinePoints(), TestLineSidings(), TestLineSpurs());
+        Check(net.SpurCount() == 1, "the line has its spur to the engine terminal");
+        const double loopLength = net.Length();
+        const SpurSpec& sp = net.Spur(0);
+        const double spurLen = net.SpurTrack(0).Length();
+        Check(spurLen > 250 && spurLen < 400, "the terminal lead is about 1,000 ft long (m)", spurLen);
+        const Vec3 start = net.SpurTrack(0).At(0).position, onMain = net.Main().At(sp.from).position;
+        Check((start - onMain).Length() < 0.05, "the spur starts on the main at its switch (m)", (start - onMain).Length());
+        const Vec3 end = net.SpurTrack(0).At(spurLen).position;
+        const double toTable = std::hypot(end.x + 7300.0, end.y - 5420.0);
+        Check(toTable > 18.5 && toTable < 20.5, "it ends at the turntable's pit, 60 ft from its centre (m)", toTable);
+        double tight = 1e9;
+        for (double s = 5; s < spurLen - 5; s += 2)
+        {
+            const TrackPoint p = net.SpurTrack(0).At(s);
+            if (p.radius > 0) tight = std::min(tight, p.radius);
+        }
+        Check(tight > 180, "no curve on the lead tighter than about 600 ft (m)", tight);
+        // lined from west of the switch: the route ends at the table, no loop, places west of the switch don't move
+        const Vec3 before = net.At(10.0).position;
+        net.LineSpur(0, true, false);
+        Check(!net.RouteClosed() && std::fabs(net.Length() - (sp.from + spurLen)) < 0.5,
+              "lined for the spur, the route ends at the turntable (m)", net.Length());
+        Check((net.At(10.0).position - before).Length() < 1e-6, "west of the switch nothing moves");
+        const Vec3 a = net.At(net.SpurRouteFrom(0) - 0.01).position, b = net.At(net.SpurRouteFrom(0) + 0.01).position;
+        Check((a - b).Length() < 0.1, "no jump at the spur's points");
+        Check(net.Locate(net.Length() - 5.0).spur == 0 && net.Locate(5.0).spur < 0, "the route knows where the spur is");
+        // lined for a train coming round the loop from beyond the switch: a whole lap first, its place unchanged
+        const double far = 20000.0;
+        const Vec3 farBefore = net.Main().At(far).position;
+        net.LineSpur(0, true, true);
+        Check(std::fabs(net.Length() - (loopLength + sp.from + spurLen)) < 1.0 && (net.At(far).position - farBefore).Length() < 1e-6,
+              "lined round the loop: a lap, then the spur; a train already past keeps its place (m)", net.Length());
+        net.LineSpur(0, false);
+        Check(net.RouteClosed() && std::fabs(net.Length() - loopLength) < 1e-6, "back to the main: the loop again");
+    }
+
     // ---- Sidings and switches ----
     {
         TrackNetwork net(TestLinePoints(), TestLineSidings());

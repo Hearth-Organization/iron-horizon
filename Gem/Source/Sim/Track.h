@@ -81,12 +81,24 @@ namespace IronHorizon::Sim
         int number = 10;             // its turnouts' number (Turnout.h): the siding leaves and rejoins through them
     };
 
+    // A spur: a dead-end track off the main line (Dec 5: the engine terminal's lead). It leaves through one switch at
+    // `from` on the left (side 1) or right (-1) of the way the main runs, along its own centre line `points` (the
+    // first point on the main at `from`), and ends where they end.
+    struct SpurSpec
+    {
+        const char* name = "";
+        double from = 0;             // the switch's points, on the main line, m
+        int number = 10;             // its turnout's number
+        double side = -1;            // 1: leaves to the left; -1: to the right
+        std::vector<Vec3> points;
+    };
+
     // The line as a train sees it: the main line, and through each siding whose switches are lined for it. A
     // passing siding's two switches are worked together (one lever lines the siding at both ends).
     class TrackNetwork : public Track
     {
     public:
-        TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings);
+        TrackNetwork(std::vector<Vec3> main, const std::vector<SidingSpec>& sidings, const std::vector<SpurSpec>& spurs = {});
 
         double Length() const override { return m_length; }
         TrackPoint At(double distance) const override;
@@ -104,10 +116,25 @@ namespace IronHorizon::Sim
         double RouteTo(int i) const;
         // Where a point along the route is on the railway: which siding (-1: the main line) and how far along the
         // main line it is level with.
-        struct Place { int siding = -1; double main = 0; };
+        struct Place { int siding = -1; double main = 0; int spur = -1; };
         Place Locate(double distance) const;
         // On a loop: a distance along the route brought into [0, Length()) (unchanged on a line with ends).
         double WrapRoute(double distance) const;
+        // Whether the route as lined now is a loop (the main is one and no spur is lined).
+        bool RouteClosed() const { return m_routeClosed; }
+
+        // The spurs. Lining one makes the route the main line up to its switch and then the spur, ending at the spur's
+        // end. `lap` (on a loop, for a train coming round to the switch from beyond it): one whole lap of the main
+        // first, so a train already past the switch keeps its place. Either way nothing on the route moves.
+        int SpurCount() const { return int(m_spurs.size()); }
+        const SpurSpec& Spur(int i) const { return m_spurs[i].spec; }
+        const TrackSpline& SpurTrack(int i) const { return *m_spurs[i].track; }
+        bool SpurLined(int i) const { return m_spurs[i].lined; }
+        bool SpurLap(int i) const { return m_spurs[i].lap; }
+        void LineSpur(int i, bool spur, bool lap = false);
+        // where spur i's switch is along the route as it is now, and where the spur ends (its switch, if not lined)
+        double SpurRouteFrom(int i) const;
+        double SpurRouteTo(int i) const;
 
     private:
         struct SidingState
@@ -116,17 +143,26 @@ namespace IronHorizon::Sim
             std::unique_ptr<TrackSpline> track;
             bool lined = false;
         };
+        struct SpurState
+        {
+            SpurSpec spec;
+            std::unique_ptr<TrackSpline> track;
+            bool lined = false, lap = false;
+        };
         struct Piece
         {
             const TrackSpline* track;
             double routeStart, from, to;  // the piece runs over [from, to] on its own track
-            int siding;                   // -1 for the main line
+            int siding;                   // -1 for the main line; -2 - k for spur k
         };
+        void AppendMain(double& route, double a, double b);
         void Rebuild();
         TrackSpline m_main;
         std::vector<SidingState> m_sidings;
+        std::vector<SpurState> m_spurs;
         std::vector<Piece> m_pieces;
         double m_length = 0;
+        bool m_routeClosed = false;
     };
 
     // A track run the other way: distance 0 is the far end. Grades, curves and banking turn round with it.
@@ -150,6 +186,8 @@ namespace IronHorizon::Sim
 
     // The sidings on the test line (Tools/make_line.py).
     std::vector<SidingSpec> TestLineSidings();
+    // ... and its spurs: the engine terminal's lead.
+    std::vector<SpurSpec> TestLineSpurs();
 
     // The first test line (Tools/make_line.py): about 24.5 miles up the side of a snowy mountain, through tunnels,
     // over the top and back down, at real scale; level yards at both ends, a 2% ruling grade, 300 m horseshoes.

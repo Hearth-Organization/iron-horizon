@@ -41,6 +41,11 @@ def line_points():
     return np.array(json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))["points"])
 
 
+def spur_points():
+    """The dead-end tracks off the main (the engine terminal lead), each an array of (x, y, z) every 2 m."""
+    return [np.array(s["points"]) for s in json.load(open(ROOT / "Assets" / "Lines" / "mountain.json")).get("spurs", [])]
+
+
 # ---------------------------------------------------------------- export helpers
 
 def material(name, base, color=(1, 1, 1), rough=0.8, metal=0.0, normal=None, tile=1.0, extra=None,
@@ -445,6 +450,7 @@ class Mountain:
             h = np.where(bridged, np.minimum(h, nat), h)
         h = lake_bed(P, h, dist, bridged)
         h = road_beds(P, h)
+        h = spur_beds(P, h, dist)
         h = pads(P, h)
         return h, dist, z, st
 
@@ -458,6 +464,38 @@ _BRIDGES = None
 # start out at with a few roundhouses filled with each locomotive"): the turntable and its roundhouses stand on it.
 # (centre x, y, radius m, height m); the edge blends back to the ground over 50 m.
 PADS = [(-7300.0, 5420.0, 100.0, -0.75)]   # cut into the foot of the hill south of the yard, a terrace
+
+
+_SPURS = None
+
+
+def spur_beds(P, h, main_dist):
+    """The spurs' roadbed (Tools/make_line.py spurs): the same ballast foot, shelf and cut or fill slopes as the main
+    line's, at the spur's own rail height, wherever a point is nearer the spur than the main."""
+    global _SPURS
+    if _SPURS is None:
+        from scipy.spatial import cKDTree
+        _SPURS = []
+        for sp in spur_points():
+            seg = np.hypot(*np.diff(sp[:, :2], axis=0).T)
+            along = np.concatenate([[0], np.cumsum(seg)])
+            s = np.arange(0, along[-1], 0.5)
+            dense = np.stack([np.interp(s, along, sp[:, k]) for k in range(3)], 1)
+            _SPURS.append((cKDTree(dense[:, :2]), dense))
+    SHELF = 14.5
+    for tree, dense in _SPURS:
+        d, m = tree.query(P, distance_upper_bound=120.0)
+        near = np.isfinite(d) & (d < main_dist)
+        if not near.any():
+            continue
+        dn, zn, hn = d[near], dense[np.minimum(m[near], len(dense) - 1), 2], h[near]
+        formation = zn - FORMATION_DROP
+        shelf = formation - np.clip((dn - 3.3) / 4.0, 0, 1) * 0.25 - np.clip((5.0 - dn) / 1.8, 0, 1) * 0.4
+        cut = np.maximum(dn - SHELF, 0) * 1.6
+        fill = np.maximum(dn - SHELF, 0) * 0.6
+        h = h.copy()
+        h[near] = np.where(dn <= SHELF, shelf, shelf + np.clip(hn - shelf, -fill, cut))
+    return h
 
 
 def pads(P, h):

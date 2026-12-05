@@ -74,6 +74,10 @@ def fields(h, lo, cell, pts):
     for a, b in zip(pts, pts[1:]):
         for t in np.linspace(0, 1, 5, endpoint=False):
             dense.append(a + (b - a) * t)
+    for sp in mw.spur_points():                                      # the engine terminal lead
+        for a, b in zip(sp, sp[1:]):
+            for t in np.linspace(0, 1, 4, endpoint=False):
+                dense.append(a + (b - a) * t)
     dist = cKDTree(np.array(dense)[:, :2]).query(P)[0].reshape(h.shape)
     inside = mw.lake_shore(P).reshape(h.shape).astype(np.float32)
     clear = mw.value_noise(P[:, 0], P[:, 1], 91, 380).reshape(h.shape)

@@ -175,11 +175,78 @@ def sidings(names):
     ]
 
 
+# The engine terminal's lead (Dec 5, the owner: the roundhouse has to join the yard): a spur off the main line at the
+# west end of the yard through a No. 10 switch on the right, its lead curve, a 650 ft (200 m) curve round to southeast,
+# then straight into the 120 ft turntable at (-7300, 5420) (Tools/make_terminal.py, TestLineComponent::LayTerminal),
+# level with the yard all the way. The table's lead points northwest (135 degrees) at it.
+TERMINAL = (-7300.0, 5420.0)
+TERMINAL_LEAD_DEG = 135.0
+SPUR_NUMBER = 10
+SPUR_R = 200.0
+TABLE_EDGE = 60 * 0.3048 + 0.35 + 0.6       # the pit's coping, where the lead's rails end
+
+
+def _spur_path(x0, y0):
+    """The spur's centre from the points at (x0, y0) (heading east on the straight main), every 2 m."""
+    frog = 2.0 * math.atan(1.0 / (2.0 * SPUR_NUMBER))
+    gauge = 56.5 / 12.0
+    r1 = (gauge / (1.0 - math.cos(frog)) + gauge / 2.0) * 0.3048
+    a_end = math.radians(TERMINAL_LEAD_DEG - 180.0)          # heading southeast, -45 degrees
+    pts = []
+    x, y, h = x0, y0, 0.0
+    step = 0.5
+    out = [(x, y)]
+    walked = 0.0
+    while h > a_end:
+        r = r1 if -h < frog else SPUR_R
+        dh = step / r
+        x += step * math.cos(h - dh / 2); y += step * math.sin(h - dh / 2); h -= dh
+        out.append((x, y))
+    # then straight on toward the table
+    d = (math.cos(a_end), math.sin(a_end))
+    tx = TERMINAL[0] - math.cos(a_end) * TABLE_EDGE
+    ty = TERMINAL[1] - math.sin(a_end) * TABLE_EDGE
+    run = (tx - x) * d[0] + (ty - y) * d[1]
+    n = int(run / step)
+    for k in range(1, n + 1):
+        out.append((x + d[0] * step * k, y + d[1] * step * k))
+    out.append((x + d[0] * run, y + d[1] * run))
+    # resample every 2 m
+    arr = np.array(out)
+    seg = np.hypot(*np.diff(arr, axis=0).T)
+    along = np.concatenate([[0], np.cumsum(seg)])
+    s2 = np.append(np.arange(0, along[-1], 2.0), along[-1])
+    return np.stack([np.interp(s2, along, arr[:, 0]), np.interp(s2, along, arr[:, 1]), np.zeros(len(s2))], 1)
+
+
+def spurs(pts):
+    """The dead-end tracks off the main: the engine terminal's lead. Found where on the yard's straight (y = START's)
+    the switch has to be for the straight end of the spur to point at the table's centre."""
+    a_end = math.radians(TERMINAL_LEAD_DEG - 180.0)
+    n = np.array([-math.sin(a_end), math.cos(a_end)])           # across the table's lead line
+
+    def miss(x0):
+        p = _spur_path(x0, START[1])
+        return float((p[-1, :2] - np.array(TERMINAL)) @ n)
+    lo, hi = START[0] + 5.0, START[0] + 400.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if (miss(lo) < 0) == (miss(mid) < 0):
+            lo = mid
+        else:
+            hi = mid
+    x0 = (lo + hi) / 2
+    path = _spur_path(x0, START[1])
+    return [{"name": "Engine terminal lead", "from": round(x0 - START[0], 2), "number": SPUR_NUMBER, "side": -1.0,
+             "points": [[round(float(a), 3) for a in q] for q in path]}]
+
+
 def write(pts, names, info):
     lines = ROOT / "Assets" / "Lines"
     lines.mkdir(parents=True, exist_ok=True)
     sides = sidings(names)
-    json.dump({"name": "Mountain test line", "step": STEP, "info": info, "sidings": sides,
+    spur = spurs(pts)
+    json.dump({"name": "Mountain test line", "step": STEP, "info": info, "sidings": sides, "spurs": spur,
                "points": [[round(float(a), 3) for a in p] for p in pts], "names": names},
               open(lines / "mountain.json", "w"))
     header = ROOT / "Gem" / "Source" / "Sim" / "TestLineData.h"
@@ -192,6 +259,15 @@ def write(pts, names, info):
         "    struct Siding { const char* name; double from, to, offset; };\n"
         "    inline constexpr Siding Sidings[] = {\n" + ",\n".join(
             '        {"%s", %.1f, %.1f, %.2f}' % (x["name"], x["from"], x["to"], x["offset"]) for x in sides) + "\n    };\n"
+        "    // dead-end tracks off the main (spurs): through a No. `number` switch on the left (side 1) or right (-1)\n"
+        "    struct Spur { const char* name; double from; int number; double side; int first, count; };\n"
+        "    inline constexpr Spur Spurs[] = {\n" + ",\n".join(
+            '        {"%s", %.2f, %d, %.1f, %d, %d}' % (x["name"], x["from"], x["number"], x["side"],
+                                                   sum(len(y["points"]) for y in spur[:k]), len(x["points"]))
+            for k, x in enumerate(spur)) + "\n    };\n"
+        f"    inline constexpr int SpurPointCount = {sum(len(x['points']) for x in spur)};\n"
+        "    inline constexpr double SpurPoints[SpurPointCount][3] = {\n" + ",\n".join(
+            "        {%.3f, %.3f, %.3f}" % tuple(q) for x in spur for q in x["points"]) + "\n    };\n"
         f"    inline constexpr int Count = {len(pts)};\n"
         "    inline constexpr double Points[Count][3] = {\n" + rows + "\n    };\n}\n")
 
