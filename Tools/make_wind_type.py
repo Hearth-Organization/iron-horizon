@@ -282,7 +282,9 @@ void IH_Water(inout Surface surface, const MaterialParameters params)
     // foam: a broken line along the shore, and white water where it runs fast
     float churn = 0.5 + 0.5 * sin(dot(p.xy, side) * 2.3 + sin(dot(p.xy, dir) * 0.9 - t * speed * 2.0) * 2.5)
                 * sin(dot(p.xy, dir) * 3.1 - t * speed * 3.0);
-    float foam = saturate((0.07 - depth) / 0.07) * churn * 0.8;
+    // the shore's foam: a thin broken line right at the water's edge (not the whole shallow sheet: Dec 5, a shallow
+    // flood read as grey stone)
+    float foam = saturate(1.0 - abs(depth - 0.012) / 0.012) * saturate(churn * 1.6 - 0.5) * 0.55;
     if (running) foam = max(foam, saturate(slope * 7.0 - 0.35) * churn);
     col = lerp(col, float3(0.78, 0.78, 0.74), foam);
     alpha = max(alpha, foam * 0.9);

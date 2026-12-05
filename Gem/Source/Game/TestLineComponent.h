@@ -32,6 +32,7 @@
 #include "GroundPatch.h"
 #include "Sound.h"
 #include "Weather.h"
+#include "Spray.h"
 #include "GraphicsSettings.h"
 
 namespace AZ
@@ -216,6 +217,10 @@ namespace IronHorizon
         float m_trackSnowWas = 0.0f;
         float m_stockSnow = 0.0f, m_stockWet = 0.0f, m_stockSnowSent = 0.0f, m_stockWetSent = 0.0f;   // snow and rain on the trains (0-1)
         Weather m_sky;
+        Spray m_spray;                 // water thrown by the trains in floods (Dec 5)
+        float m_sprayTest = 0.0f, m_sprayTestDepth = 0.0f;   // ih_spray
+        bool m_sprayTestClear = false;
+        void EmitSpray(const Sim::Train& train, const Sim::Track& track, float dt);
         AZ::Vector3 m_lastEye = AZ::Vector3::CreateZero();   // sunny, cloudy, fog, rain, storm, snow (ih_weather)
         Sim::EasyDriver m_easy;
         bool m_easyMode = false;

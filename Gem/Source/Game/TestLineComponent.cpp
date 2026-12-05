@@ -106,6 +106,7 @@ namespace IronHorizon
             s_running->Command(name, args);
         }
         void View(const AZ::ConsoleCommandContainer& a) { Run("ih_view", a); }
+        void SprayCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_spray", a); }
         void EnginesCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_engines", a); }
         void WeatherCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_weather", a); }
         void SnowDepthCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_snowdepth", a); }
@@ -168,6 +169,7 @@ namespace IronHorizon
         void Clear(const AZ::ConsoleCommandContainer& a) { Run("ih_clear", a); }
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
+        AZ_CONSOLEFREEFUNC("ih_spray", SprayCmd, AZ::ConsoleFunctorFlags::Null, "ih_spray <seconds> <inches over the rail> [clear]: the train throws water as if wading that deep (to see the spray at any speed)");
         AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
         AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|blizzard|auto> [minutes]: the weather (rain and storm fall as snow and a blizzard below freezing)");
         AZ_CONSOLEFREEFUNC("ih_snowdepth", SnowDepthCmd, AZ::ConsoleFunctorFlags::Null, "ih_snowdepth <inches>: lay that much snow at once");
@@ -794,6 +796,13 @@ namespace IronHorizon
         {
             m_sky.SetLakeDraw(float(value) * 0.04381f);   // million US gallons a day to m^3/s
             AZ_Printf("IronHorizon", "ih_lakedraw: %.1f million gallons a day; %s", value, m_sky.Describe().c_str());
+        }
+        else if (name == "ih_spray")
+        {
+            m_sprayTest = args.empty() ? 10.0f : float(std::atof(args[0].c_str()));
+            m_sprayTestDepth = (args.size() > 1 ? float(std::atof(args[1].c_str())) : 2.0f) * 0.0254f;
+            m_sprayTestClear = args.size() > 2 && args[2] == "clear";
+            AZ_Printf("IronHorizon", "ih_spray: %.0f s as if wading %.1f in over the rail; %zu drops in the air", m_sprayTest, m_sprayTestDepth / 0.0254f, m_spray.Count());
         }
         else if (name == "ih_weather")
         {
@@ -2702,6 +2711,38 @@ namespace IronHorizon
         }
     }
 
+    void TestLineComponent::EmitSpray(const Sim::Train& train, const Sim::Track& track, float dt)
+    {
+        // Each truck standing in water (deeper than the ballast's top, ~7 in under the rail head) throws it; the leading
+        // end makes the bow wave and the wake. The water's surface is where the train feels it (Sim::Train car.water).
+        const auto& cars = train.Cars();
+        if (cars.empty()) return;
+        const double v = train.Speed();
+        if (std::fabs(v) < 0.2) return;
+        for (size_t i = 0; i < cars.size(); ++i)
+        {
+            const auto& car = cars[i];
+            const bool test = m_sprayTest > 0.0f && &train == m_train.get();
+            const double water = test ? double(m_sprayTestDepth) : car.water;
+            const float wetted = float(water + 0.18);
+            if (water < -0.17 || wetted <= 0.01f) continue;
+            const double half = car.spec.length * 0.33;
+            const AZ::Vector3 front = OnTrackOf(track, car.position + half, 0).GetTranslation();
+            const AZ::Vector3 rear = OnTrackOf(track, car.position - half, 0).GetTranslation();
+            AZ::Vector3 fwd = (front - rear);
+            if (fwd.GetLengthSq() < 1e-4f) continue;
+            fwd.Normalize();
+            if (v < 0) fwd = -fwd;
+            for (const bool isFront : {true, false})
+            {
+                AZ::Vector3 at = isFront ? front : rear;
+                at.SetZ(at.GetZ() + float(water));                     // up to the water's surface
+                const bool leading = (v > 0) ? (i == 0 && isFront) : (i + 1 == cars.size() && !isFront);
+                m_spray.Emit(at, fwd, float(std::fabs(v)), wetted, leading, !(test && m_sprayTestClear), dt);
+            }
+        }
+    }
+
     void TestLineComponent::PlaceTrain()
     {
         PlaceCars(*m_train, *m_track, m_cars);
@@ -3326,6 +3367,16 @@ namespace IronHorizon
             AZ::Transform eye = AZ::Transform::CreateIdentity();
             AZ::TransformBus::EventResult(eye, m_camera, &AZ::TransformBus::Events::GetWorldTM);
             m_sky.Draw(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), eye.GetTranslation(), m_time);
+            // the water the trains throw in the floods (the player's, the AI freight)
+            {
+                const float sdt = AZStd::min(float(dt), 0.05f);
+                if (m_sprayTest > 0.0f) m_sprayTest = AZStd::max(0.0f, m_sprayTest - sdt);
+                EmitSpray(*m_train, *m_track, sdt);
+                if (m_ai && m_aiTrack) EmitSpray(*m_ai, *m_aiTrack, sdt);
+                const float wd = m_sky.WindDirection(), ws = m_sky.Wind();
+                m_spray.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f));
+                m_spray.Draw(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), eye.GetTranslation(), m_time);
+            }
             // drops and frost on the "lens" (outside views; there's no cab view)
             float aspect = 16.0f / 9.0f;
             if (auto* viewports = AZ::Interface<AZ::RPI::ViewportContextRequestsInterface>::Get())
