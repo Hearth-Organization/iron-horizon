@@ -1,0 +1,71 @@
+#pragma once
+// Made by Tools/make_stations.py from the map plan: every station. Don't edit by hand.
+
+namespace IronHorizon::Sim::StationData
+{
+    // line: -1 the main, else a city transit line (TestLineData::Transits); along: m along it, the platform's
+    // middle; side: 1 on the left going along, -1 the right; kind: 0 town depot, 1 high platform, 2 streetcar stop,
+    // 3 union station; length: the platform's (m)
+    struct Station { const char* name; int line; double along; int side; int kind; double length; };
+    inline constexpr Station Stations[] = {
+        {"Hollis", -1, 3300.0, -1, 0, 60},
+        {"Timber Ridge", -1, 5000.0, 1, 0, 60},
+        {"Pinecrest", -1, 11300.0, 1, 0, 60},
+        {"Saddleback", -1, 19500.0, -1, 0, 60},
+        {"Granite Gap", -1, 26400.0, 1, 0, 60},
+        {"Fourmile", -1, 31700.0, -1, 0, 60},
+        {"Juniper Flats", -1, 41000.0, -1, 0, 60},
+        {"Three Canyons", -1, 46000.0, -1, 0, 60},
+        {"Redrock Union Station", -1, 37350.0, -1, 3, 120},
+        {"Union Station (Circle Line)", 0, 5166.0, 1, 1, 100},
+        {"Riverside (Circle Line)", 0, 6230.4, 1, 1, 100},
+        {"Lakefront (Circle Line)", 0, 7272.1, 1, 1, 100},
+        {"Harbor (Circle Line)", 0, 154.8, 1, 1, 100},
+        {"Civic Center (Circle Line)", 0, 917.8, 1, 1, 100},
+        {"North Hill (Circle Line)", 0, 2077.9, 1, 1, 100},
+        {"Park Avenue (Circle Line)", 0, 3080.2, 1, 1, 100},
+        {"Westgate (Circle Line)", 0, 3808.7, 1, 1, 100},
+        {"Mill Street (Circle Line)", 0, 4383.6, 1, 1, 100},
+        {"Market Street (Circle Line)", 0, 5692.7, 1, 1, 100},
+        {"Northgate", 1, 1235.2, 1, 1, 130},
+        {"Westbrook", 2, 1724.1, 1, 1, 130},
+        {"Elm Park", 2, 982.0, 1, 1, 130},
+        {"Riverbend", 3, 1229.0, 1, 1, 130},
+        {"Paper Mill Road", 3, 2324.7, 1, 1, 130},
+        {"Shoreview", 4, 1791.0, 1, 1, 130},
+        {"East Shore", 4, 3350.5, 1, 1, 130},
+        {"North Line terminal", 1, 80.0, 1, 1, 130},
+        {"Westbrook Line terminal", 2, 80.0, 1, 1, 130},
+        {"Copper River Line terminal", 3, 80.0, 1, 1, 130},
+        {"North Shore Line terminal", 4, 80.0, 1, 1, 130},
+        {"Redrock West (Metro Line 1)", 7, 60.0, 1, 1, 100},
+        {"West New Town (Metro Line 1)", 7, 742.8, 1, 1, 100},
+        {"Fairgrounds (Metro Line 1)", 7, 1792.8, 1, 1, 100},
+        {"Downtown (Metro Line 1)", 7, 3512.5, 1, 1, 100},
+        {"Courthouse (Metro Line 1)", 7, 4616.5, 1, 1, 100},
+        {"Eastside (Metro Line 1)", 7, 5819.7, 1, 1, 100},
+        {"Airport (Metro Line 1)", 7, 7092.0, 1, 1, 100},
+        {"Yard District (Metro Line 2)", 8, 60.0, 1, 1, 100},
+        {"Downtown (Metro Line 2)", 8, 800.5, 1, 1, 100},
+        {"College (Metro Line 2)", 8, 1625.1, 1, 1, 100},
+        {"South Gate (Metro Line 2)", 8, 2388.0, 1, 1, 100},
+        {"Lakefront stop 1", 5, 30.0, 1, 2, 20},
+        {"Lakefront stop 2", 5, 420.2, 1, 2, 20},
+        {"Lakefront stop 3", 5, 810.3, 1, 2, 20},
+        {"Lakefront stop 4", 5, 1200.5, 1, 2, 20},
+        {"Crosstown stop 1", 6, 30.0, 1, 2, 20},
+        {"Crosstown stop 2", 6, 438.3, 1, 2, 20},
+        {"Crosstown stop 3", 6, 846.6, 1, 2, 20},
+        {"Crosstown stop 4", 6, 1254.9, 1, 2, 20},
+        {"Crosstown stop 5", 6, 1663.2, 1, 2, 20},
+        {"Crosstown stop 6", 6, 2071.6, 1, 2, 20},
+        {"Crosstown stop 7", 6, 2479.9, 1, 2, 20},
+        {"Crosstown stop 8", 6, 2888.2, 1, 2, 20},
+        {"Crosstown stop 9", 6, 3296.5, 1, 2, 20},
+        {"Juniper Flats stop 1", 9, 30.0, 1, 2, 20},
+        {"Juniper Flats stop 2", 9, 474.0, 1, 2, 20},
+        {"Juniper Flats stop 3", 9, 918.0, 1, 2, 20},
+        {"Juniper Flats stop 4", 9, 1362.0, 1, 2, 20}
+    };
+    inline constexpr int Count = 58;
+}

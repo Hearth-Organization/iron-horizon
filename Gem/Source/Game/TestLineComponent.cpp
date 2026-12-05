@@ -10,6 +10,7 @@
 #include "../Sim/Detector.h"
 #include "../Sim/BridgeData.h"
 #include "../Sim/BridgeStyles.h"
+#include "../Sim/StationData.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -1316,9 +1317,86 @@ namespace IronHorizon
         LayTurnouts();
         LayBridges();
         LayTerminal();
+        LayStations();
         LayCrossings();
         LayLineside();
         if (m_geometry) PostSpeedBoards();
+    }
+
+    void TestLineComponent::LayStations()
+    {
+        // Every station (Tools/make_stations.py, from the map plan; Dec 5, the owner: "stations, platforms and town
+        // buildings"): high platforms with shelters on the city lines, low ones with a small shelter at streetcar
+        // stops, a combination depot behind a low platform in each town and at Redrock Union Station.
+        namespace SD = Sim::StationData;
+        auto model = [](const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/models/stations/%s/%s.fbx.azmodel", l.c_str(), l.c_str());
+        };
+        auto mat = [](const char* name)
+        {
+            AZStd::string l(name);
+            AZStd::to_lower(l.begin(), l.end());
+            return AZStd::string::format("assets/materials/%s.azmaterial", l.c_str());
+        };
+        // the station frame at s along a line: x along it (back: the other way), y to the left, z up from the rail top
+        auto frameOn = [](const Sim::TrackSpline& line, double s, bool back)
+        {
+            const Sim::TrackPoint p = line.At(AZ::GetClamp(s, 0.0, line.Length()));
+            AZ::Vector3 f = V(p.forward);
+            f.SetZ(0.0f);
+            f.Normalize();
+            if (back) f = -f;
+            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position));
+        };
+        for (int i = 0; i < SD::Count; ++i)
+        {
+            const SD::Station& st = SD::Stations[i];
+            const Sim::TrackSpline* line = st.line < 0 ? &m_track->Main()
+                                         : (st.line < int(m_transit.size()) ? m_transit[st.line].track.get() : nullptr);
+            if (!line) continue;
+            // on the right going along: the frame turned round (its left is then the track's right), laid from the far end
+            const bool back = st.side < 0;
+            const int pieces = AZStd::max(1, int(std::round(st.length / 10.0)));
+            const double first = st.along - pieces * 5.0;
+            for (int k = 0; k < pieces; ++k)
+            {
+                const double s = back ? first + (k + 1) * 10.0 : first + k * 10.0;
+                const AZ::Transform tm = frameOn(*line, line->Closed() ? std::fmod(s + line->Length(), line->Length()) : s, back);
+                if (st.kind == 1)
+                {
+                    m_trackQueue.push_back({model("PlatformSlab"), mat("PlatformConcrete"), tm});
+                    m_trackQueue.push_back({model("PlatformEdge"), mat("PlatformYellow"), tm});
+                    if (k % 2 == 0 && k + 1 < pieces)
+                    {
+                        // a shelter over every other length, along the platform's middle
+                        m_trackQueue.push_back({model("ShelterFrame"), mat("ShelterSteel"), tm});
+                        m_trackQueue.push_back({model("ShelterRoof"), mat("ShelterRoof"), tm});
+                    }
+                }
+                else
+                {
+                    m_trackQueue.push_back({model("LowSlab"), mat("PlatformConcrete"), tm});
+                }
+            }
+            const AZ::Transform mid = frameOn(*line, line->Closed() ? std::fmod(st.along + line->Length(), line->Length()) : st.along, back);
+            if (st.kind == 2)
+            {
+                const AZ::Transform at = mid * AZ::Transform::CreateTranslation(AZ::Vector3(-4.0f, 0.0f, 0.0f));
+                m_trackQueue.push_back({model("StopShelter"), mat("ShelterSteel"), at});
+                m_trackQueue.push_back({model("StopShelterGlass"), mat("StationGlass"), at});
+            }
+            else if (st.kind == 0 || st.kind == 3)
+            {
+                m_trackQueue.push_back({model("DepotBase"), mat("PlatformConcrete"), mid});
+                m_trackQueue.push_back({model("DepotWalls"), mat("DepotSiding"), mid});
+                m_trackQueue.push_back({model("DepotTrim"), mat("DepotTrim"), mid});
+                m_trackQueue.push_back({model("DepotWindows"), mat("StationGlass"), mid});
+                m_trackQueue.push_back({model("DepotRoof"), mat("DepotRoof"), mid});
+            }
+        }
     }
 
     bool TestLineComponent::ConnectionJoin(int spur, int& transit, double& at, bool& endOn) const
@@ -2944,8 +3022,10 @@ namespace IronHorizon
         };
         // the transit lines: metros of four cars, commuter trains (a cab car, bilevels, an engine), single streetcars
         int n = 0;
-        for (const TransitLine& tr : m_transit)
+        for (size_t ti = 0; ti < m_transit.size(); ++ti)
         {
+            const TransitLine& tr = m_transit[ti];
+            const size_t before = m_shuttles.size();
             const Sim::Track& t = *tr.track;
             const bool loop = tr.spec.closed;
             const double start = t.Length() * (0.15 + 0.13 * (n++ % 5));
@@ -2966,6 +3046,15 @@ namespace IronHorizon
             {
                 add(t, tr.spec.name, loop, 25.0, 450.0, {{"ih_street", true}}, start);
             }
+            if (m_shuttles.size() > before)
+            {
+                // it stops at its line's stations (Tools/make_stations.py), not every so far
+                Shuttle& sh = *m_shuttles.back();
+                for (int k = 0; k < Sim::StationData::Count; ++k)
+                    if (Sim::StationData::Stations[k].line == int(ti)) sh.stops.push_back(Sim::StationData::Stations[k].along);
+                AZStd::sort(sh.stops.begin(), sh.stops.end());
+                sh.nextStop = NextStop(sh, sh.dir > 0 ? sh.train->HeadPosition() : sh.train->TailPosition());
+            }
         }
         // the branches: a local freight working each of the longest freight branches, back and forth
         AZStd::vector<AZStd::pair<double, int>> branches;
@@ -2982,6 +3071,25 @@ namespace IronHorizon
                 m_track->SpurTrack(i).Length() * 0.5);
         }
         AZ_Printf("IronHorizon", "Shuttles: %zu trains on the transit lines and branches", m_shuttles.size());
+    }
+
+    double TestLineComponent::NextStop(const Shuttle& sh, double front) const
+    {
+        // where its front stops for the next station ahead: the train's middle at the platform's middle
+        if (sh.stops.empty()) return front + sh.dir * sh.stopEvery;
+        const double L = sh.track->Length();
+        const double half = 0.5 * std::fabs(sh.train->HeadPosition() - sh.train->TailPosition());
+        double best = sh.dir * 1e12;
+        for (const double a : sh.stops)
+        {
+            for (const double wrap : {-L, 0.0, L})
+            {
+                if (!sh.loop && wrap != 0.0) continue;
+                const double target = a + wrap + sh.dir * half;
+                if ((target - front) * sh.dir > 8.0 && (target - best) * sh.dir < 0.0) best = target;
+            }
+        }
+        return best;
     }
 
     void TestLineComponent::StepShuttles(double dt)
@@ -3001,7 +3109,7 @@ namespace IronHorizon
                 target = 0.0;
                 if (sh.dwell <= 0.0)
                 {
-                    sh.nextStop = front + sh.dir * sh.stopEvery;
+                    sh.nextStop = NextStop(sh, front);
                 }
             }
             else
@@ -3020,7 +3128,7 @@ namespace IronHorizon
                     const bool atEnd = !sh.loop && (sh.dir > 0 ? front > L - 40.0 : front < 40.0);
                     sh.dwell = atEnd ? 40.0 : 22.0;
                     if (atEnd) sh.dir = -sh.dir;    // and back the other way after a while
-                    sh.nextStop = atEnd ? front + sh.dir * sh.stopEvery : front;
+                    sh.nextStop = atEnd ? NextStop(sh, sh.dir > 0 ? tr.HeadPosition() : tr.TailPosition()) : front;
                 }
             }
             const Sim::Controls c = sh.driver.Drive(tr, target * sh.dir, target <= 0.05 ? 0.6 : 0.0, dt);
