@@ -1643,7 +1643,22 @@ namespace IronHorizon
                     m_trackQueue.push_back({AZStd::string::format("assets/models/stock/%s/%s.fbx.azmodel", name, name),
                         AZStd::string::format("assets/materials/%s.azmaterial", material), loco * AZ::Transform::CreateTranslation(AZ::Vector3(x, 0, 0))});
                 };
-                if ((k + (first > 4.0f ? 1 : 0)) % 3 == 2)
+                // the roster's own engines (Tools/roster) take the stalls in turn when they're here
+                static const char* const roster[] = {"ih_ac44w", "ih_gs30", "ih_sd30", "ih_dc40w", "ih_gs20"};
+                const AZStd::vector<AZStd::string> list = Content::List();
+                AZStd::vector<AZStd::string> have;
+                for (const char* id : roster)
+                    if (AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end()) have.push_back(id);
+                const int stallNo = engines;
+                if (!have.empty() && stallNo % 4 != 3)
+                {
+                    const AZStd::string& id = have[stallNo % have.size()];
+                    auto it = m_content.find(id);
+                    if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+                    for (const Content::Part& cp : it->second.parts)
+                        m_trackQueue.push_back({cp.ModelAsset(id), cp.MaterialAsset(id), loco * AZ::Transform::CreateTranslation(cp.pivot)});
+                }
+                else if ((k + (first > 4.0f ? 1 : 0)) % 3 == 2)
                 {
                     for (const char* n : {"steambody", "steamsmokebox", "steamrods", "steamglass"}) part(n, n, 0.0f);
                 }
@@ -2013,9 +2028,42 @@ namespace IronHorizon
             for (int e = 0; e < m_engines; ++e) m_train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
         }
         const int cars = 14;
+        // the roster's own cars (Tools/roster) when they're here: a mixed freight, loaded to 286,000 lb a car, and a
+        // caboose on the end; otherwise the simple built-in cars
+        static const char* const mixed[] = {"ih_box60", "ih_hop3", "ih_tank30", "ih_box50", "ih_gon52", "ih_hop3", "ih_tank30"};
+        AZStd::vector<AZStd::string> have;
+        const AZStd::vector<AZStd::string> list = Content::List();
+        for (const char* id : mixed)
+            if (AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end()) have.push_back(id);
+        const bool caboose = AZStd::find(list.begin(), list.end(), AZStd::string("ih_cab")) != list.end();
+        auto rosterCar = [this](const AZStd::string& id, bool loaded)
+        {
+            auto it = m_content.find(id);
+            if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+            Sim::CarSpec spec = Content::CarSpecFor(it->second);
+            spec.capacity = AZ::GetMax(0.0, 129700.0 - spec.emptyMass);
+            spec.loadMass = loaded ? spec.capacity : 0.0;
+            return spec;
+        };
         for (int i = 0; i < cars; ++i)
         {
-            m_train->AddCar(i % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
+            if (!have.empty())
+            {
+                if (caboose && i == cars - 1)
+                {
+                    Sim::CarSpec cab = rosterCar("ih_cab", false);
+                    cab.capacity = 0;
+                    m_train->AddCar(cab);
+                }
+                else
+                {
+                    m_train->AddCar(rosterCar(have[i % have.size()], true));
+                }
+            }
+            else
+            {
+                m_train->AddCar(i % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
+            }
         }
         m_train->PlaceAt(headAt);
         m_controls = Sim::Controls{};

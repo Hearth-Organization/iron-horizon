@@ -150,10 +150,11 @@ def road_switcher(spec):
 
     # ---- trucks and the fuel tank
     tm, pz, xs, span = truck(axles // 2, spec.get("axle_spacing_ft", 6.83 if axles == 6 else 9.0) * FT, r, frame, True)
+    ws = wheelset(r)                       # one mesh for every wheelset, so they share one bake
     for name, x in (("truck_front", tc / 2), ("truck_rear", -tc / 2)):
         v.add(name, "truck", tm, frame, (x, 0.0, pz))
         for i, ax in enumerate(xs):
-            v.add(f"{name}_wheels{i}", "wheels", wheelset(r), wheelmat, (x + ax, 0.0, r), name, wheel_radius=round(r, 4))
+            v.add(f"{name}_wheels{i}", "wheels", ws, wheelmat, (x + ax, 0.0, r), name, wheel_radius=round(r, 4))
     gal = spec.get("fuel_gal", 5000)
     tank_len = min(tc - span - 2 * r - 0.7, gal * 0.003785 / (2.4 * 1.0))
     tl = tank_len / 2
