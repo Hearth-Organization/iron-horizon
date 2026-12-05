@@ -305,6 +305,9 @@ namespace IronHorizon
         int m_tourStep = 0;
         float m_linesideSide = 11.0f;   // and how far to the side and how high (ih_lineside)
         float m_linesideHeight = 2.2f;
+        // ih_cam: a camera fixed at a world point looking at another (for filming anything, not just the train)
+        bool m_camFixed = false;
+        AZ::Vector3 m_camEye = AZ::Vector3::CreateZero(), m_camAt = AZ::Vector3::CreateZero();
         double m_time = 0;
         double m_odometer = 0;
         AZStd::string m_message;   // a short note on screen (a switch thrown, or why it can't be)

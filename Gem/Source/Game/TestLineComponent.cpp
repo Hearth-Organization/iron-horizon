@@ -131,6 +131,7 @@ namespace IronHorizon
         void ContentList(const AZ::ConsoleCommandContainer& a) { Run("ih_content", a); }
         void Where(const AZ::ConsoleCommandContainer& a) { Run("ih_where", a); }
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
+        void Cam(const AZ::ConsoleCommandContainer& a) { Run("ih_cam", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
         void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
@@ -218,6 +219,8 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_import", Import, AZ::ConsoleFunctorFlags::Null, "ih_import: import anything new in ~/Iron Horizon/Drop trains here");
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
+        AZ_CONSOLEFREEFUNC("ih_cam", Cam, AZ::ConsoleFunctorFlags::Null,
+            "ih_cam <x> <y> <z> <look x> <look y> <look z>: a camera fixed at a world point looking at another; ih_cam off");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
     }
 
@@ -518,6 +521,20 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_cam")
+        {
+            if (args.size() >= 7)
+            {
+                m_camEye = AZ::Vector3(float(std::atof(args[1].c_str())), float(std::atof(args[2].c_str())), float(std::atof(args[3].c_str())));
+                m_camAt = AZ::Vector3(float(std::atof(args[4].c_str())), float(std::atof(args[5].c_str())), float(std::atof(args[6].c_str())));
+                m_camFixed = true;
+            }
+            else
+            {
+                m_camFixed = false;
+            }
+            AZ_Printf("IronHorizon", "ih_cam: %s", m_camFixed ? "fixed" : "off");
+        }
         else if (name == "ih_freeze")
         {
             m_freeze = value != 0;
@@ -3103,6 +3120,10 @@ namespace IronHorizon
                 if (exists) eye.SetZ(AZ::GetMax(eye.GetZ(), h + m_linesideHeight));
             }
             view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
+        }
+        if (m_camFixed)
+        {
+            view = AZ::Transform::CreateLookAt(m_camEye, m_camAt);
         }
         if (m_freeze)
         {
