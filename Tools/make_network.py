@@ -217,12 +217,14 @@ def plan(main, terrain_line_off):
                       number=number, level=level, closed=closed))
 
     # Lakeport: the branch off West Valley's west end over the river to Union Station; the docks; the Belt Railway
-    union = (-9046.0, 6403.0)
-    spur("Lakeport branch", None, M(main.length - 160, 0), [(-7880, 5700), (-8100, 5950), (-8400, 6150), union, (-9300, 6480)],
-         rmin=250, grade=0.02)
-    spur("Lakeport docks", "Lakeport branch", (-8400, 6150), [(-8000, 6450), (-7650, 6800), (-7300, 7130), (-7120, 7020)],
-         rmin=180, grade=0.02)
-    spur("Lakeport Belt Railway", "Lakeport branch", (-8150, 5995), [(-9000, 5900), (-10100, 6050), (-11000, 6500), (-11500, 7300),
+    union = (-9272.0, 6341.0)          # Union Station on the Circle Line (the map plan, Dec 5)
+    # Dec 5 (the owner: the layout by the roundhouse "makes no scense"): the branch leaves the main where it turns east
+    # at the foot of the valley and runs straight on north into the city, instead of looping back round over the yard
+    spur("Lakeport branch", None, M(49650, 0), [(-9705, 5050), (-9640, 5600), (-9470, 6020), union, (-9200, 6520)],
+         rmin=300, grade=0.02)
+    spur("Lakeport docks", "Lakeport branch", (-9480, 6000), [(-8800, 6230), (-8000, 6450), (-7650, 6800), (-7300, 7130),
+         (-7150, 7050), (-7050, 6950)], rmin=180, grade=0.02)
+    spur("Lakeport Belt Railway", "Lakeport branch", (-9660, 5450), [(-10100, 6050), (-11000, 6500), (-11500, 7300),
          (-11200, 8200), (-10200, 8700), (-8800, 8800), (-7600, 8550), (-6900, 8050), (-6950, 7400)], rmin=250, grade=0.02)
     spur("Paper mill spur", None, M(49450, 0), [(-9480, 4640), (-9300, 4760)], kind="industry", rmin=150, grade=0.03)
     spur("Cement plant spur", None, M(1450, 0), [M(1650, 45), M(1900, 45)], kind="industry", rmin=150, level=True)
@@ -235,11 +237,19 @@ def plan(main, terrain_line_off):
          (4480, -6300)], rmin=300, grade=0.015)
     spur("Black Peak coal branch", "East interchange", (2400, -6200), [(3000, -5950), (3500, -5750)]
          + _loop((3800, -5650), 220, 150, 0.4, start_deg=200), rmin=180, grade=0.03)
-    spur("South interchange", None, M(39300, 0), [(-5300, -3700), (-6150, -4250), (-6400, -5200), (-6600, -6790)],
+    spur("South interchange", None, M(38900, 0), [(-5300, -3700), (-6150, -4250), (-6400, -5200), (-6600, -6790)],
          rmin=300, grade=0.015)
     # Redrock: the industrial belt behind the yard district, the elevator/ethanol spur, the intermodal ramp, the shops
-    spur("Redrock industrial belt", None, M(33950, 0), [M(34200, 480), M(35400, 1050), M(37000, 1050), M(38600, 1000),
-         M(39300, 480)], rmin=250, grade=0.02)
+    # the map plan's belt (Dec 5): round behind the district from its east end by the main to the far side
+    spur("Redrock industrial belt", None, M(33950, 0), [(-704, -1331), (-759, -1845), (-1730, -2565), (-3124, -3351),
+         (-4542, -4094), (-5438, -3998)], rmin=250, grade=0.02)
+    # Redrock's engine terminal (Dec 5, the owner: "both needs a few round houses"): a turntable and two roundhouses on
+    # the flat outside the valley curve, the lead off the main past the departure yard, straight into the table from
+    # the north-east and on across it into the stall opposite (through_table)
+    t45 = (RR_TABLE[0] + 130 * math.cos(math.radians(45)), RR_TABLE[1] + 130 * math.sin(math.radians(45)))
+    t22 = (RR_TABLE[0] + 24 * math.cos(math.radians(45)), RR_TABLE[1] + 24 * math.sin(math.radians(45)))
+    spur("Redrock engine terminal lead", None, M(39400, 0), [(-5960, -3700), t45, t22], kind="yard", rmin=150,
+         level=True)
     spur("Elevator and ethanol spur", None, M(39800, 0), [M(40000, 150), M(40300, 330), M(40500, 380)], kind="industry",
          rmin=150, level=True)
     spur("Intermodal ramp", "Redrock industrial belt", M(34600, 640), [M(34900, 420), M(35400, 420)], kind="industry",
@@ -247,6 +257,20 @@ def plan(main, terrain_line_off):
     spur("Diesel and car shops", "Redrock industrial belt", M(38300, 1010), [M(38450, 700), M(38700, 560)], kind="industry",
          rmin=150, level=True)
     return S
+
+
+RR_TABLE = (-6200.0, -3850.0)      # Redrock's turntable (make_world PADS, TestLineComponent::LayTerminal)
+
+
+def through_table(points, centre, depth=60.0):
+    """A terminal lead run on straight across its turntable (lined for it) into the stall opposite, `depth` m past the
+    table's centre (Dec 5: engines stand in that stall and drive out)."""
+    p = np.array(points, float)
+    c = np.array(centre, float)
+    end = p[-1, :2]
+    u = (c - end) / np.linalg.norm(c - end)
+    extra = [np.r_[end + u * t, p[-1, 2]] for t in np.arange(2.0, np.linalg.norm(c - end) + depth, 2.0)]
+    return np.vstack([p, np.array(extra)])
 
 
 def _loop(c, rx, ry, rot, start_deg=0, n=24):
@@ -417,11 +441,21 @@ def network(pts):
         side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
         xy = pursue(a, h, side, sp["number"], sp["waypoints"], sp["rmin"], sp["closed"])
         add(sp["name"], sp["parent"], xy, sp["number"], side, sp["kind"], sp["level"], sp["grade"], d)
+    for sp in spurs:
+        if sp["name"] == "Redrock engine terminal lead" and not sp.get("kept"):
+            p = through_table(sp["points"], RR_TABLE)
+            sp["points"] = [[round(float(a), 3) for a in q] for q in p]
+            lines[sp["name"]] = Line(p)
     belt = lines["Lakeport Belt Railway"]
     bs, _ = belt.project(-10150, 6070)
     for y in yard_spurs(main) + ladder(belt, "Lakeport Belt Railway", "Lakeport belt yard", bs, 4, -1, end=bs + 650):
         par = main if y["parent"] is None else lines[y["parent"]]
         d, _ = par.project(*y["xy"][0])
+        add(y["name"], y["parent"], y["xy"], y["number"], y["side"], y["kind"], True, None, d)
+    # Lakeport storage (Dec 5, the owner: "trains stored on the lines"): a ladder of stub tracks off the main at the
+    # east end of Lakeport yard, on the south side
+    for y in ladder(main, None, "Lakeport storage", 1090.0, 4, -1, end=1760.0):
+        d, _ = main.project(*y["xy"][0]) if y["parent"] is None else lines[y["parent"]].project(*y["xy"][0])
         add(y["name"], y["parent"], y["xy"], y["number"], y["side"], y["kind"], True, None, d)
     for name, st, sd in TOWNS:
         ss = np.append(np.arange(st - 150, st + 160, STEP), st + 160)
@@ -454,7 +488,7 @@ def network(pts):
     # nearest freight track (a proper turnout there) to where it meets the transit line, graded between the two
     from scipy.spatial import cKDTree as _KD
     freight = [("__main__", main)] + [(sp["name"], lines[sp["name"]]) for sp in spurs if sp["kind"] in ("freight", "yard")
-                                      and sp["name"] in lines]
+                                      and sp["name"] in lines and "terminal" not in sp["name"] and "storage" not in sp["name"]]
     for t in tr:
         tp = np.array(t["points"])
         tal = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(tp[:, :2], axis=0).T))])
@@ -462,20 +496,36 @@ def network(pts):
         if not inner.any():
             continue
         tree = _KD(tp[inner, :2])
-        cands = []
+        cands, extra = [], []
         for pname, line in freight:
             q = line.p[::3, :2]
             dd, ii = tree.query(q)
             for k in np.argsort(dd)[:40]:
                 if 150.0 <= dd[k] <= 3500.0:
                     cands.append((float(dd[k]), pname, line, q[k], tp[inner][ii[k]]))
+            # and places on the transit line ahead of the freight track, within 50 degrees of the way it runs (Dec 5:
+            # the nearest place can be off behind it, so the track would have to loop round to reach it)
+            ti = tp[inner]
+            for k in np.argsort(dd)[:60]:
+                dk, _ = line.project(*q[k])
+                hk = line.heading(dk)
+                for j in tree.query_ball_point(q[k], 1200.0)[::6]:
+                    v = ti[j, :2] - q[k]
+                    r = float(np.hypot(*v))
+                    if r < 150.0:
+                        continue
+                    off = (math.atan2(v[1], v[0]) - hk + math.pi) % (2 * math.pi) - math.pi
+                    if abs(off) < math.radians(50.0):
+                        extra.append((r, pname, line, q[k], ti[j]))
         cands.sort(key=lambda c: c[0])
+        extra.sort(key=lambda c: c[0])
+        cands = cands[:60] + extra[:400]          # the nearest places first, then the ones ahead
         limit = {"streetcar": 0.05, "metro": 0.045}.get(t["kind"], 0.035)   # metros climb up to ~4.5%
         found = None
         tried = 0
         for dist, pname, line, a_xy, b in cands:
             tried += 1
-            if tried > 60:
+            if tried > 460:
                 break
             d, _ = line.project(*a_xy)
             h = line.heading(d)
@@ -485,6 +535,9 @@ def network(pts):
             xy = np.asarray(pursue(a, h, side, 10, [tuple(b[:2])], 150.0))
             if len(xy) < 3 or np.hypot(*(xy[-1] - b[:2])) > 15.0:
                 continue                      # couldn't swing round to it from here
+            hd = np.unwrap(np.arctan2(*np.diff(xy[::8], axis=0).T[::-1]))
+            if float(np.abs(np.diff(hd)).sum()) > math.radians(150.0):
+                continue                      # it would loop round to get there (Dec 5): another place
             xy = resample(xy)
             L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
             z0, z1 = float(a[2]), float(b[2])

@@ -113,6 +113,13 @@ namespace IronHorizon::Sim
                 {
                     if (p.siding >= 0) addUser(m_sidingUsers[p.siding], mi);
                 }
+                if (p0.spur >= 0 && p0.spur == p1.spur)
+                {
+                    // wholly on a spur: that track of its own (Dec 5: cars stored on a yard track aren't on the main at
+                    // the spur's switch, where every passing train would run into them)
+                    spans[mi].push_back({-1000 - p0.spur, std::min(p0.along, p1.along), std::max(p0.along, p1.along)});
+                    continue;
+                }
                 if (p0.siding < 0 || p1.siding < 0)
                 {
                     // on the main (or across the points): every block it covers

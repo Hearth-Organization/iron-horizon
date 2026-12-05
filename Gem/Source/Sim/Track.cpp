@@ -273,6 +273,7 @@ namespace IronHorizon::Sim
         {
             place.spur = -2 - piece->siding;
             place.main = m_spurs[SpurRoot(place.spur)].spec.from;
+            place.along = along;
         }
         else if (piece->siding < 0)
         {

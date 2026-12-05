@@ -171,7 +171,10 @@ def sidings(names):
     return [
         {"name": "Summit siding", "from": top[0] * STEP + 60.0, "to": top[-1] * STEP - 60.0, "offset": 4.27},
         {"name": "Foothills siding", "from": foot[0] * STEP + 100.0, "to": foot[0] * STEP + 1500.0, "offset": -4.27},
-        {"name": "West yard track 2", "from": 120.0, "to": 940.0, "offset": -4.27},
+        # Lakeport yard (Dec 5): two through tracks beside the main east of the roundhouse lead, track 1 on the north
+        # side (your train's cars wait there at the start), track 2 on the south side clear of the lead
+        {"name": "Lakeport yard track 1", "from": 160.0, "to": 1060.0, "offset": 4.27},
+        {"name": "Lakeport yard track 2", "from": 340.0, "to": 1060.0, "offset": -4.27},
     ] + __import__("make_network").SIDINGS
 
 
@@ -184,6 +187,7 @@ TERMINAL_LEAD_DEG = 135.0
 SPUR_NUMBER = 10
 SPUR_R = 200.0
 TABLE_EDGE = 60 * 0.3048 + 0.35 + 0.6       # the pit's coping, where the lead's rails end
+STALL_DEPTH = 60.0                          # the lead runs this far past the table's centre, to the stall's back wall
 
 
 def _spur_path(x0, y0):
@@ -237,6 +241,13 @@ def spurs(pts):
             hi = mid
     x0 = (lo + hi) / 2
     path = _spur_path(x0, START[1])
+    # on across the turntable (lined for it) and into the stall opposite, where the engines stand at the start (Dec 5,
+    # the owner: "the engines pulling out of the round house")
+    c = np.array(TERMINAL)
+    end = path[-1, :2]
+    u = (c - end) / np.linalg.norm(c - end)
+    extra = [np.r_[end + u * t, path[-1, 2]] for t in np.arange(2.0, np.linalg.norm(c - end) + STALL_DEPTH, 2.0)]
+    path = np.vstack([path, np.array(extra)])
     lead = {"name": "Engine terminal lead", "parent": None, "from": round(x0 - START[0], 2), "number": SPUR_NUMBER,
             "side": -1.0, "kind": "yard", "points": [[round(float(a), 3) for a in q] for q in path]}
     import make_network
@@ -359,6 +370,18 @@ if __name__ == "__main__":
         print("keeping the main line as built, and every spur and transit line already there")
         import make_network
         make_network.KEEP = {sp["name"]: sp for sp in old.get("spurs", [])}
+        # --redo A,B: lay these spurs again from the plan, with every spur that leaves them (Dec 5: onto the map plan)
+        redo = set(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--redo=")), "").split(",")) - {""}
+        grew = True
+        while grew:
+            grew = False
+            for sp in old.get("spurs", []):
+                if sp["name"] not in redo and sp.get("parent") in redo:
+                    redo.add(sp["name"]); grew = True
+        for name in redo:
+            make_network.KEEP.pop(name, None)
+        if redo:
+            print("laying again:", ", ".join(sorted(redo)))
         make_network.KEEP_TRANSIT = {t["name"]: t for t in old.get("transit", [])}
     elif "--no-flood" not in sys.argv:
         pts, raised = above_floods(pts, names)

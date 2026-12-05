@@ -273,6 +273,7 @@ namespace IronHorizon
         // the engine terminal by the west valley yard (Tools/make_terminal.py): the turntable, two roundhouses, their
         // stall tracks and the lead, an engine standing in every stall
         void LayTerminal();
+        void LayTerminalAt(const AZ::Vector3& centre, float lead);
         AZStd::vector<AZStd::unique_ptr<Sim::TrackSpline>> m_terminalTracks;
         // on a loop: a train wholly past the join is moved back a lap (its distances stay within one lap)
         void WrapLap(Sim::Train& train, const Sim::TrackNetwork* route = nullptr);
@@ -321,7 +322,14 @@ namespace IronHorizon
         AZStd::vector<AZStd::unique_ptr<Cut>> m_cuts;
         int m_keep = 4;                  // uncouple behind this many cars (behind the engine)
         // the work: set out these cars in that siding, between those main-line distances
-        struct Work { AZStd::string text; AZStd::vector<int> cars; int siding; double from, to; bool done = false; };
+        // kind 0: set the cars out on the siding between from and to; 1: get your engines out of the roundhouse onto the
+        // main (off spur 0); 2: couple up to your train (more than m_startEngines cars)
+        struct Work { AZStd::string text; AZStd::vector<int> cars; int siding; double from, to; bool done = false; int kind = 0; };
+        int m_startEngines = 0;
+        // the start (Dec 5): your engines in the roundhouse, your cars on Lakeport yard track 1, trains stored in the yards
+        bool SetUpStart();
+        void ParkTrains();
+        int SpurNamed(const char* name) const;
         AZStd::vector<Work> m_work;
         double m_aiStartBelowTop = 2500.0;  // m below the summit siding on the south face when the level starts
         double m_aiLimit = 17.9;         // 40 mph

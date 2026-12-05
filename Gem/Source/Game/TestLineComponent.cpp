@@ -251,6 +251,12 @@ namespace IronHorizon
 
         AZ::Vector3 V(const Sim::Vec3& v) { return AZ::Vector3(float(v.x), float(v.y), float(v.z)); }
 
+        // the engine terminals (Dec 5, the owner: "both needs a few round houses"): Lakeport's at the start of the line and
+        // Redrock's outside the valley curve, each on its terrace (Tools/make_world.py PADS) at the end of its lead
+        struct TerminalSite { const char* lead; float x, y; };
+        const TerminalSite s_terminals[] = {
+            {"Engine terminal lead", -7300.0f, 5420.0f}, {"Redrock engine terminal lead", -6200.0f, -3850.0f}};
+
         AZ::Data::AssetId Find(const char* path)
         {
             AZ::Data::AssetId id;
@@ -532,6 +538,7 @@ namespace IronHorizon
         }
         else if (name == "ih_goto")
         {
+            if (m_track->SpurCount() > 0 && m_track->SpurLined(0)) m_track->LineSpur(0, false);   // off the roundhouse lead
             const double at = AZ::GetClamp(value * MetresPerMile, 400.0, m_track->Length() - 50.0);
             m_easySpeed = 0;
             BuildTrain(at);
@@ -869,14 +876,35 @@ namespace IronHorizon
         BuildWorld();
         BuildSignals();
         BuildTrain(m_startAt);
+        const bool fromRoundhouse = SetUpStart();
         BuildAiTrain(m_track->Siding(0).to + m_aiStartBelowTop);
         BuildShuttles();
         m_playerMove = m_railway->Add(m_train.get(), m_track.get(), false);
+        for (auto& cut : m_cuts)
+            if (cut->move < 0) cut->move = m_railway->Add(cut->train.get(), cut->route.get(), false);
+        if (fromRoundhouse)
         {
-            // the first job: leave the last four hoppers in the summit siding
+            // Dec 5, the owner: "the engines pulling out of the round house and connecting then going to get the cars"
+            Work out;
+            out.kind = 1;
+            out.text = "Back your engines out of the roundhouse onto the main (Reverse)";
+            m_work.push_back(out);
+            Work up;
+            up.kind = 2;
+            up.text = "Run east past Lakeport yard track 1, line it (T), back in and couple to your train";
+            m_work.push_back(up);
+        }
+        {
+            // then: leave the last four hoppers in the summit siding
             Work job;
-            const auto& cars = m_train->Cars();
-            for (size_t i = cars.size() >= 4 ? cars.size() - 4 : 0; i < cars.size(); ++i) job.cars.push_back(cars[i].id);
+            AZStd::vector<int> ids;
+            for (const auto& car : m_train->Cars()) ids.push_back(car.id);
+            if (fromRoundhouse && !m_cuts.empty())
+            {
+                ids.clear();
+                for (const auto& car : m_cuts.front()->train->Cars()) ids.push_back(car.id);
+            }
+            for (size_t i = ids.size() >= 4 ? ids.size() - 4 : 0; i < ids.size(); ++i) job.cars.push_back(ids[i]);
             job.text = "Set out your last 4 cars in the summit siding";
             job.siding = 0;
             job.from = m_track->Siding(0).from;
@@ -1219,6 +1247,28 @@ namespace IronHorizon
         static const char* spurKinds[] = {"branch", "yard", "industry", "industry"};
         for (int i = 0; i < m_track->SpurCount(); ++i)
         {
+            const TerminalSite* site = nullptr;
+            for (const TerminalSite& ts : s_terminals)
+                if (AZStd::string(m_track->Spur(i).name) == ts.lead) site = &ts;
+            if (site)
+            {
+                // an engine terminal's lead (Dec 5): laid to the turntable pit's coping; across the table it's the
+                // bridge's own rails and in the stall beyond the stall's paved track (LayTerminal)
+                const Sim::TrackSpline& t = m_track->SpurTrack(i);
+                const AZ::Vector3 table(site->x, site->y, 0.0f);
+                double pit = t.Length();
+                for (double d = 0.0; d < t.Length(); d += 0.5)
+                {
+                    AZ::Vector3 q = V(t.At(d).position) - table;
+                    q.SetZ(0);
+                    if (q.GetLength() < 18.29f + 0.1f) { pit = d; break; }
+                }
+                const Sim::TrackPreset* preset = Sim::FindPreset("yard");
+                const double ties = AZ::GetMin(tieEnd(m_track->Spur(i).number), pit * 0.4);
+                LayTrack(t, 0.0, ties, preset ? preset->spec : m_plan.main, m_trackPieces, 0);
+                LayTrack(t, ties, pit, preset ? preset->spec : m_plan.main, m_trackPieces, 1);
+                continue;
+            }
             const Sim::TrackSpline& t = m_track->SpurTrack(i);
             const Sim::SpurSpec& sp = m_track->Spur(i);
             const Sim::TrackPreset* preset = Sim::FindPreset(spurKinds[AZ::GetClamp(sp.kind, 0, 3)]);
@@ -1897,10 +1947,32 @@ namespace IronHorizon
 
     void TestLineComponent::LayTerminal()
     {
-        // On the level terrace cut south of the west valley yard (Tools/make_world.py PADS): a 120 ft turntable, two
-        // seven-stall roundhouses fanned round it, a paved track into every stall with an engine standing on it, and the
-        // lead out to the yard. Stalls are 7.5 degrees apart (Tools/make_terminal.py STALL_ANGLE).
-        const AZ::Vector3 centre(-7300.0f, 5420.0f, 0.0f);
+        m_terminalTracks.clear();
+        for (const TerminalSite& site : s_terminals)
+        {
+            const int k = SpurNamed(site.lead);
+            if (k < 0) continue;
+            // the lead's own line: where it meets the pit, so the table and the roundhouses face it
+            const Sim::TrackSpline& t = m_track->SpurTrack(k);
+            const AZ::Vector3 c(site.x, site.y, 0.0f);
+            double pit = t.Length();
+            for (double d = 0.0; d < t.Length(); d += 0.5)
+            {
+                AZ::Vector3 q = V(t.At(d).position) - c;
+                q.SetZ(0);
+                if (q.GetLength() < 18.29f + 0.1f) { pit = d; break; }
+            }
+            const AZ::Vector3 in = V(t.At(AZ::GetMax(0.0, pit - 10.0)).position);
+            const float lead = std::atan2(in.GetY() - site.y, in.GetX() - site.x);
+            LayTerminalAt(AZ::Vector3(site.x, site.y, float(t.At(pit).position.z)), lead);
+        }
+    }
+
+    void TestLineComponent::LayTerminalAt(const AZ::Vector3& centre, float lead)
+    {
+        // A 120 ft turntable on its terrace, two seven-stall roundhouses fanned round it, a paved track into every stall
+        // with an engine standing on it, and the lead out to the yard. Stalls are 7.5 degrees apart
+        // (Tools/make_terminal.py STALL_ANGLE).
         const float stall = AZ::DegToRad(7.5f);
         const float ttR = 18.29f;
         auto model = [](const char* name)
@@ -1919,7 +1991,6 @@ namespace IronHorizon
         };
         const Sim::TrackPreset* street = Sim::FindPreset("street");
         const Sim::TrackPreset* yard = Sim::FindPreset("yard");
-        m_terminalTracks.clear();
         auto lay = [&](const AZ::Vector3& a, const AZ::Vector3& b, const Sim::TrackPreset* kind, int bed = 1)
         {
             m_terminalTracks.push_back(AZStd::make_unique<Sim::TrackSpline>(std::vector<Sim::Vec3>{
@@ -1932,23 +2003,14 @@ namespace IronHorizon
 
         // the turntable, lined for the lead (northwest: the engine terminal lead, Tools/make_line.py spurs, comes in from
         // the yard's west end), its bridge's rails on it
-        const float lead = AZ::DegToRad(135.0f);
         m_trackQueue.push_back({model("TurntablePit"), "assets/materials/terminalconcrete.azmaterial", turned(0.0f)});
         m_trackQueue.push_back({model("TurntableBridge"), "assets/materials/turntablesteel.azmaterial", turned(lead)});
         m_trackQueue.push_back({model("TurntableCab"), "assets/materials/terminalglass.azmaterial", turned(lead)});
         lay(at(lead + AZ::Constants::Pi, ttR - 0.3f), at(lead, ttR - 0.3f), yard, 2);   // rails on the bridge's own ties
-        // from the pit's edge out to where the lead's own track ends
-        if (m_track->SpurCount() > 0)
-        {
-            const Sim::TrackSpline& sp = m_track->SpurTrack(0);
-            const AZ::Vector3 end = V(sp.At(sp.Length()).position);
-            const float r = (end - centre).GetLength();
-            if (r > ttR + 0.3f) lay(at(lead, ttR + 0.1f), at(lead, r), yard);
-        }
 
         // two roundhouses: seven stalls each, fanned to the south-west and the south-east
         int engines = 0;
-        for (const float first : {AZ::DegToRad(200.0f), AZ::DegToRad(285.0f)})
+        for (const float first : {lead + AZ::DegToRad(65.0f), lead + AZ::DegToRad(150.0f)})
         {
             for (int k = 0; k < 7; ++k)
             {
@@ -1961,6 +2023,10 @@ namespace IronHorizon
                 m_trackQueue.push_back({model("StallFloor"), "assets/materials/terminalconcrete.azmaterial", tm});
                 if (k == 6) m_trackQueue.push_back({model("StallEndWall"), "assets/materials/terminalbrick.azmaterial", tm});
                 lay(at(a, ttR + 0.1f), at(a, 64.0f), street);
+                // the stall straight across the table from the lead: the lead runs on into it and your engines start
+                // there (Dec 5), so no engine is drawn standing in it
+                const float across = lead + AZ::Constants::Pi;
+                if (std::fabs(std::remainder(a - across, AZ::Constants::TwoPi)) < 0.01f) continue;
                 // an engine in the stall, nose in, its middle 13 m inside the doors: road diesels and the big steamer
                 const AZ::Transform loco = AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(a), at(a, 33.0f + 13.0f));
                 auto part = [&](const char* name, const char* material, float x)
@@ -2881,6 +2947,120 @@ namespace IronHorizon
         PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
     }
 
+    int TestLineComponent::SpurNamed(const char* name) const
+    {
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+            if (AZStd::string(m_track->Spur(i).name) == name) return i;
+        return -1;
+    }
+
+    bool TestLineComponent::SetUpStart()
+    {
+        // The day starts in the roundhouse (Dec 5, the owner): your engines in the stall straight across the turntable
+        // from the lead (Tools/make_line.py runs the lead on into it), your cars standing on Lakeport yard track 1 with
+        // their brakes set. The lead's switch is lined for the lead a whole lap round, so backing out carries on onto
+        // the main past the seam; then it's yours to throw.
+        int yard = -1;
+        for (int i = 0; i < m_track->SidingCount(); ++i)
+            if (AZStd::string(m_track->Siding(i).name) == "Lakeport yard track 1") yard = i;
+        if (yard < 0 || m_track->SpurCount() == 0 || !m_train) return false;
+        m_track->LineSpur(0, true, true);
+        BuildTrain(m_track->SpurRouteTo(0) - 3.0);
+        int engines = 0;
+        const auto& cars = m_train->Cars();
+        while (engines < int(cars.size()) && (cars[engines].isLocomotive || cars[engines].isTender)) ++engines;
+        if (engines == 0 || engines >= int(cars.size())) return false;
+        m_startEngines = engines;
+        auto cut = AZStd::make_unique<Cut>();
+        cut->route = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings(), Sim::TestLineSpurs());
+        cut->route->Line(yard, true);
+        cut->train = AZStd::unique_ptr<Sim::Train>(m_train->Uncouple(engines - 1, *cut->route).release());
+        cut->train->PlaceAt(cut->route->RouteTo(yard) - 90.0);
+        cut->train->SetSpeed(0);
+        cut->train->SetHandbrakes(true);
+        cut->views.assign(m_cars.begin() + engines, m_cars.end());
+        m_cars.erase(m_cars.begin() + engines, m_cars.end());
+        PlaceCars(*cut->train, *cut->route, cut->views);
+        m_cuts.insert(m_cuts.begin(), AZStd::move(cut));
+        PlaceTrain();
+        ShowSwitchTargets();
+        ParkTrains();
+        return true;
+    }
+
+    void TestLineComponent::ParkTrains()
+    {
+        // Trains stored on the yard tracks (Dec 5, the owner: "trains stored on the lines"): cuts of the roster's cars,
+        // some with engines on the front, standing with their brakes on at the far end of each track (so you can couple
+        // to them too)
+        static const char* const mixed[] = {"ih_box60", "ih_hop3", "ih_tank30", "ih_box50", "ih_gon52", "ih_hop3", "ih_tank30",
+                                            "ih_box60", "ih_gon52"};
+        const AZStd::vector<AZStd::string> list = Content::List();
+        AZStd::vector<AZStd::string> have;
+        for (const char* id : mixed)
+            if (AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end()) have.push_back(id);
+        auto spec = [this](const AZStd::string& id, bool loaded)
+        {
+            auto it = m_content.find(id);
+            if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+            Sim::CarSpec c = Content::CarSpecFor(it->second);
+            c.capacity = AZ::GetMax(0.0, 129700.0 - c.emptyMass);
+            c.loadMass = loaded ? c.capacity : 0.0;
+            return c;
+        };
+        struct Stored { const char* track; int cars; int engines; bool siding; };
+        static const Stored stored[] = {
+            {"Lakeport yard track 2", 18, 2, true},
+            {"Lakeport storage track 2", 22, 0, false}, {"Lakeport storage track 3", 16, 1, false},
+            {"Lakeport storage track 4", 24, 0, false}, {"Lakeport storage track 5", 14, 2, false},
+            {"Redrock receiving track 2", 24, 0, false}, {"Redrock receiving track 4", 20, 2, false},
+            {"Redrock receiving track 6", 26, 0, false}, {"Redrock departure track 2", 22, 3, false},
+            {"Redrock departure track 4", 18, 0, false}, {"Redrock departure track 6", 24, 2, false},
+        };
+        int parked = 0, n = 0;
+        for (const Stored& st : stored)
+        {
+            auto cut = AZStd::make_unique<Cut>();
+            cut->route = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings(), Sim::TestLineSpurs());
+            double head = 0.0;
+            if (st.siding)
+            {
+                int k = -1;
+                for (int i = 0; i < cut->route->SidingCount(); ++i)
+                    if (AZStd::string(cut->route->Siding(i).name) == st.track) k = i;
+                if (k < 0) continue;
+                cut->route->Line(k, true);
+                head = cut->route->RouteTo(k) - 60.0;
+            }
+            else
+            {
+                const int k = SpurNamed(st.track);
+                if (k < 0) continue;
+                // line the chain from the main out to it (a ladder's tracks leave its first track)
+                AZStd::vector<int> chain;
+                for (int c = k; c >= 0; c = cut->route->Spur(c).parent) chain.push_back(c);
+                for (auto it = chain.rbegin(); it != chain.rend(); ++it) cut->route->LineSpur(*it, true);
+                head = cut->route->SpurRouteTo(k) - 25.0;
+            }
+            cut->train = AZStd::make_unique<Sim::Train>(*cut->route);
+            for (int e = 0; e < st.engines; ++e) cut->train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+            for (int c = 0; c < st.cars; ++c)
+            {
+                if (!have.empty()) cut->train->AddCar(spec(have[(c + 3 * n) % have.size()], (c + n) % 3 != 0));
+                else cut->train->AddCar(c % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
+            }
+            cut->train->PlaceAt(head);
+            cut->train->SetSpeed(0);
+            cut->train->SetHandbrakes(true);
+            SpawnConsist(*cut->train, cut->views);
+            PlaceCars(*cut->train, *cut->route, cut->views);
+            parked += int(cut->train->Cars().size());
+            m_cuts.push_back(AZStd::move(cut));
+            ++n;
+        }
+        AZ_Printf("IronHorizon", "Stored trains: %d, %d cars and engines", n, parked);
+    }
+
     void TestLineComponent::CheckCollision()
     {
         // You ran into the other train: both stop where they are, brakes in emergency.
@@ -2948,6 +3128,27 @@ namespace IronHorizon
         for (Work& job : m_work)
         {
             if (job.done) continue;
+            if (job.kind != 0)
+            {
+                // the start's steps, one at a time
+                bool now = false;
+                if (job.kind == 1)
+                {
+                    const auto h = m_track->Locate(m_train->HeadPosition()), t = m_track->Locate(m_train->TailPosition());
+                    now = h.spur != 0 && t.spur != 0 && std::fabs(m_train->Speed()) < 0.3;
+                }
+                else if (job.kind == 2)
+                {
+                    now = int(m_train->Cars().size()) > m_startEngines;
+                }
+                if (now)
+                {
+                    job.done = true;
+                    m_message = AZStd::string::format("Done: %s", job.text.c_str());
+                    m_messageUntil = m_time + 6;
+                }
+                break;
+            }
             bool all = !job.cars.empty();
             for (int id : job.cars)
             {
@@ -4282,7 +4483,7 @@ namespace IronHorizon
         for (int i = 0; i < m_track->SidingCount(); ++i)
         {
             const AZStd::string name = m_track->Siding(i).name;
-            if (name.find("West yard") == 0)
+            if (name == "Lakeport yard track 2")
             {
                 IndustrySite quarry;
                 quarry.sim = Sim::Industry{"Granite quarry", "crushed stone", true, 0.0, 458.0, 2.0e6, 4.0e6, 83.0};

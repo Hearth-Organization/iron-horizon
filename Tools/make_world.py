@@ -479,7 +479,8 @@ _BRIDGES = None
 # Level ground for the engine terminal beside the west valley yard (the owner, Dec 4: "make me a train yard that we
 # start out at with a few roundhouses filled with each locomotive"): the turntable and its roundhouses stand on it.
 # (centre x, y, radius m, height m); the edge blends back to the ground over 50 m.
-PADS = [(-7300.0, 5420.0, 100.0, -0.75)]   # cut into the foot of the hill south of the yard, a terrace
+PADS = [(-7300.0, 5420.0, 100.0, -0.75),   # cut into the foot of the hill south of the yard, a terrace
+        (-6200.0, -3850.0, 100.0, -0.6)]    # Redrock's engine terminal, outside the valley curve (Dec 5)
 
 
 _SPURS = None

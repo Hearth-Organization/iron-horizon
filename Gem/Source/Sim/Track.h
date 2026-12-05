@@ -131,7 +131,7 @@ namespace IronHorizon::Sim
         double RouteTo(int i) const;
         // Where a point along the route is on the railway: which siding (-1: the main line) and how far along the
         // main line it is level with.
-        struct Place { int siding = -1; double main = 0; int spur = -1; };
+        struct Place { int siding = -1; double main = 0; int spur = -1; double along = 0; };   // along: m along the spur, on one
         Place Locate(double distance) const;
         // On a loop: a distance along the route brought into [0, Length()) (unchanged on a line with ends).
         double WrapRoute(double distance) const;
