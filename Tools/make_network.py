@@ -167,6 +167,7 @@ def pursue(start, heading, side, number, waypoints, rmin, closed=False):
     return np.array(out)
 
 
+KEEP, KEEP_TRANSIT = {}, {}   # spurs / transit lines kept exactly as built, by name (make_line --keep-main)
 FLOOD = None   # Tools/flood_grade.FloodLevel when the flood map's there: no line is laid below the design flood
 
 
@@ -389,6 +390,13 @@ def network(pts):
     spurs = []
 
     def add(name, parent, xy, number, side, kind, level, grade, from_d):
+        if name in KEEP:
+            # as already built (the ground was made round it): kept exactly (Dec 5, make_line --keep-main)
+            k = KEEP[name]
+            lines[name] = Line(np.array(k["points"], float))
+            spurs.append({"name": name, "parent": parent, "from": k["from"], "number": k["number"], "side": k["side"],
+                          "kind": k["kind"], "points": k["points"], "bridges": k.get("bridges", []), "kept": True})
+            return
         par = main if parent is None else lines[parent]
         z0 = float(par.at(from_d)[2])
         xy = resample(xy)
@@ -421,6 +429,9 @@ def network(pts):
         add(f"{name} team track", None, xy, 8, float(sd), "town", True, None, st - 150.0)
     tr = []
     for name, kind, wp, rmin, closed in transit(M):
+        if name in KEEP_TRANSIT:
+            tr.append(dict(KEEP_TRANSIT[name], kept=True))
+            continue
         start = np.array(wp[0], float)
         nxt = np.array(wp[1], float)
         h = math.atan2(nxt[1] - start[1], nxt[0] - start[0])
@@ -438,9 +449,65 @@ def network(pts):
                 z = np.maximum(z, top - 0.04 * np.maximum(np.abs(al - dc) - 15.0, 0.0))
         tr.append({"name": name, "kind": kind, "closed": closed, "bridges": [[round(a, 1), round(b, 1)] for a, b in spans],
                    "points": [[round(float(a), 3) for a in q] for q in np.column_stack([xy, z])]})
+    # The connections (Dec 5, the owner: "finish laying all the tracks and connect them"): every transit line joined to
+    # the freight network by a track of its own, as real systems keep one to bring their cars in and out: off the
+    # nearest freight track (a proper turnout there) to where it meets the transit line, graded between the two
+    from scipy.spatial import cKDTree as _KD
+    freight = [("__main__", main)] + [(sp["name"], lines[sp["name"]]) for sp in spurs if sp["kind"] in ("freight", "yard")
+                                      and sp["name"] in lines]
+    for t in tr:
+        tp = np.array(t["points"])
+        tal = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(tp[:, :2], axis=0).T))])
+        inner = (tal > 80) & (tal < tal[-1] - 80)
+        if not inner.any():
+            continue
+        tree = _KD(tp[inner, :2])
+        cands = []
+        for pname, line in freight:
+            q = line.p[::3, :2]
+            dd, ii = tree.query(q)
+            for k in np.argsort(dd)[:40]:
+                if 150.0 <= dd[k] <= 3500.0:
+                    cands.append((float(dd[k]), pname, line, q[k], tp[inner][ii[k]]))
+        cands.sort(key=lambda c: c[0])
+        limit = {"streetcar": 0.05, "metro": 0.045}.get(t["kind"], 0.035)   # metros climb up to ~4.5%
+        found = None
+        tried = 0
+        for dist, pname, line, a_xy, b in cands:
+            tried += 1
+            if tried > 60:
+                break
+            d, _ = line.project(*a_xy)
+            h = line.heading(d)
+            a = line.at(d)
+            rel = b[:2] - a[:2]
+            side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
+            xy = np.asarray(pursue(a, h, side, 10, [tuple(b[:2])], 150.0))
+            if len(xy) < 3 or np.hypot(*(xy[-1] - b[:2])) > 15.0:
+                continue                      # couldn't swing round to it from here
+            xy = resample(xy)
+            L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
+            z0, z1 = float(a[2]), float(b[2])
+            if L < 60 or abs(z1 - z0) / L > limit:
+                continue
+            found = (pname, d, side, xy, L, z0, z1)
+            break
+        if found is None:
+            print(f"no connection for {t['name']} ({len(cands)} places tried)")
+            continue
+        pname, d, side, xy, L, z0, z1 = found
+        al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+        z = z0 + (z1 - z0) * al / al[-1]
+        lines[f"{t['name']} connection"] = Line(np.column_stack([xy, z]))
+        spurs.append({"name": f"{t['name']} connection", "parent": None if pname == "__main__" else pname,
+                      "from": round(d, 2), "number": 10, "side": side, "kind": "freight",
+                      "points": [[round(float(u), 3) for u in q] for q in np.column_stack([xy, z])]})
+        print(f"connection: {t['name']} <- {pname.replace('__main__', 'main line')}, {L:.0f} m, {abs(z1 - z0) / L:.1%}")
     # bridges: wherever a line is over water (the river, the lake's edge), plus the transit flyovers
     import make_world as mw
     for item in spurs + tr:
+        if item.pop("kept", False):
+            continue                                   # as built: its bridges too
         p = np.array(item["points"])
         al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
         wet = mw.lake_shore(p[:, :2]) > -12.0

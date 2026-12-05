@@ -349,7 +349,18 @@ if __name__ == "__main__":
     pts, names = layout()
     terrain = pts.copy()
     raised = []
-    if "--no-flood" not in sys.argv:
+    old = json.load(open(ROOT / "Assets/Lines/mountain.json")) if (ROOT / "Assets/Lines/mountain.json").exists() else {}
+    if "--keep-main" in sys.argv and len(old.get("points", [])) == len(pts) and "terrain_points" in old \
+            and np.allclose(np.array(old["points"])[:, :2], pts[:, :2], atol=0.01):
+        # the main line exactly as already built (the ground, bridges and tunnels were made round it): only the
+        # spurs, connections and transit lines are worked out again (Dec 5)
+        pts = np.array(old["points"], float)
+        terrain = np.array(old["terrain_points"], float)
+        print("keeping the main line as built, and every spur and transit line already there")
+        import make_network
+        make_network.KEEP = {sp["name"]: sp for sp in old.get("spurs", [])}
+        make_network.KEEP_TRANSIT = {t["name"]: t for t in old.get("transit", [])}
+    elif "--no-flood" not in sys.argv:
         pts, raised = above_floods(pts, names)
         for a, b, top in raised:
             if top > 0.3:

@@ -198,6 +198,25 @@ namespace IronHorizon
         // the city transit lines (Dec 5): laid and drawn; not yet in the network the trains run on
         struct TransitLine { Sim::TransitSpec spec; AZStd::shared_ptr<Sim::TrackSpline> track; };
         AZStd::vector<TransitLine> m_transit;
+        // Trains of their own on the transit lines and the branches (Dec 5, the owner: "connect them, so i can watch the
+        // train on them"): each runs its own line, stopping at its stations, round a loop or back and forth end to end
+        struct Shuttle
+        {
+            AZStd::string name;
+            const Sim::Track* track = nullptr;
+            AZStd::unique_ptr<Sim::Train> train;
+            AZStd::vector<CarView> views;
+            Sim::EasyDriver driver;
+            double limit = 20.0;               // m/s
+            double stopEvery = 1500.0;         // m between its stations
+            double dwell = 0.0;                // s left standing at a station
+            double nextStop = -1.0;            // the next station's distance along its line
+            int dir = 1;
+            bool loop = false;
+        };
+        AZStd::vector<AZStd::unique_ptr<Shuttle>> m_shuttles;
+        void BuildShuttles();
+        void StepShuttles(double dt);
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
         AZStd::unique_ptr<Sim::Railway> m_railway;
         int m_playerMove = -1, m_aiMove = -1;

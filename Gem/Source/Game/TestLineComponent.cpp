@@ -862,6 +862,7 @@ namespace IronHorizon
         BuildSignals();
         BuildTrain(m_startAt);
         BuildAiTrain(m_track->Siding(0).to + m_aiStartBelowTop);
+        BuildShuttles();
         m_playerMove = m_railway->Add(m_train.get(), m_track.get(), false);
         {
             // the first job: leave the last four hoppers in the summit siding
@@ -913,6 +914,8 @@ namespace IronHorizon
             for (AZ::Entity* lamp : view.lamps) destroy(lamp);
         m_signalViews.clear();
         DestroyConsist(m_aiCars);
+        for (auto& sh : m_shuttles) DestroyConsist(sh->views);
+        m_shuttles.clear();
         for (auto& cut : m_cuts) DestroyConsist(cut->views);
         m_cuts.clear();
         m_railway.reset();
@@ -2601,6 +2604,152 @@ namespace IronHorizon
         views.clear();
     }
 
+    void TestLineComponent::BuildShuttles()
+    {
+        for (auto& sh : m_shuttles) DestroyConsist(sh->views);
+        m_shuttles.clear();
+        const AZStd::vector<AZStd::string> list = Content::List();
+        const auto have = [&list](const char* id) { return AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end(); };
+        const auto vehicle = [this](const AZStd::string& id) -> const Content::Vehicle&
+        {
+            auto it = m_content.find(id);
+            if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+            return it->second;
+        };
+        // powered cars (a metro car, a streetcar, an EMU) pull with an electric motor's power per car
+        const auto power = [](double kw, double kn)
+        {
+            Sim::LocomotiveSpec p = Sim::SixAxleDieselPower();
+            p.power = kw * 1000.0;
+            p.maxTractiveEffort = kn * 1000.0;
+            p.autoSand = false;
+            return p;
+        };
+        const auto add = [&](const Sim::Track& track, const char* name, bool loop, double limitMph, double stopEvery,
+                             const AZStd::vector<AZStd::pair<const char*, bool>>& consist, double startAt)
+        {
+            auto sh = AZStd::make_unique<Shuttle>();
+            sh->name = name;
+            sh->track = &track;
+            sh->loop = loop;
+            sh->limit = limitMph / Mph;
+            sh->stopEvery = stopEvery;
+            sh->train = AZStd::make_unique<Sim::Train>(track);
+            for (const auto& [id, powered] : consist)
+            {
+                if (!have(id)) return;   // not built on this PC yet: no train here
+                const Content::Vehicle& v = vehicle(id);
+                if (powered)
+                {
+                    const bool loco = v.kind == "engine";
+                    sh->train->AddLocomotive(Content::CarSpecFor(v), loco ? Content::LocomotiveSpecFor(v) : power(600.0, 80.0));
+                }
+                else
+                {
+                    sh->train->AddCar(Content::CarSpecFor(v));
+                }
+            }
+            sh->train->PlaceAt(0.0);
+            const double length = std::fabs(sh->train->HeadPosition() - sh->train->TailPosition());
+            sh->train->PlaceAt(AZ::GetClamp(startAt, length + 20.0, AZ::GetMax(length + 20.0, track.Length() - 20.0)));
+            sh->nextStop = sh->train->HeadPosition() + stopEvery * 0.5;
+            SpawnConsist(*sh->train, sh->views);
+            PlaceCars(*sh->train, track, sh->views);
+            m_shuttles.push_back(AZStd::move(sh));
+        };
+        // the transit lines: metros of four cars, commuter trains (a cab car, bilevels, an engine), single streetcars
+        int n = 0;
+        for (const TransitLine& tr : m_transit)
+        {
+            const Sim::Track& t = *tr.track;
+            const bool loop = tr.spec.closed;
+            const double start = t.Length() * (0.15 + 0.13 * (n++ % 5));
+            if (tr.spec.kind == 0)
+            {
+                const char* car = AZStd::string(tr.spec.name).find("Redrock") != AZStd::string::npos ? "ih_metro_rr" : "ih_metro_lk";
+                add(t, tr.spec.name, loop, 55.0, 1300.0, {{car, true}, {car, true}, {car, true}, {car, true}}, start);
+            }
+            else if (tr.spec.kind == 1)
+            {
+                if (have("ih_emu") && AZStd::string(tr.spec.name).find("Copper") != AZStd::string::npos)
+                    add(t, tr.spec.name, loop, 70.0, 3000.0, {{"ih_emu", true}, {"ih_emu", true}, {"ih_emu", true}}, start);
+                else
+                    add(t, tr.spec.name, loop, 70.0, 3200.0, {{"ih_bilevel_cab", false}, {"ih_bilevel", false}, {"ih_bilevel", false},
+                                                              {"ih_bilevel", false}, {"ih_gs30", true}}, start);
+            }
+            else
+            {
+                add(t, tr.spec.name, loop, 25.0, 450.0, {{"ih_street", true}}, start);
+            }
+        }
+        // the branches: a local freight working each of the longest freight branches, back and forth
+        AZStd::vector<AZStd::pair<double, int>> branches;
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+            if (m_track->Spur(i).kind == 0 && m_track->SpurTrack(i).Length() > 1800.0) branches.push_back({m_track->SpurTrack(i).Length(), i});
+        AZStd::sort(branches.begin(), branches.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        static const char* const engines[] = {"ih_sd30", "ih_gs20", "ih_dc40w", "ih_gs30"};
+        for (size_t k = 0; k < branches.size() && k < 6; ++k)
+        {
+            const int i = branches[k].second;
+            const char* engine = engines[k % 4];
+            add(m_track->SpurTrack(i), m_track->Spur(i).name, false, 25.0, 1e9,
+                {{engine, true}, {"ih_box50", false}, {"ih_hop3", false}, {"ih_tank30", false}, {"ih_gon52", false}, {"ih_box60", false}},
+                m_track->SpurTrack(i).Length() * 0.5);
+        }
+        AZ_Printf("IronHorizon", "Shuttles: %zu trains on the transit lines and branches", m_shuttles.size());
+    }
+
+    void TestLineComponent::StepShuttles(double dt)
+    {
+        constexpr double Decel = 0.6;    // m/s² a transit train stops with (a freight's is set by the brakes it has)
+        for (auto& shp : m_shuttles)
+        {
+            Shuttle& sh = *shp;
+            Sim::Train& tr = *sh.train;
+            const double L = sh.track->Length();
+            const double v = tr.Speed();
+            const double front = sh.dir > 0 ? tr.HeadPosition() : tr.TailPosition();
+            double target = sh.limit;
+            if (sh.dwell > 0.0)
+            {
+                sh.dwell -= dt;
+                target = 0.0;
+                if (sh.dwell <= 0.0)
+                {
+                    sh.nextStop = front + sh.dir * sh.stopEvery;
+                }
+            }
+            else
+            {
+                // the next place to stop: a station, or (end to end) the end of the line
+                double stopAt = sh.nextStop;
+                if (!sh.loop)
+                {
+                    const double end = sh.dir > 0 ? L - 25.0 : 25.0;
+                    if ((end - stopAt) * sh.dir < 0.0) stopAt = end;
+                }
+                const double left = (stopAt - front) * sh.dir;
+                target = AZ::GetMin(target, std::sqrt(2.0 * Decel * AZ::GetMax(0.0, left - 3.0)));
+                if (left < 6.0 && std::fabs(v) < 0.3)
+                {
+                    const bool atEnd = !sh.loop && (sh.dir > 0 ? front > L - 40.0 : front < 40.0);
+                    sh.dwell = atEnd ? 40.0 : 22.0;
+                    if (atEnd) sh.dir = -sh.dir;    // and back the other way after a while
+                    sh.nextStop = atEnd ? front + sh.dir * sh.stopEvery : front;
+                }
+            }
+            const Sim::Controls c = sh.driver.Drive(tr, target * sh.dir, target <= 0.05 ? 0.6 : 0.0, dt);
+            tr.Step(dt, c, m_weather);
+            if (sh.loop)
+            {
+                const double lo = AZ::GetMin(tr.HeadPosition(), tr.TailPosition());
+                const double hi = AZ::GetMax(tr.HeadPosition(), tr.TailPosition());
+                if (lo > L + 30.0) { tr.Shift(-L); sh.nextStop -= L; }
+                else if (hi < -30.0) { tr.Shift(L); sh.nextStop += L; }
+            }
+        }
+    }
+
     void TestLineComponent::BuildAiTrain(double headAt)
     {
         DestroyConsist(m_aiCars);
@@ -2747,6 +2896,7 @@ namespace IronHorizon
     {
         PlaceCars(*m_train, *m_track, m_cars);
         if (m_ai) PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
+        for (auto& sh : m_shuttles) PlaceCars(*sh->train, *sh->track, sh->views);
         for (auto& cut : m_cuts) PlaceCars(*cut->train, *cut->route, cut->views);
     }
 
@@ -3175,6 +3325,7 @@ namespace IronHorizon
             }
         }
         m_railway->Update();
+        StepShuttles(dt);
         if (m_ai)
         {
             m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
@@ -3373,6 +3524,7 @@ namespace IronHorizon
                 if (m_sprayTest > 0.0f) m_sprayTest = AZStd::max(0.0f, m_sprayTest - sdt);
                 EmitSpray(*m_train, *m_track, sdt);
                 if (m_ai && m_aiTrack) EmitSpray(*m_ai, *m_aiTrack, sdt);
+                for (auto& sh : m_shuttles) EmitSpray(*sh->train, *sh->track, sdt);
                 const float wd = m_sky.WindDirection(), ws = m_sky.Wind();
                 m_spray.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f));
                 m_spray.Draw(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), eye.GetTranslation(), m_time);

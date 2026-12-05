@@ -9,6 +9,7 @@ import sys
 import kit
 from diesel import road_switcher
 import cars
+import passenger
 
 # Iron Horizon Rail: deep green with a cream band (our own scheme)
 IHR = {"body": (0.010, 0.050, 0.025), "stripe": (0.62, 0.55, 0.36)}   # linear colours: a deep green, a cream
@@ -49,6 +50,28 @@ CARS = [
     (cars.caboose, dict(id="ih_cab", name="IHR bay-window caboose", length_ft=37.0, truck_centres_ft=25.0, tare_t=24,
                         capacity_t=0, height_ft=14.5, wheel_in=33, color=(0.10, 0.012, 0.008),
                         trim=(0.78, 0.62, 0.05), era="1950-1990")),
+    # passenger and transit (Dec 5: trains on the transit lines): our own cities' transit agencies' colours
+    (passenger.passenger_car, dict(id="ih_metro_lk", name="Lakeport Transit metro car", style="metro", length_ft=75.0,
+                                   truck_centres_ft=52.0, tare_t=38, capacity_t=12, height_ft=12.0, wheel_in=34,
+                                   color=(0.42, 0.43, 0.44), band=(0.40, 0.03, 0.02), era="1990-today")),
+    (passenger.passenger_car, dict(id="ih_metro_rr", name="Redrock Metro car", style="metro", length_ft=75.0,
+                                   truck_centres_ft=52.0, tare_t=38, capacity_t=12, height_ft=12.0, wheel_in=34,
+                                   color=(0.40, 0.41, 0.43), band=(0.02, 0.08, 0.35), era="2000-today")),
+    (passenger.passenger_car, dict(id="ih_street", name="Lakeport streetcar", style="streetcar", length_ft=52.0,
+                                   truck_centres_ft=30.0, tare_t=30, capacity_t=10, height_ft=11.8, wheel_in=26,
+                                   color=(0.55, 0.06, 0.03), band=(0.80, 0.78, 0.72), era="2010-today")),
+    (passenger.passenger_car, dict(id="ih_coach", name="IHR intercity coach", style="coach", length_ft=85.0,
+                                   truck_centres_ft=59.5, tare_t=55, capacity_t=8, height_ft=14.5, wheel_in=36,
+                                   color=(0.40, 0.41, 0.42), band=(0.010, 0.050, 0.025), era="1970-today")),
+    (passenger.passenger_car, dict(id="ih_bilevel", name="Lakeport Commuter bilevel coach", style="bilevel", length_ft=85.0,
+                                   truck_centres_ft=59.5, tare_t=60, capacity_t=12, height_ft=15.8, wheel_in=36,
+                                   color=(0.44, 0.44, 0.45), band=(0.40, 0.03, 0.02), era="1975-today")),
+    (passenger.passenger_car, dict(id="ih_bilevel_cab", name="Lakeport Commuter bilevel cab car", style="bilevel", cab=True,
+                                   length_ft=85.0, truck_centres_ft=59.5, tare_t=62, capacity_t=11, height_ft=15.8,
+                                   wheel_in=36, color=(0.44, 0.44, 0.45), band=(0.40, 0.03, 0.02), era="1975-today")),
+    (passenger.passenger_car, dict(id="ih_emu", name="Copper River electric multiple unit", style="emu", length_ft=85.0,
+                                   truck_centres_ft=59.5, tare_t=65, capacity_t=12, height_ft=14.0, wheel_in=36,
+                                   color=(0.42, 0.42, 0.43), band=(0.70, 0.40, 0.04), era="1985-today")),
 ]
 
 
