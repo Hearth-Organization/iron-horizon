@@ -2065,15 +2065,22 @@ namespace IronHorizon
                         AZStd::string::format("assets/materials/%s.azmaterial", material), loco * AZ::Transform::CreateTranslation(AZ::Vector3(x, 0, 0))});
                 };
                 // the roster's own engines (Tools/roster) take the stalls in turn when they're here
-                static const char* const roster[] = {"ih_ac44w", "ih_gs30", "ih_sd30", "ih_dc40w", "ih_gs20"};
-                const AZStd::vector<AZStd::string> list = Content::List();
-                AZStd::vector<AZStd::string> have;
-                for (const char* id : roster)
-                    if (AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end()) have.push_back(id);
+                // the whole roster's engines take the stalls in turn (Dec 5: 40 diesels, 40 steam, 40 electrics)
+                static AZStd::vector<AZStd::string> have;
+                if (have.empty())
+                {
+                    for (const AZStd::string& id : Content::List())
+                    {
+                        if (id.find("ih_") != 0 || id.find("_tender") != AZStd::string::npos) continue;
+                        auto it = m_content.find(id);
+                        if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+                        if (it->second.valid && it->second.kind == "engine") have.push_back(id);
+                    }
+                }
                 const int stallNo = engines;
                 if (!have.empty() && stallNo % 4 != 3)
                 {
-                    const AZStd::string& id = have[stallNo % have.size()];
+                    const AZStd::string& id = have[size_t(stallNo * 13 + int(std::fabs(centre.GetX()))) % have.size()];
                     auto it = m_content.find(id);
                     if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
                     for (const Content::Part& cp : it->second.parts)
@@ -3093,12 +3100,21 @@ namespace IronHorizon
         // Trains stored on the yard tracks (Dec 5, the owner: "trains stored on the lines"): cuts of the roster's cars,
         // some with engines on the front, standing with their brakes on at the far end of each track (so you can couple
         // to them too)
-        static const char* const mixed[] = {"ih_box60", "ih_hop3", "ih_tank30", "ih_box50", "ih_gon52", "ih_hop3", "ih_tank30",
-                                            "ih_box60", "ih_gon52"};
+        // every freight car type in the roster (Dec 5: 100 types), and its diesels and electrics for the heads
         const AZStd::vector<AZStd::string> list = Content::List();
-        AZStd::vector<AZStd::string> have;
-        for (const char* id : mixed)
-            if (AZStd::find(list.begin(), list.end(), AZStd::string(id)) != list.end()) have.push_back(id);
+        AZStd::vector<AZStd::string> have, heads;
+        for (const AZStd::string& id : list)
+        {
+            if (id.find("ih_") != 0) continue;
+            auto it = m_content.find(id);
+            if (it == m_content.end()) it = m_content.emplace(id, Content::Load(id)).first;
+            const Content::Vehicle& cv = it->second;
+            if (!cv.valid) continue;
+            const bool transit = id.find("ih_pas") == 0 || id.find("ih_metro") == 0 || id.find("ih_street") == 0 ||
+                                 id.find("ih_coach") == 0 || id.find("ih_bilevel") == 0 || id.find("ih_emu") == 0;
+            if (cv.kind == "car" && !transit && id.find("ih_cab") != 0) have.push_back(id);
+            else if (cv.kind == "engine" && cv.engineType != "steam") heads.push_back(id);
+        }
         auto spec = [this](const AZStd::string& id, bool loaded)
         {
             auto it = m_content.find(id);
@@ -3143,10 +3159,19 @@ namespace IronHorizon
                 head = cut->route->SpurRouteTo(k) - 25.0;
             }
             cut->train = AZStd::make_unique<Sim::Train>(*cut->route);
-            for (int e = 0; e < st.engines; ++e) cut->train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+            for (int e = 0; e < st.engines; ++e)
+            {
+                if (!heads.empty())
+                {
+                    const Content::Vehicle& hv = m_content[heads[(n * 7 + e * 0) % heads.size()]];
+                    cut->train->AddLocomotive(Content::CarSpecFor(hv), Content::LocomotiveSpecFor(hv));
+                }
+                else cut->train->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
+            }
             for (int c = 0; c < st.cars; ++c)
             {
-                if (!have.empty()) cut->train->AddCar(spec(have[(c + 3 * n) % have.size()], (c + n) % 3 != 0));
+                // a block of each kind, as a real train's cars come in groups from the same shippers
+                if (!have.empty()) cut->train->AddCar(spec(have[(c / 3 + 11 * n) % have.size()], (c + n) % 3 != 0));
                 else cut->train->AddCar(c % 3 == 2 ? Sim::Boxcar(true) : Sim::CoveredHopper(true));
             }
             cut->train->PlaceAt(head);
