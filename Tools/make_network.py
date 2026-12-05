@@ -1,0 +1,492 @@
+"""Every planned rail line on the Mountain Line (Dec 5, the owner: "Lay ALL the rail lines", from the map plan in
+hearth-workspace iron-horizon/mockups/2026-12-05-map-plan): branches, yards, industry and town tracks as spurs the
+trains can run on (Sim/Track SpurSpec: each off the main or off another spur), extra passing sidings, and the city
+transit lines (laid and graded, run later by electric trains).
+
+make_line.py calls network(pts) and writes what it returns into Assets/Lines/mountain.json and Sim/TestLineData.h.
+
+Geometry: a spur leaves its parent through a No. N turnout (its lead curve to the frog angle), then follows its
+waypoints with curves no tighter than its minimum radius (a pursuit along the waypoints, 0.5 m steps); yard tracks
+are exact offsets from the main (the turnout lead, the frog angle, a reverse curve to parallel). Profile: level
+(yards, industry tracks) or the ground smoothed and held to the line's ruling grade, starting at the parent's height.
+World coordinates are metres: x east, y north."""
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+STEP = 2.0
+
+
+# ---------------------------------------------------------------- the ground and the main
+class Ground:
+    def __init__(self):
+        from PIL import Image
+        t = json.load(open(ROOT / "Assets/Terrain/mountainline/terrain.json"))
+        im = np.array(Image.open(ROOT / "Assets/Terrain/mountainline/height_gsi16.tif"))[::-1].astype(np.float32)
+        self.h = t["height_min"] + im / 65535 * (t["height_max"] - t["height_min"])
+        self.min, self.cell = t["min"], t["cell"]
+
+    def at(self, x, y):
+        i = np.clip(((np.asarray(x) - self.min[0]) / self.cell).astype(int), 0, self.h.shape[1] - 1)
+        j = np.clip(((np.asarray(y) - self.min[1]) / self.cell).astype(int), 0, self.h.shape[0] - 1)
+        return self.h[j, i]
+
+
+class Line:
+    """A centre line (x, y, z points) with distance lookups."""
+
+    def __init__(self, pts):
+        self.p = np.asarray(pts, float)
+        self.s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(self.p[:, :2], axis=0).T))])
+        self.length = float(self.s[-1])
+
+    def at(self, d):
+        d = float(np.clip(d, 0, self.length))
+        return np.array([np.interp(d, self.s, self.p[:, k]) for k in range(3)])
+
+    def heading(self, d):
+        a, b = self.at(max(0.0, d - 3)), self.at(min(self.length, d + 3))
+        return math.atan2(b[1] - a[1], b[0] - a[0])
+
+    def left(self, d):
+        h = self.heading(d)
+        return np.array([-math.sin(h), math.cos(h)])
+
+    def off(self, d, o):
+        return self.at(d)[:2] + self.left(d) * o
+
+    def project(self, x, y):
+        q = np.array([x, y])
+        dd = np.hypot(*(self.p[:, :2] - q).T)
+        i = int(np.argmin(dd))
+        best, bd = self.s[i], dd[i]
+        for j in (i - 1, i):
+            if 0 <= j < len(self.p) - 1:
+                a, b = self.p[j, :2], self.p[j + 1, :2]
+                ab = b - a
+                t = float(np.clip((q - a) @ ab / (ab @ ab + 1e-12), 0, 1))
+                c = a + ab * t
+                if np.hypot(*(q - c)) < bd:
+                    bd, best = float(np.hypot(*(q - c))), self.s[j] + t * np.hypot(*ab)
+        return float(best), float(bd)
+
+
+def lead_radius(number):
+    frog = 2.0 * math.atan(1.0 / (2.0 * number))
+    gauge = 56.5 / 12.0
+    return (gauge / (1.0 - math.cos(frog)) + gauge / 2.0) * 0.3048, frog
+
+
+def diverge(number, offset, x):
+    """The diverging track's centre this far out, x m past the points (as Turnout.cpp DivergeOffsetM)."""
+    r, frog = lead_radius(number)
+    th = frog
+    bends = 2.0 * r * (1.0 - math.cos(th))
+    st = 0.0
+    if offset < bends:
+        th = math.acos(1.0 - offset / (2.0 * r))
+    else:
+        st = (offset - bends) / math.sin(th)
+    x1, y1 = r * math.sin(th), r * (1 - math.cos(th))
+    x2 = x1 + st * math.cos(th)
+    x3 = x2 + x1
+    if x <= 0:
+        return 0.0
+    if x <= x1:
+        return r - math.sqrt(max(0.0, r * r - x * x))
+    if x <= x2:
+        return y1 + (x - x1) * math.tan(th)
+    if x <= x3:
+        u = x3 - x
+        return offset - (r - math.sqrt(max(0.0, r * r - u * u)))
+    return offset
+
+
+def diverge_length(number, offset):
+    """How far past the points the diverging track is parallel again."""
+    x = 0.0
+    while diverge(number, offset, x) < offset - 1e-3 and x < 2000:
+        x += 0.5
+    return x
+
+
+def resample(xy, step=STEP):
+    xy = np.asarray(xy, float)
+    keep = np.concatenate([[True], np.hypot(*np.diff(xy, axis=0).T) > 1e-6])
+    xy = xy[keep]
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+    ss = np.arange(0, s[-1], step)
+    if s[-1] - ss[-1] > 0.5:
+        ss = np.append(ss, s[-1])
+    return np.stack([np.interp(ss, s, xy[:, 0]), np.interp(ss, s, xy[:, 1])], 1)
+
+
+def pursue(start, heading, side, number, waypoints, rmin, closed=False):
+    """From the points at `start` (on the parent, heading along it): the turnout's lead curve to the `side`, then
+    on through the waypoints, no curve tighter than rmin. Returns (x, y) every 0.5 m."""
+    r, frog = lead_radius(number)
+    x, y, h = float(start[0]), float(start[1]), heading
+    out = [(x, y)]
+    turned = 0.0
+    ds = 0.5
+    while turned < frog:
+        dh = ds / r
+        h += side * dh
+        turned += dh
+        x += ds * math.cos(h); y += ds * math.sin(h)
+        out.append((x, y))
+    wp = [np.array(w, float) for w in waypoints]
+    i = 0
+    walked = 0.0
+    limit = 60000
+    start_xy = np.array(start[:2], float)
+    while i < len(wp) and limit > 0:
+        limit -= 1
+        t = wp[i]
+        d = math.hypot(t[0] - x, t[1] - y)
+        want = math.atan2(t[1] - y, t[0] - x)
+        dh = (want - h + math.pi) % (2 * math.pi) - math.pi
+        last = i == len(wp) - 1
+        # a target inside the turning circle can't be reached: move on (or, for the last, stop here)
+        unreachable = d < 2.0 * rmin * abs(math.sin(dh)) * 0.98 and abs(dh) > 0.05
+        if not last and (d < max(25.0, 0.25 * rmin) or unreachable):
+            i += 1
+            continue
+        if last and (d < 2.0 or unreachable or (abs(dh) > math.pi / 2 and d < rmin)):
+            break
+        mx = ds / rmin
+        h += max(-mx, min(mx, dh))
+        x += ds * math.cos(h); y += ds * math.sin(h)
+        walked += ds
+        out.append((x, y))
+        if closed and walked > 500 and math.hypot(x - start_xy[0], y - start_xy[1]) < 30:
+            break
+    return np.array(out)
+
+
+FLOOD = None   # Tools/flood_grade.FloodLevel when the flood map's there: no line is laid below the design flood
+
+
+def flood_floor(xy):
+    if FLOOD is None:
+        return np.full(len(xy), -np.inf)
+    return FLOOD.floor(np.asarray(xy, float), reach=8)
+
+
+def profile(xy, z0, ground, grade, level=False, hold=80.0):
+    """Rail heights along xy: level at z0, or the ground smoothed over 300 m and held to `grade` (first `hold` m at z0),
+    never below the design flood (Dec 5: the rails above the floods)."""
+    n = len(xy)
+    if level or grade is None:
+        return np.full(n, z0)
+    g = ground.at(xy[:, 0], xy[:, 1]).astype(float)
+    w = max(1, int(150 / STEP))
+    k = np.ones(2 * w + 1) / (2 * w + 1)
+    gs = np.convolve(np.pad(g, w, mode="edge"), k, mode="valid")
+    gs = np.maximum(gs, flood_floor(xy))
+    seg = np.concatenate([[0], np.hypot(*np.diff(xy, axis=0).T)])
+    along = np.cumsum(seg)
+    z = np.empty(n)
+    z[0] = z0
+    for i in range(1, n):
+        if along[i] < hold:
+            z[i] = z0
+            continue
+        lim = grade * seg[i]
+        z[i] = min(max(gs[i], z[i - 1] - lim), z[i - 1] + lim)
+    if FLOOD is not None:
+        # then up over the floods both ways (a valley ahead needs the climb to start before it), the switch end held
+        import flood_grade as fg
+        z = fg.raise_to(z, flood_floor(xy), seg, ramp=min(grade, 0.02), ruling=grade, pin=along < max(hold, 1.0))
+    return z
+
+
+# ---------------------------------------------------------------- the plan
+def plan(main, terrain_line_off):
+    """The spurs, in parent-first order: dicts with name, parent (name or None), branch point, waypoints and kind.
+    terrain_line_off(station, offset) gives a world (x, y) beside the main (offset + to the left of the way it runs)."""
+    M = terrain_line_off
+    S = []
+
+    def spur(name, parent, branch, waypoints, kind="freight", rmin=200.0, grade=0.025, number=10, level=False, closed=False):
+        S.append(dict(name=name, parent=parent, branch=branch, waypoints=waypoints, kind=kind, rmin=rmin, grade=grade,
+                      number=number, level=level, closed=closed))
+
+    # Lakeport: the branch off West Valley's west end over the river to Union Station; the docks; the Belt Railway
+    union = (-9046.0, 6403.0)
+    spur("Lakeport branch", None, M(main.length - 160, 0), [(-7880, 5700), (-8100, 5950), (-8400, 6150), union, (-9300, 6480)],
+         rmin=250, grade=0.02)
+    spur("Lakeport docks", "Lakeport branch", (-8400, 6150), [(-8000, 6450), (-7650, 6800), (-7300, 7130), (-7120, 7020)],
+         rmin=180, grade=0.02)
+    spur("Lakeport Belt Railway", "Lakeport branch", (-8150, 5995), [(-9000, 5900), (-10100, 6050), (-11000, 6500), (-11500, 7300),
+         (-11200, 8200), (-10200, 8700), (-8800, 8800), (-7600, 8550), (-6900, 8050), (-6950, 7400)], rmin=250, grade=0.02)
+    spur("Paper mill spur", None, M(49450, 0), [(-9480, 4640), (-9300, 4760)], kind="industry", rmin=150, grade=0.03)
+    spur("Cement plant spur", None, M(1450, 0), [M(1650, 45), M(1900, 45)], kind="industry", rmin=150, level=True)
+    spur("Power plant spur", None, M(2950, 0), [(-4520, 6190), (-4380, 6330)] + _loop((-4250, 6400), 150, 110, 0.5, start_deg=200),
+         kind="industry", rmin=110, grade=0.02)
+    spur("Timber Ridge sawmill", None, M(5700, 0), [(-2180, 6720), (-2150, 6930)], kind="industry", rmin=150, grade=0.03)
+    spur("Juniper Flats stockyard", None, M(41200, 0), [(-7080, -3280), (-7200, -3420)], kind="industry", rmin=150, grade=0.02)
+    # interchanges: east along the low ground near the south edge (Prairie & Western); south-west (Lakeshore & Northern)
+    spur("East interchange", None, M(33100, 0), [(-200, -2600), (300, -3600), (900, -5000), (2400, -6200), (3600, -6350),
+         (4480, -6300)], rmin=300, grade=0.015)
+    spur("Black Peak coal branch", "East interchange", (2400, -6200), [(3000, -5950), (3500, -5750)]
+         + _loop((3800, -5650), 220, 150, 0.4, start_deg=200), rmin=180, grade=0.03)
+    spur("South interchange", None, M(39300, 0), [(-5300, -3700), (-6150, -4250), (-6400, -5200), (-6600, -6790)],
+         rmin=300, grade=0.015)
+    # Redrock: the industrial belt behind the yard district, the elevator/ethanol spur, the intermodal ramp, the shops
+    spur("Redrock industrial belt", None, M(33950, 0), [M(34200, 480), M(35400, 1050), M(37000, 1050), M(38600, 1000),
+         M(39300, 480)], rmin=250, grade=0.02)
+    spur("Elevator and ethanol spur", None, M(39800, 0), [M(40000, 150), M(40300, 330), M(40500, 380)], kind="industry",
+         rmin=150, level=True)
+    spur("Intermodal ramp", "Redrock industrial belt", M(34600, 640), [M(34900, 420), M(35400, 420)], kind="industry",
+         rmin=150, level=True)
+    spur("Diesel and car shops", "Redrock industrial belt", M(38300, 1010), [M(38450, 700), M(38700, 560)], kind="industry",
+         rmin=150, level=True)
+    return S
+
+
+def _loop(c, rx, ry, rot, start_deg=0, n=24):
+    out = []
+    for k in range(n + 1):
+        a = math.radians(start_deg + 360.0 * k / n)
+        x, y = rx * math.cos(a), ry * math.sin(a)
+        out.append((c[0] + x * math.cos(rot) - y * math.sin(rot), c[1] + x * math.sin(rot) + y * math.cos(rot)))
+    return out
+
+
+# the Redrock hump yard: exact offsets from the main, on its southeast side (left of the way it runs down the valley)
+TRACK = 4.6     # 15 ft track centres
+YARDS = [  # name, lead from (station), lead offset, first track at, track spacing along the lead, tracks, end station
+    ("Redrock receiving", 35450.0, 12.0, 35560.0, 24.0, 9, 36300.0),
+    ("Redrock departure", 37950.0, 12.0, 38060.0, 24.0, 7, 38900.0),
+]
+BOWL = dict(lead_from=36330.0, lead_off=20.0, groups=5, per_group=8, group_from=36450.0, group_gap=30.0,
+            track_gap=22.0, end=37900.0)
+
+
+def yard_spurs(main):
+    """The yard ladders: a lead off the main, then tracks off the lead (and, in the bowl, group leads off the hump lead).
+    As in a real ladder, the track that branches first goes farthest out, so no track crosses another."""
+    out = []
+
+    def track(name, parent, base, s0, o_from, o_to, s_end, number=8):
+        ss = np.append(np.arange(s0, s_end, STEP), s_end)
+        xy = [base.off(s, o_from + diverge(number, abs(o_to - o_from), s - s0) * (1 if o_to > o_from else -1)) for s in ss]
+        out.append(dict(name=name, parent=parent, xy=np.array(xy), kind="yard", number=number,
+                        side=1.0 if o_to > o_from else -1.0))
+
+    for name, lead_from, lead_off, first, gap, n, end in YARDS:
+        track(f"{name} track 1", None, main, lead_from, 0.0, lead_off, end)
+        for k in range(1, n + 1):
+            a = max(first, lead_from + diverge_length(8, lead_off) + 10) + (k - 1) * gap
+            here = diverge(8, lead_off, a - lead_from)
+            track(f"{name} track {k + 1}", f"{name} track 1", main, a, here, lead_off + (n + 1 - k) * TRACK, end)
+    b = BOWL
+    track("Redrock hump lead", None, main, b["lead_from"], 0.0, b["lead_off"], b["end"])
+    width = b["per_group"] * TRACK
+    for g in range(b["groups"]):
+        go = b["lead_off"] + (b["groups"] - g) * width
+        gs = b["group_from"] + g * b["group_gap"]
+        # the hump lead's own centre here (it is still diverging from the main), and its heading
+        o_here = diverge(8, b["lead_off"], gs - b["lead_from"])
+        a = main.off(gs, o_here)
+        a2 = main.off(gs + 1.0, diverge(8, b["lead_off"], gs + 1.0 - b["lead_from"]))
+        h = math.atan2(a2[1] - a[1], a2[0] - a[0])
+        wp = [main.off(gs + 60 + go * 3.2, go), main.off(b["end"], go)]
+        xy = resample(pursue(np.array([a[0], a[1], 0.0]), h, 1.0, 8, wp, 180.0))
+        out.append(dict(name=f"Redrock bowl group {g + 1}", parent="Redrock hump lead", xy=xy, kind="yard", number=8, side=1.0))
+        gl = Line(np.column_stack([xy, np.zeros(len(xy))]))
+        g_on, _ = gl.project(*main.off(gs + 60 + go * 3.2 + 40, go))
+        for j in range(1, b["per_group"]):
+            d0 = g_on + (j - 1) * b["track_gap"]
+            ss = np.append(np.arange(d0, gl.length - 2, STEP), gl.length - 2)
+            o_to = (b["per_group"] - j) * TRACK
+            txy = np.array([gl.off(d, diverge(8, o_to, d - d0)) for d in ss])
+            out.append(dict(name=f"Redrock bowl {g * b['per_group'] + j + 1}", parent=f"Redrock bowl group {g + 1}", xy=txy,
+                            kind="yard", number=8, side=1.0))
+    return out
+
+
+def ladder(parent_line, parent_name, name, s0, n, side, gap=24.0, end=None, lead_off=12.0, number=8):
+    """A small flat yard beside a line: a lead off it, then n tracks off the lead (first branch farthest out)."""
+    out = []
+    end = parent_line.length - 20 if end is None else end
+
+    def track(nm, par, a, o_from, o_to):
+        ss = np.append(np.arange(a, end, STEP), end)
+        xy = [parent_line.off(s, side * (o_from + diverge(number, o_to - o_from, s - a))) for s in ss]
+        out.append(dict(name=nm, parent=par, xy=np.array(xy), kind="yard", number=number, side=float(side)))
+    track(f"{name} track 1", parent_name, s0, 0.0, lead_off)
+    for k in range(1, n + 1):
+        a = s0 + diverge_length(number, lead_off) + 10 + (k - 1) * gap
+        here = diverge(number, lead_off, a - s0)          # the lead's own offset where this track leaves it
+        track(f"{name} track {k + 1}", f"{name} track 1", a, here, lead_off + (n + 1 - k) * TRACK)
+    return out
+
+
+# extra passing sidings, the second main through the valley, and a team track at every town
+SIDINGS = [
+    {"name": "Timber Ridge siding", "from": 6000.0, "to": 7200.0, "offset": 4.27},
+    {"name": "Pinecrest siding", "from": 11400.0, "to": 12600.0, "offset": -4.27},
+    {"name": "Granite Gap siding", "from": 25800.0, "to": 27000.0, "offset": -4.27},
+    {"name": "Fourmile siding", "from": 31800.0, "to": 33000.0, "offset": 4.27},
+    {"name": "Valley second main", "from": 33500.0, "to": 39700.0, "offset": -4.27},
+]
+TOWNS = [("Hollis", 3150, -1), ("Timber Ridge", 5000, 1), ("Pinecrest", 11300, 1), ("Saddleback", 19500, -1),
+         ("Granite Gap", 26400, 1), ("Fourmile", 31700, -1), ("Juniper Flats", 41000, 1), ("Three Canyons", 46300, -1)]
+
+
+# city transit (laid and graded now; electric trains later): world waypoints
+def _ellipse(cx, cy, rx, ry, rot, n=96, start=0.0):
+    out = []
+    for k in range(n + 1):
+        a = math.radians(start + 360.0 * k / n)
+        x, y = rx * math.cos(a), ry * math.sin(a)
+        out.append((cx + x * math.cos(rot) - y * math.sin(rot), cy + x * math.sin(rot) + y * math.cos(rot)))
+    return out
+
+
+def _on(cx, cy, rx, ry, rot, deg):
+    a = math.radians(deg)
+    x, y = rx * math.cos(a), ry * math.sin(a)
+    return (cx + x * math.cos(rot) - y * math.sin(rot), cy + x * math.sin(rot) + y * math.cos(rot))
+
+
+LOOP = (-8700, 7200, 1550, 880, 0.1)
+
+
+def transit(M):
+    T = [("Lakeport Circle Line", "metro", _ellipse(*LOOP), 120, True),
+         ("North Line", "commuter", [_on(*LOOP, 95), (-8600, 8600), (-8500, 9200), (-8450, 9780)], 250, False),
+         ("Westbrook Line", "commuter", [_on(*LOOP, 175), (-11200, 7350), (-11900, 7600), (-12980, 7700)], 250, False),
+         ("Copper River Line", "commuter", [_on(*LOOP, 245), (-9300, 6150), (-10200, 5650), (-11200, 5200), (-12980, 4800)], 250, False),
+         ("North Shore Line", "commuter", [_on(*LOOP, 50), (-6900, 7800), (-6000, 7850), (-5100, 7700), (-4500, 7450)], 250, False),
+         ("Lakefront streetcar", "streetcar", [_on(*LOOP, 330), (-7480, 6650), (-7560, 6250), (-7560, 5950), (-7520, 5720)], 40, False),
+         ("Crosstown streetcar", "streetcar", [(-10300, 6700), (-9400, 6900), (-8700, 7200), (-8000, 7650), (-7400, 8200)], 40, False),
+         ("Redrock Metro Line 1", "metro", [(-6150, -4250), (-5450, -4500), M(38900, 1700), M(37200, 1500), M(36100, 1600),
+                                            M(34900, 1500), M(33300, 1800)], 200, False),
+         ("Redrock Metro Line 2", "metro", [M(37250, 700), M(37200, 1500), M(37000, 2300), M(36800, 3100)], 200, False),
+         ("Juniper Flats interurban", "streetcar", [(-6150, -4250), (-6700, -3900), (-7250, -3400)], 60, False)]
+    return T
+
+
+# ---------------------------------------------------------------- build it
+def network(pts):
+    global FLOOD
+    ground = Ground()
+    try:
+        import flood_grade as fg
+        if (ROOT / "Assets/Textures/Grass/flood_map_lutrgba8.png").exists():
+            FLOOD = fg.FloodLevel()
+    except Exception as e:   # no flood map yet: lay as before
+        print("no design flood:", e)
+    main = Line(pts)
+    M = lambda s, o: tuple(main.off(s, o))
+    lines = {}           # name -> Line (for children)
+    spurs = []
+
+    def add(name, parent, xy, number, side, kind, level, grade, from_d):
+        par = main if parent is None else lines[parent]
+        z0 = float(par.at(from_d)[2])
+        xy = resample(xy)
+        z = profile(xy, z0, ground, grade, level)
+        line = Line(np.column_stack([xy, z]))
+        lines[name] = line
+        spurs.append({"name": name, "parent": parent, "from": round(from_d, 2), "number": number, "side": side,
+                      "kind": kind, "points": [[round(float(a), 3) for a in q] for q in line.p]})
+
+    # the engine terminal lead (make_line.spurs) is spur 0; it stays first so its index doesn't move
+    for sp in plan(main, M):
+        par = main if sp["parent"] is None else lines[sp["parent"]]
+        d, miss = par.project(*sp["branch"])
+        h = par.heading(d)
+        a = par.at(d)
+        first = np.array(sp["waypoints"][0], float)
+        rel = first - a[:2]
+        side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
+        xy = pursue(a, h, side, sp["number"], sp["waypoints"], sp["rmin"], sp["closed"])
+        add(sp["name"], sp["parent"], xy, sp["number"], side, sp["kind"], sp["level"], sp["grade"], d)
+    belt = lines["Lakeport Belt Railway"]
+    bs, _ = belt.project(-10150, 6070)
+    for y in yard_spurs(main) + ladder(belt, "Lakeport Belt Railway", "Lakeport belt yard", bs, 4, -1, end=bs + 650):
+        par = main if y["parent"] is None else lines[y["parent"]]
+        d, _ = par.project(*y["xy"][0])
+        add(y["name"], y["parent"], y["xy"], y["number"], y["side"], y["kind"], True, None, d)
+    for name, st, sd in TOWNS:
+        ss = np.append(np.arange(st - 150, st + 160, STEP), st + 160)
+        xy = [main.off(s, sd * diverge(8, 4.6, s - (st - 150))) for s in ss]
+        add(f"{name} team track", None, xy, 8, float(sd), "town", True, None, st - 150.0)
+    tr = []
+    for name, kind, wp, rmin, closed in transit(M):
+        start = np.array(wp[0], float)
+        nxt = np.array(wp[1], float)
+        h = math.atan2(nxt[1] - start[1], nxt[0] - start[0])
+        xy = pursue(start, h, 1.0, 30, wp[1:], rmin, closed)[1:]
+        xy = resample(xy)
+        z0 = max(float(ground.at(xy[0, 0], xy[0, 1])), float(flood_floor(xy[:1])[0]))
+        z = profile(xy, z0, ground, 0.03 if kind != "streetcar" else 0.05, False, hold=0.0)
+        spans = []
+        others = [main] + list(lines.values())
+        al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
+        for o in others:
+            for dc, zc in _crossings(xy, al, o):
+                spans.append((dc - 15.0, dc + 15.0))
+                top = zc + 7.0
+                z = np.maximum(z, top - 0.04 * np.maximum(np.abs(al - dc) - 15.0, 0.0))
+        tr.append({"name": name, "kind": kind, "closed": closed, "bridges": [[round(a, 1), round(b, 1)] for a, b in spans],
+                   "points": [[round(float(a), 3) for a in q] for q in np.column_stack([xy, z])]})
+    # bridges: wherever a line is over water (the river, the lake's edge), plus the transit flyovers
+    import make_world as mw
+    for item in spurs + tr:
+        p = np.array(item["points"])
+        al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
+        wet = mw.lake_shore(p[:, :2]) > -12.0
+        # a bank over 9 m (30 ft) high is a bridge on a real railroad (as make_bridges.pick does for the main): the
+        # valley stays as it is under it and the flood runs through
+        wet |= (p[:, 2] - ground.at(p[:, 0], p[:, 1])) > 9.0
+        spans = [tuple(b) for b in item.get("bridges", [])]
+        i = 0
+        while i < len(wet):
+            if wet[i]:
+                j = i
+                while j + 1 < len(wet) and wet[j + 1]:
+                    j += 1
+                spans.append((max(0.0, al[i] - 12.0), min(al[-1], al[j] + 12.0)))
+                i = j + 1
+            else:
+                i += 1
+        spans.sort()
+        merged = []
+        for a, b in spans:
+            if merged and a <= merged[-1][1] + 5:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        item["bridges"] = [[round(a, 1), round(b, 1)] for a, b in merged]
+    return spurs, SIDINGS, tr
+
+
+def _crossings(xy, al, other):
+    """Where the polyline xy (distances al) crosses the Line other: [(distance along xy, other's rail height)]."""
+    out = []
+    B = other.p[:, :2]
+    lo, hi = xy.min(0) - 5, xy.max(0) + 5
+    near = np.nonzero((B[:, 0] > lo[0]) & (B[:, 0] < hi[0]) & (B[:, 1] > lo[1]) & (B[:, 1] < hi[1]))[0]
+    if len(near) == 0:
+        return out
+    j0, j1 = max(0, near.min() - 1), min(len(B) - 1, near.max() + 1)
+    q, sv = B[j0:j1], B[j0 + 1:j1 + 1] - B[j0:j1]
+    for i in range(0, len(xy) - 1):
+        p, r = xy[i], xy[i + 1] - xy[i]
+        den = r[0] * sv[:, 1] - r[1] * sv[:, 0]
+        ok = np.abs(den) > 1e-9
+        t = ((q[:, 0] - p[0]) * sv[:, 1] - (q[:, 1] - p[1]) * sv[:, 0]) / np.where(ok, den, 1)
+        u = ((q[:, 0] - p[0]) * r[1] - (q[:, 1] - p[1]) * r[0]) / np.where(ok, den, 1)
+        for k in np.nonzero(ok & (t >= 0) & (t < 1) & (u >= 0) & (u <= 1))[0]:
+            jj = j0 + k
+            zc = other.p[jj, 2] + (other.p[min(jj + 1, len(B) - 1), 2] - other.p[jj, 2]) * u[k]
+            out.append((al[i] + t[k] * np.hypot(*r), float(zc)))
+    return out

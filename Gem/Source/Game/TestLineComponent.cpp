@@ -73,6 +73,21 @@ namespace IronHorizon
         AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> materials;
         AZStd::unordered_map<int, size_t> targets;   // switch target -> its handle's index
         AZStd::unordered_map<int, size_t> live;      // live piece -> its handle's index
+        // Streaming (Dec 5: the whole network is ~66,000 track meshes over 12 miles of map, more than the GPU holds at
+        // once): the plain pieces (rails, ties, ballast, bridge spans) are drawn only within StreamReach of the camera,
+        // in cells, and given back once well out of it; the moving and lit ones (points, targets, lamps) stay
+        static constexpr float StreamCell = 400.0f, StreamReach = 2600.0f, StreamKeep = 3200.0f;
+        AZStd::vector<TrackPiece> stream;
+        AZStd::vector<AZ::Render::MeshFeatureProcessorInterface::MeshHandle> streamHandles;
+        AZStd::vector<char> streamOn;
+        AZStd::unordered_map<int64_t, AZStd::vector<int>> cells;
+        AZStd::unordered_map<int64_t, bool> cellOn;
+        double nextCheck = 0.0;
+        size_t on = 0;
+        static int64_t Cell(float x, float y)
+        {
+            return (int64_t(int32_t(std::floor(y / StreamCell))) << 32) | uint32_t(int32_t(std::floor(x / StreamCell)));
+        }
     };
 
     namespace LineCommands
@@ -154,7 +169,7 @@ namespace IronHorizon
         void Import(const AZ::ConsoleCommandContainer&) { Content::StartDropIn(); }
         AZ_CONSOLEFREEFUNC("ih_view", View, AZ::ConsoleFunctorFlags::Null, "ih_view <0 cab | 1 chase | 2 lineside>");
         AZ_CONSOLEFREEFUNC("ih_engines", EnginesCmd, AZ::ConsoleFunctorFlags::Null, "ih_engines <1-4>: how many diesels head the train");
-        AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|auto> [minutes]: the weather");
+        AZ_CONSOLEFREEFUNC("ih_weather", WeatherCmd, AZ::ConsoleFunctorFlags::Null, "ih_weather <sunny|cloudy|fog|rain|storm|snow|blizzard|auto> [minutes]: the weather (rain and storm fall as snow and a blizzard below freezing)");
         AZ_CONSOLEFREEFUNC("ih_snowdepth", SnowDepthCmd, AZ::ConsoleFunctorFlags::Null, "ih_snowdepth <inches>: lay that much snow at once");
         AZ_CONSOLEFREEFUNC("ih_flood", FloodCmd, AZ::ConsoleFunctorFlags::Null, "ih_flood <feet>: the streams up at once, in feet a small gully stands (the big valleys rise up to ~36x that)");
         AZ_CONSOLEFREEFUNC("ih_lake", LakeCmd, AZ::ConsoleFunctorFlags::Null, "ih_lake <feet>: the lake's level against its usual shore at once (down to -79, empty)");
@@ -642,7 +657,7 @@ namespace IronHorizon
                 // a test (the FPS hunt): take the whole track up, or lay it again
                 if (args[0] == "off")
                 {
-                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", (m_trackRender ? m_trackRender->handles.size() : 0) + m_trackQueue.size());
+                    AZ_Printf("IronHorizon", "ih_track: %zu track meshes taken up", (m_trackRender ? m_trackRender->handles.size() + m_trackRender->on : 0) + m_trackQueue.size());
                     ClearTrack();
                 }
                 else
@@ -1005,6 +1020,7 @@ namespace IronHorizon
                     add(m_track->Main());
                     for (int i = 0; i < m_track->SidingCount(); ++i) add(m_track->SidingTrack(i));
                     for (int i = 0; i < m_track->SpurCount(); ++i) add(m_track->SpurTrack(i));
+                    for (const TransitLine& tr : m_transit) add(*tr.track);
                     m_forest->AddLine(line);
                 }
                 if (!near && !far)
@@ -1128,7 +1144,7 @@ namespace IronHorizon
         for (int i = 0; i < m_track->SpurCount(); ++i)
         {
             const Sim::SpurSpec& sp = m_track->Spur(i);
-            zones.push_back({sp.from - 1.2, sp.from + tieEnd(sp.number)});
+            if (sp.parent < 0) zones.push_back({sp.from - 1.2, sp.from + tieEnd(sp.number)});   // a branch's own turnouts are on the branch
         }
         AZStd::vector<AZStd::pair<double, double>> decks;   // bridges: the rails on the bridge's own deck
         for (int b = 0; b < Sim::BridgeData::BridgeCount; ++b)
@@ -1157,15 +1173,51 @@ namespace IronHorizon
             LayTrack(t, e, t.Length() - e, m_plan.SidingSpec(i), m_trackPieces, true);
             LayTrack(t, t.Length() - e, t.Length(), m_plan.SidingSpec(i), m_trackPieces, false);
         }
+        // Every spur (Dec 5, the whole network: Tools/make_network.py): no ties of its own over its turnout's long
+        // switch ties, nor over the turnouts of the tracks that leave it (a yard's ladder, a branch's spurs), rails only
+        // on its bridges' open decks, and laid as what it is (a branch line, yard, industry or team track)
+        const auto lineOf = [&](const Sim::TrackSpline& t, double ownTies, const AZStd::vector<AZStd::pair<double, double>>& turnouts,
+                                const std::vector<std::pair<double, double>>& bridges, const Sim::TrackSpec& spec)
+        {
+            AZStd::vector<double> at = {0.0, t.Length()};
+            AZStd::vector<AZStd::pair<double, double>> bare = turnouts;
+            if (ownTies > 0) bare.push_back({0.0, ownTies});
+            for (const auto& [a, b] : bare) { at.push_back(a); at.push_back(b); }
+            for (const auto& [a, b] : bridges) { at.push_back(a); at.push_back(b); }
+            AZStd::sort(at.begin(), at.end());
+            for (size_t k = 0; k + 1 < at.size(); ++k)
+            {
+                const double a = AZ::GetClamp(at[k], 0.0, t.Length()), b = AZ::GetClamp(at[k + 1], 0.0, t.Length());
+                if (b - a < 0.5) continue;
+                const double mid = 0.5 * (a + b);
+                bool tieless = false, deck = false;
+                for (const auto& [x, y] : bare) tieless = tieless || (mid > x && mid < y);
+                for (const auto& [x, y] : bridges) deck = deck || (mid > x && mid < y);
+                LayTrack(t, a, b, spec, m_trackPieces, deck ? 2 : (tieless ? 0 : 1));
+            }
+        };
+        static const char* spurKinds[] = {"branch", "yard", "industry", "industry"};
         for (int i = 0; i < m_track->SpurCount(); ++i)
         {
-            // the spur: no ties of its own over the turnout's long switch ties, then yard track to its end
             const Sim::TrackSpline& t = m_track->SpurTrack(i);
-            const Sim::TrackPreset* yard = Sim::FindPreset("yard");
-            const Sim::TrackSpec& spec = yard ? yard->spec : m_plan.main;
-            const double e = AZ::GetMin(tieEnd(m_track->Spur(i).number), t.Length() * 0.4);
-            LayTrack(t, 0, e, spec, m_trackPieces, 0);
-            LayTrack(t, e, t.Length(), spec, m_trackPieces, 1);
+            const Sim::SpurSpec& sp = m_track->Spur(i);
+            const Sim::TrackPreset* preset = Sim::FindPreset(spurKinds[AZ::GetClamp(sp.kind, 0, 3)]);
+            const Sim::TrackSpec& spec = preset ? preset->spec : m_plan.main;
+            AZStd::vector<AZStd::pair<double, double>> turnouts;
+            for (int c = 0; c < m_track->SpurCount(); ++c)
+                if (m_track->Spur(c).parent == i)
+                    turnouts.push_back({m_track->Spur(c).from - 1.2, m_track->Spur(c).from + tieEnd(m_track->Spur(c).number)});
+            lineOf(t, AZ::GetMin(tieEnd(sp.number), t.Length() * 0.4), turnouts, sp.bridges, spec);
+        }
+        // the city transit lines (laid and graded now; their electric trains later): third-rail metro, electrified
+        // commuter lines, streetcars in the street
+        static const char* transitKinds[] = {"third-rail", "electric-main", "street"};
+        m_transit.clear();
+        for (const Sim::TransitSpec& tr : Sim::TestLineTransit())
+        {
+            m_transit.push_back({tr, AZStd::make_shared<Sim::TrackSpline>(tr.points, 1.0)});
+            const Sim::TrackPreset* preset = Sim::FindPreset(transitKinds[AZ::GetClamp(tr.kind, 0, 2)]);
+            lineOf(*m_transit.back().track, 0.0, {}, tr.bridges, preset ? preset->spec : m_plan.main);
         }
         LayTurnouts();
         LayBridges();
@@ -1182,15 +1234,16 @@ namespace IronHorizon
         // stand beside the points on the far side from the siding, its target face-on along the track when lined for the
         // siding. Bumping posts at both ends of the line.
         const Sim::TrackSpline& main = m_track->Main();
-        auto frameAt = [&main](double s, bool back)
+        auto frameOn = [](const Sim::TrackSpline& line, double s, bool back)
         {
-            const Sim::TrackPoint p = main.At(AZ::GetClamp(s, 0.0, main.Length()));
+            const Sim::TrackPoint p = line.At(AZ::GetClamp(s, 0.0, line.Length()));
             AZ::Vector3 f = V(p.forward);
             if (back) f = -f;
             const AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(f).GetNormalized();
             const AZ::Vector3 up = AZ::Vector3::CreateAxisZ() * float(std::cos(p.bank)) + side * float(std::sin(back ? -p.bank : p.bank));
             return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, up), V(p.position));
         };
+        auto frameAt = [&](double s, bool back) { return frameOn(main, s, back); };
         auto model = [](const char* name) { return AZStd::string::format("assets/models/turnouts/%s/%s.fbx.azmodel", name, name); };
         // one turnout: switch number sw (SwitchLined), its frame at the points, the diverging track to the left or right
         auto addTurnout = [&](int sw, int number, bool left, const AZ::Transform& tm)
@@ -1247,7 +1300,9 @@ namespace IronHorizon
         for (int k = 0; k < m_track->SpurCount(); ++k)
         {
             const Sim::SpurSpec& sp = m_track->Spur(k);
-            addTurnout(-2 - k, sp.number, sp.side > 0, frameAt(sp.from, false));
+            // off the main, or off the spur it leaves (a yard's ladder, a branch's own spurs)
+            addTurnout(-2 - k, sp.number, sp.side > 0,
+                       sp.parent < 0 ? frameAt(sp.from, false) : frameOn(m_track->SpurTrack(sp.parent), sp.from, false));
         }
         // bumping posts a few feet short of each end of the main line, facing the trains coming at them
         for (const bool east : {false, true})
@@ -1670,7 +1725,54 @@ namespace IronHorizon
                 m_trackQueue.push_back({model("Abutment"), "assets/materials/bridgeconcrete.azmaterial", tm});
             }
         }
-        AZ_Printf("IronHorizon", "Bridges: %d, %d spans, %d piers", BD::BridgeCount, spans, piers);
+        // the spurs' and transit lines' bridges (Dec 5: over the river and the lake's edge, the transit flyovers over
+        // other tracks, and wherever the rails stand over 30 ft above the valley, which the floods run under): 80 ft deck
+        // girders end to end (the last one shorter, if the gap is), a pier where two meet, an abutment at each end
+        const auto bridgeOn = [&](const Sim::TrackSpline& t, double from, double to)
+        {
+            from = AZ::GetClamp(from, 0.0, t.Length()); to = AZ::GetClamp(to, 0.0, t.Length());
+            const double girder = 80.0 * 0.3048;
+            const int n = AZ::GetMax(1, int(std::ceil((to - from) / girder - 0.15)));
+            const double step = (to - from) / n;
+            const auto at = [&t](double d) { return V(t.At(AZ::GetClamp(d, 0.0, t.Length())).position); };
+            for (int k = 0; k < n; ++k)
+            {
+                const double a = from + k * step, b = a + step;
+                const AZ::Vector3 pa = at(a), pb = at(b);
+                const AZ::Vector3 f = (pb - pa).GetNormalized();
+                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), pa);
+                const AZ::Vector3 stretch(float(step / girder), 1.0f, 1.0f);
+                m_trackQueue.push_back({model("DeckGirder80"), "assets/materials/bridgesteel.azmaterial", tm, stretch});
+                m_trackQueue.push_back({model("DeckGirderTies80"), "assets/materials/bridgeties.azmaterial", tm, stretch});
+                m_trackQueue.push_back({model("Handrail80"), "assets/materials/bridgegalvanised.azmaterial", tm, stretch});
+                ++spans;
+                if (k == 0) continue;
+                AZ::Vector3 h = f; h.SetZ(0); h.Normalize();
+                const AZ::Vector3 top = pa + AZ::Vector3(0, 0, -3.1f);
+                const float ground = groundAt(top, top.GetZ() - 6.0f);
+                const AZ::Transform cap = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(h, AZ::Vector3::CreateAxisZ()), top - AZ::Vector3(0, 0, 1.0f));
+                m_trackQueue.push_back({model("ConcretePierCap"), "assets/materials/bridgeconcrete.azmaterial", cap});
+                m_trackQueue.push_back({model("ConcretePier"), "assets/materials/bridgeconcrete.azmaterial", cap,
+                                        AZ::Vector3(1.0f, 1.0f, AZ::GetMax(0.5f, top.GetZ() - ground))});
+                ++piers;
+            }
+            for (const bool end : {false, true})
+            {
+                const Sim::TrackPoint p = t.At(end ? to : from);
+                AZ::Vector3 f = V(p.forward);
+                f.SetZ(0);
+                f.Normalize();
+                if (end) f = -f;
+                m_trackQueue.push_back({model("Abutment"), "assets/materials/bridgeconcrete.azmaterial",
+                                        AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position))});
+            }
+        };
+        int others = 0;
+        for (int i = 0; i < m_track->SpurCount(); ++i)
+            for (const auto& [a, b] : m_track->Spur(i).bridges) { bridgeOn(m_track->SpurTrack(i), a, b); ++others; }
+        for (const TransitLine& tr : m_transit)
+            for (const auto& [a, b] : tr.spec.bridges) { bridgeOn(*tr.track, a, b); ++others; }
+        AZ_Printf("IronHorizon", "Bridges: %d on the main, %d on the spurs and transit lines, %d spans, %d piers", BD::BridgeCount, others, spans, piers);
     }
 
     void TestLineComponent::LayTerminal()
@@ -1794,8 +1896,15 @@ namespace IronHorizon
         if (m_trackRender && m_trackRender->fp)
         {
             for (auto& h : m_trackRender->handles) m_trackRender->fp->ReleaseMesh(h);
+            for (size_t i = 0; i < m_trackRender->streamHandles.size(); ++i)
+                if (m_trackRender->streamOn[i] == 1) m_trackRender->fp->ReleaseMesh(m_trackRender->streamHandles[i]);
         }
-        if (m_trackRender) { m_trackRender->handles.clear(); m_trackRender->targets.clear(); m_trackRender->live.clear(); }
+        if (m_trackRender)
+        {
+            m_trackRender->handles.clear(); m_trackRender->targets.clear(); m_trackRender->live.clear();
+            m_trackRender->stream.clear(); m_trackRender->streamHandles.clear(); m_trackRender->streamOn.clear();
+            m_trackRender->cells.clear(); m_trackRender->cellOn.clear(); m_trackRender->on = 0;
+        }
         m_trackQueue.clear();
         m_switchTargets.clear();
         m_switchPoints.clear();
@@ -1806,7 +1915,7 @@ namespace IronHorizon
 
     void TestLineComponent::PlaceTrackPieces()
     {
-        if (m_trackQueue.empty()) return;
+        if (m_trackQueue.empty()) { StreamTrack(); return; }
         if (!m_trackRender) m_trackRender = AZStd::make_shared<TrackRender>();
         TrackRender& r = *m_trackRender;
         if (!r.fp)
@@ -1820,6 +1929,16 @@ namespace IronHorizon
         int placed = 0;
         for (TrackPiece& piece : m_trackQueue)
         {
+            if (piece.target < 0 && piece.live < 0)
+            {
+                // a plain piece: into the stream (drawn when the camera comes near)
+                const AZ::Vector3 at = piece.tm.GetTranslation();
+                r.cells[TrackRender::Cell(at.GetX(), at.GetY())].push_back(int(r.stream.size()));
+                r.stream.push_back(AZStd::move(piece));
+                r.streamHandles.emplace_back();
+                r.streamOn.push_back(0);
+                continue;
+            }
             if (placed >= 2000) { waiting.push_back(AZStd::move(piece)); continue; }
             auto mit = r.models.find(piece.model);
             if (mit == r.models.end())
@@ -1855,8 +1974,78 @@ namespace IronHorizon
             ++placed;
         }
         m_trackQueue.swap(waiting);
-        if (placed > 0 && m_trackQueue.empty())
-            AZ_Printf("IronHorizon", "Track: %zu pieces drawn", r.handles.size());
+        if (m_trackQueue.empty())
+            AZ_Printf("IronHorizon", "Track: %zu moving and lit pieces drawn, %zu pieces streamed in %zu cells", r.handles.size(), r.stream.size(), r.cells.size());
+        r.nextCheck = 0.0;
+        StreamTrack();
+    }
+
+    void TestLineComponent::StreamTrack()
+    {
+        if (!m_trackRender || !m_trackRender->fp || m_trackRender->stream.empty()) return;
+        TrackRender& r = *m_trackRender;
+        if (m_time < r.nextCheck) return;
+        r.nextCheck = m_time + 0.25;
+        const AZ::Vector3 cam = m_streamCamera;
+        const float cs = TrackRender::StreamCell;
+        const auto cellCentre = [cs](int64_t key)
+        {
+            const int32_t cx = int32_t(uint32_t(key & 0xffffffffu)), cy = int32_t(key >> 32);
+            return AZ::Vector2((float(cx) + 0.5f) * cs, (float(cy) + 0.5f) * cs);
+        };
+        int budget = 1500;   // meshes taken up a frame at most (the rest next time round)
+        size_t released = 0;
+        for (auto& [key, idx] : r.cells)
+        {
+            const AZ::Vector2 c = cellCentre(key);
+            const float d = AZ::Vector2(c.GetX() - cam.GetX(), c.GetY() - cam.GetY()).GetLength();
+            bool& shown = r.cellOn[key];
+            if (d > TrackRender::StreamKeep && shown)
+            {
+                for (int i : idx)
+                    if (r.streamOn[i] == 1) { r.fp->ReleaseMesh(r.streamHandles[i]); r.streamOn[i] = 0; --r.on; ++released; }
+                shown = false;
+            }
+            else if (d < TrackRender::StreamReach && !shown && budget > 0)
+            {
+                bool all = true;
+                for (int i : idx)
+                {
+                    if (r.streamOn[i]) continue;
+                    if (budget <= 0) { all = false; break; }
+                    TrackPiece& piece = r.stream[i];
+                    auto mit = r.models.find(piece.model);
+                    if (mit == r.models.end())
+                    {
+                        const AZ::Data::AssetId id = Find(piece.model.c_str());
+                        mit = r.models.emplace(piece.model, id.IsValid()
+                            ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::ModelAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
+                            : AZ::Data::Asset<AZ::RPI::ModelAsset>()).first;
+                    }
+                    auto ait = r.materials.find(piece.material);
+                    if (ait == r.materials.end())
+                    {
+                        const AZ::Data::AssetId id = Find(piece.material.c_str());
+                        ait = r.materials.emplace(piece.material, id.IsValid()
+                            ? AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(id, AZ::Data::AssetLoadBehavior::PreLoad)
+                            : AZ::Data::Asset<AZ::RPI::MaterialAsset>()).first;
+                    }
+                    if (!mit->second.GetId().IsValid() || !ait->second.GetId().IsValid()) { r.streamOn[i] = 2; continue; }   // not built: never
+                    if (!mit->second.IsReady() || !ait->second.IsReady()) { all = false; continue; }
+                    const auto material = AZ::RPI::Material::FindOrCreate(ait->second);
+                    if (!material) { r.streamOn[i] = 2; continue; }
+                    AZ::Render::MeshHandleDescriptor desc(mit->second, material);
+                    desc.m_isRayTracingEnabled = false;
+                    r.streamHandles[i] = r.fp->AcquireMesh(desc);
+                    r.fp->SetTransform(r.streamHandles[i], piece.tm, piece.scale);
+                    r.streamOn[i] = 1;
+                    ++r.on;
+                    --budget;
+                }
+                if (all) shown = true;
+            }
+        }
+        (void)released;
     }
 
     void TestLineComponent::PostSpeedBoards()
@@ -2974,6 +3163,12 @@ namespace IronHorizon
             m_forest->SetDay(m_day);
             m_forest->Update(cam.GetTranslation());
         }
+        if (m_camera.IsValid())
+        {
+            AZ::Transform cam = AZ::Transform::CreateIdentity();
+            AZ::TransformBus::EventResult(cam, m_camera, &AZ::TransformBus::Events::GetWorldTM);
+            m_streamCamera = cam.GetTranslation();
+        }
         lap(6);
         if (m_patch)
         {
@@ -3108,7 +3303,9 @@ namespace IronHorizon
             const double back = m_train->HeadPosition() > m_train->TailPosition() ? -80.0 : 80.0;
             const AZ::Vector3 head = OnTrack(m_train->HeadPosition(), 0).GetTranslation(), tail = OnTrack(AZ::GetMax(0.0, m_train->HeadPosition() + back), 0).GetTranslation();
             m_forest->SetTrain(AZ::Vector4(head.GetX(), head.GetY(), tail.GetX(), tail.GetY()), float(std::fabs(m_train->Speed())));
-            m_forest->SetWater(m_sky.Flood(), m_sky.FloodRiver(), m_sky.Lake(), m_sky.Groundwater());
+            // shallow water freezes long before the lake: the ponds and floods are iced over by the time the lake has
+            // an inch and a half (and thaw with it)
+            m_forest->SetWater(m_sky.Flood(), m_sky.FloodRiver(), m_sky.Lake(), m_sky.Groundwater(), AZStd::min(1.0f, m_sky.LakeIce() / 0.04f));
             m_forest->StepPonds(dt, m_sky.Runoff(), m_sky.RainFall(), m_sky.PondLoss());
         }
         if (m_lake && std::fabs(m_sky.Lake() - m_lakeShown) > 0.005f)
@@ -4099,6 +4296,7 @@ namespace IronHorizon
                     drawLine(m_geometry->SidingTrack(i), 0, 1e9, 3, railCol);
                 }
                 for (int i = 0; i < m_geometry->SpurCount(); ++i) drawLine(m_geometry->SpurTrack(i), 0, 1e9, 3, railCol);
+                for (const TransitLine& tr : m_transit) drawLine(*tr.track, 0, 1e9, 2, railCol);
                 for (const Sim::Railway::SignalInfo& sig : m_railway->Signals())
                 {
                     if (sig.westbound) continue;   // the ones facing us

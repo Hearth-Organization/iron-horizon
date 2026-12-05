@@ -12,7 +12,7 @@
         "metallic.factor": 0.0,
         "normal.textureMap": "../Textures/water_normal.png",
         "opacity.mode": "Blended",
-        "opacity.factor": 0.9,
+        "opacity.factor": 1.0,
         "opacity.alphaSource": "None",
         "opacity.alphaAffectsSpecular": 1.0,
         "normal.factor": 0.35,
@@ -35,16 +35,19 @@
         "wind.floodMap": "../Textures/Grass/flood_map_lutrgba8.png",
         "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
         "wind.grassMapMin": [
-            -10388.4375,
-            -4342.5
+            -13440.0,
+            -7492.5
         ],
         "wind.grassMapSize": [
-            13035.9375,
-            11535.9375
+            18618.75,
+            17971.875
         ],
         "wind.grassHeights": [
             -27.5,
             1068.3284912109375
-        ]
+        ],
+        "wind.waterKind": 1.0,
+        "wind.waterNormal": "../Textures/water_normal.png",
+        "wind.waterFine": "../Textures/water_fine_normal.png"
     }
 }

@@ -172,7 +172,7 @@ def sidings(names):
         {"name": "Summit siding", "from": top[0] * STEP + 60.0, "to": top[-1] * STEP - 60.0, "offset": 4.27},
         {"name": "Foothills siding", "from": foot[0] * STEP + 100.0, "to": foot[0] * STEP + 1500.0, "offset": -4.27},
         {"name": "West yard track 2", "from": 120.0, "to": 940.0, "offset": -4.27},
-    ]
+    ] + __import__("make_network").SIDINGS
 
 
 # The engine terminal's lead (Dec 5, the owner: the roundhouse has to join the yard): a spur off the main line at the
@@ -237,17 +237,26 @@ def spurs(pts):
             hi = mid
     x0 = (lo + hi) / 2
     path = _spur_path(x0, START[1])
-    return [{"name": "Engine terminal lead", "from": round(x0 - START[0], 2), "number": SPUR_NUMBER, "side": -1.0,
-             "points": [[round(float(a), 3) for a in q] for q in path]}]
+    lead = {"name": "Engine terminal lead", "parent": None, "from": round(x0 - START[0], 2), "number": SPUR_NUMBER,
+            "side": -1.0, "kind": "yard", "points": [[round(float(a), 3) for a in q] for q in path]}
+    import make_network
+    more, _, transit = make_network.network(pts)
+    global TRANSIT
+    TRANSIT = transit
+    return [lead] + more
 
 
-def write(pts, names, info):
+TRANSIT = []
+
+
+def write(pts, names, info, terrain=None):
     lines = ROOT / "Assets" / "Lines"
     lines.mkdir(parents=True, exist_ok=True)
     sides = sidings(names)
     spur = spurs(pts)
-    json.dump({"name": "Mountain test line", "step": STEP, "info": info, "sidings": sides, "spurs": spur,
-               "points": [[round(float(a), 3) for a in p] for p in pts], "names": names},
+    json.dump({"name": "Mountain test line", "step": STEP, "info": info, "sidings": sides, "spurs": spur, "transit": TRANSIT,
+               "points": [[round(float(a), 3) for a in p] for p in pts], "names": names,
+               "terrain_points": [[round(float(a), 3) for a in p] for p in (pts if terrain is None else terrain)]},
               open(lines / "mountain.json", "w"))
     header = ROOT / "Gem" / "Source" / "Sim" / "TestLineData.h"
     rows = ",\n".join("        {%.3f, %.3f, %.3f}" % tuple(p) for p in pts)
@@ -260,14 +269,33 @@ def write(pts, names, info):
         "    inline constexpr Siding Sidings[] = {\n" + ",\n".join(
             '        {"%s", %.1f, %.1f, %.2f}' % (x["name"], x["from"], x["to"], x["offset"]) for x in sides) + "\n    };\n"
         "    // dead-end tracks off the main (spurs): through a No. `number` switch on the left (side 1) or right (-1)\n"
-        "    struct Spur { const char* name; double from; int number; double side; int first, count; };\n"
+        "    // parent: -1 off the main line, else the index of the spur it leaves; kind: 0 freight, 1 yard, 2 industry, 3 town\n"
+        "    struct Spur { const char* name; double from; int number; double side; int parent; int kind; int first, count; };\n"
         "    inline constexpr Spur Spurs[] = {\n" + ",\n".join(
-            '        {"%s", %.2f, %d, %.1f, %d, %d}' % (x["name"], x["from"], x["number"], x["side"],
+            '        {"%s", %.2f, %d, %.1f, %d, %d, %d, %d}' % (x["name"], x["from"], x["number"], x["side"],
+                                                   -1 if x["parent"] is None else [y["name"] for y in spur].index(x["parent"]),
+                                                   ["freight", "yard", "industry", "town"].index(x["kind"]),
                                                    sum(len(y["points"]) for y in spur[:k]), len(x["points"]))
             for k, x in enumerate(spur)) + "\n    };\n"
         f"    inline constexpr int SpurPointCount = {sum(len(x['points']) for x in spur)};\n"
         "    inline constexpr double SpurPoints[SpurPointCount][3] = {\n" + ",\n".join(
             "        {%.3f, %.3f, %.3f}" % tuple(q) for x in spur for q in x["points"]) + "\n    };\n"
+        "    // city transit lines (laid now; electric trains later): kind 0 metro, 1 commuter, 2 streetcar\n"
+        "    struct Transit { const char* name; int kind; bool closed; int first, count; };\n"
+        "    inline constexpr Transit Transits[] = {\n" + ",\n".join(
+            '        {"%s", %d, %s, %d, %d}' % (x["name"], ["metro", "commuter", "streetcar"].index(x["kind"]),
+                                             "true" if x["closed"] else "false",
+                                             sum(len(y["points"]) for y in TRANSIT[:k]), len(x["points"]))
+            for k, x in enumerate(TRANSIT)) + "\n    };\n"
+        "    // bridges (over the river, and the transit lines over other tracks): line index, from, to (m along the line)\n"
+        "    struct Span { int line; double from, to; };\n"
+        "    inline constexpr Span SpurBridges[] = {\n" + ",\n".join(
+            "        {%d, %.1f, %.1f}" % (k, a, b) for k, x in enumerate(spur) for a, b in x.get("bridges", [])) + ("" if any(x.get("bridges") for x in spur) else "        {-1, 0, 0}") + "\n    };\n"
+        "    inline constexpr Span TransitBridges[] = {\n" + ",\n".join(
+            "        {%d, %.1f, %.1f}" % (k, a, b) for k, x in enumerate(TRANSIT) for a, b in x.get("bridges", [])) + ("" if any(x.get("bridges") for x in TRANSIT) else "        {-1, 0, 0}") + "\n    };\n"
+        f"    inline constexpr int TransitPointCount = {sum(len(x['points']) for x in TRANSIT)};\n"
+        "    inline constexpr double TransitPoints[TransitPointCount][3] = {\n" + ",\n".join(
+            "        {%.3f, %.3f, %.3f}" % tuple(q) for x in TRANSIT for q in x["points"]) + "\n    };\n"
         f"    inline constexpr int Count = {len(pts)};\n"
         "    inline constexpr double Points[Count][3] = {\n" + rows + "\n    };\n}\n")
 
@@ -287,10 +315,47 @@ def draw_map(pts, path):
     img.save(path)
 
 
+def above_floods(pts, names=None):
+    """The line raised above the design flood (Tools/flood_grade.py), never in a tunnel; and the stretches raised."""
+    import flood_grade as fg
+    import make_world as mw
+    if not (ROOT / "Assets/Textures/Grass/flood_map_lutrgba8.png").exists():
+        return pts, []
+    fl = fg.FloodLevel()
+    need = fl.floor(pts[:, :2], reach=1)
+    m = mw.Mountain(pts, terrain_z=pts[:, 2])
+    cover = m.natural(pts[:, :2]) - pts[:, 2]
+    need = np.where(cover > mw.TUNNEL_COVER * 0.5, -np.inf, need)        # in and by the tunnels the mountain's dry
+    seg = np.r_[np.hypot(*(pts[0, :2] - pts[-1, :2])), np.hypot(*np.diff(pts[:, :2], axis=0).T)]
+    pin = np.array([n == 'West valley yard' for n in names]) if names else None   # the west yard and engine terminal stay put (the lake's well below them)
+    z = fg.raise_to(pts[:, 2], need, seg, closed=True, pin=pin)
+    out = pts.copy()
+    out[:, 2] = z
+    raised, k = [], 0
+    d = z - pts[:, 2]
+    while k < len(d):
+        if d[k] <= 0.05:
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(d) and d[j + 1] > 0.05:
+            j += 1
+        raised.append((k * STEP, j * STEP, float(d[k:j + 1].max())))
+        k = j + 1
+    return out, raised
+
+
 if __name__ == "__main__":
     pts, names = layout()
+    terrain = pts.copy()
+    raised = []
+    if "--no-flood" not in sys.argv:
+        pts, raised = above_floods(pts, names)
+        for a, b, top in raised:
+            if top > 0.3:
+                print(f"raised above the floods: mile {a / 1609.344:.2f}-{b / 1609.344:.2f}, up to {top / 0.3048:.0f} ft")
     info = check(pts)
     print(json.dumps(info, indent=1))
-    write(pts, names, info)
+    write(pts, names, info, terrain)
     if "--map" in sys.argv:
         draw_map(pts, sys.argv[sys.argv.index("--map") + 1])

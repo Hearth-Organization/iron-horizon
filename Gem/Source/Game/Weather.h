@@ -15,7 +15,7 @@ namespace IronHorizon
     class Weather
     {
     public:
-        enum class Kind { Sunny, Cloudy, Fog, Rain, Storm, Snow, Count };
+        enum class Kind { Sunny, Cloudy, Fog, Rain, Storm, Snow, Blizzard, Count };
         static const char* Name(Kind kind);
         static bool Parse(const AZStd::string& text, Kind& kind);
 

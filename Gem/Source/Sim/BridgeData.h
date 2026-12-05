@@ -7,15 +7,23 @@ namespace IronHorizon::Sim::BridgeData
     struct Span { double from; int kind; double length; };
     struct Pier { double at; double rail; double ground; };   // rail top and ground heights, m
     struct Bridge { double from, to; int firstSpan, spans, firstPier, piers; };
-    inline constexpr int BridgeCount = 5;
-    inline constexpr Bridge Bridges[5] = {
-        {43903.42, 43976.58, 0, 2, 0, 1},
-        {45816.85, 45963.15, 2, 5, 1, 4},
-        {47983.42, 48056.58, 7, 2, 5, 1},
-        {49754.66, 49925.34, 9, 6, 6, 5},
-        {51022.46, 51217.54, 15, 7, 11, 6},
+    inline constexpr int BridgeCount = 6;
+    inline constexpr Bridge Bridges[6] = {
+        {38014.66, 38185.34, 0, 7, 0, 6},
+        {43903.42, 43976.58, 7, 2, 6, 1},
+        {45816.85, 45963.15, 9, 5, 7, 4},
+        {47983.42, 48056.58, 14, 2, 11, 1},
+        {49754.66, 49925.34, 16, 6, 12, 5},
+        {51022.46, 51217.54, 22, 7, 17, 6},
     };
-    inline constexpr Span Spans[22] = {
+    inline constexpr Span Spans[29] = {
+        {38014.66, 0, 24.384},
+        {38039.04, 0, 24.384},
+        {38063.42, 0, 24.384},
+        {38087.81, 0, 24.384},
+        {38112.19, 0, 24.384},
+        {38136.58, 0, 24.384},
+        {38160.96, 0, 24.384},
         {43903.42, 0, 24.384},
         {43927.81, 1, 48.768},
         {45816.85, 0, 24.384},
@@ -39,7 +47,13 @@ namespace IronHorizon::Sim::BridgeData
         {51168.77, 0, 24.384},
         {51193.15, 0, 24.384},
     };
-    inline constexpr Pier Piers[17] = {
+    inline constexpr Pier Piers[23] = {
+        {38039.04, 12.27, 3.25},
+        {38063.42, 11.78, 2.68},
+        {38087.81, 11.30, 2.15},
+        {38112.19, 10.82, 1.67},
+        {38136.58, 10.33, 1.23},
+        {38160.96, 9.84, 0.84},
         {43927.81, 44.18, 1.79},
         {45841.23, 46.42, 33.59},
         {45865.62, 46.32, 12.40},

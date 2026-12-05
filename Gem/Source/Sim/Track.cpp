@@ -132,6 +132,33 @@ namespace IronHorizon::Sim
             SpurState t;
             t.spec = spec;
             t.track = std::make_unique<TrackSpline>(spec.points, 0.25);
+            // where the switch is along the parent as this spline measures it (the tools measure along the points,
+            // a few metres different over a long line): the nearest point to the spur's first point near `from`
+            const TrackSpline* parent = spec.parent < 0 ? &m_main
+                                      : spec.parent < int(m_spurs.size()) ? m_spurs[spec.parent].track.get() : nullptr;
+            if (parent)
+            {
+                const Vec3 start = spec.points.front();
+                double best = spec.from, bestD = 1e18;
+                for (double d = spec.from - 80.0; d <= spec.from + 80.0; d += 0.5)
+                {
+                    const double q = parent->Closed() ? d : std::clamp(d, 0.0, parent->Length());
+                    const Vec3 p = parent->At(q).position;
+                    const double dd = (p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y);
+                    if (dd < bestD) { bestD = dd; best = q; }
+                }
+                for (double step = 0.25; step > 0.001; step *= 0.5)
+                {
+                    for (const double q : {best - step, best + step})
+                    {
+                        const double qq = parent->Closed() ? q : std::clamp(q, 0.0, parent->Length());
+                        const Vec3 p = parent->At(qq).position;
+                        const double dd = (p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y);
+                        if (dd < bestD) { bestD = dd; best = qq; }
+                    }
+                }
+                t.spec.from = best;
+            }
             m_spurs.push_back(std::move(t));
         }
         for (const SidingSpec& spec : sidings)
@@ -181,25 +208,36 @@ namespace IronHorizon::Sim
     {
         m_pieces.clear();
         double route = 0;
-        int spur = -1;
+        // the deepest lined spur; LineSpur keeps its whole chain lined and every other spur not
+        int leaf = -1;
         for (int k = 0; k < int(m_spurs.size()); ++k)
         {
-            if (m_spurs[k].lined) { spur = k; break; }
+            if (!m_spurs[k].lined) continue;
+            bool child = false;
+            for (int j = 0; j < int(m_spurs.size()); ++j) child = child || (m_spurs[j].lined && m_spurs[j].spec.parent == k);
+            if (!child) { leaf = k; break; }
         }
-        if (spur < 0)
+        if (leaf < 0)
         {
             AppendMain(route, 0.0, m_main.Length());
         }
         else
         {
-            const SpurState& s = m_spurs[spur];
-            if (s.lap && m_main.Closed()) AppendMain(route, 0.0, m_main.Length());
-            AppendMain(route, 0.0, s.spec.from);
-            m_pieces.push_back({s.track.get(), route, 0.0, s.track->Length(), -2 - spur});
-            route += s.track->Length();
+            std::vector<int> chain;
+            for (int k = leaf; k >= 0; k = m_spurs[k].spec.parent) chain.insert(chain.begin(), k);
+            const SpurState& root = m_spurs[chain.front()];
+            if (root.lap && m_main.Closed()) AppendMain(route, 0.0, m_main.Length());
+            AppendMain(route, 0.0, root.spec.from);
+            for (size_t n = 0; n < chain.size(); ++n)
+            {
+                const SpurState& s = m_spurs[chain[n]];
+                const double to = n + 1 < chain.size() ? std::clamp(m_spurs[chain[n + 1]].spec.from, 0.0, s.track->Length()) : s.track->Length();
+                m_pieces.push_back({s.track.get(), route, 0.0, to, -2 - chain[n]});
+                route += to;
+            }
         }
         m_length = route;
-        m_routeClosed = m_main.Closed() && spur < 0;
+        m_routeClosed = m_main.Closed() && leaf < 0;
     }
 
     TrackPoint TrackNetwork::At(double distance) const
@@ -234,7 +272,7 @@ namespace IronHorizon::Sim
         if (piece->siding <= -2)
         {
             place.spur = -2 - piece->siding;
-            place.main = m_spurs[place.spur].spec.from;
+            place.main = m_spurs[SpurRoot(place.spur)].spec.from;
         }
         else if (piece->siding < 0)
         {
@@ -278,10 +316,45 @@ namespace IronHorizon::Sim
     void TrackNetwork::LineSpur(int i, bool spur, bool lap)
     {
         if (i < 0 || i >= int(m_spurs.size())) return;
-        for (SpurState& s : m_spurs) s.lined = false;   // one spur at a time: lining one ends the route there
-        m_spurs[i].lined = spur;
-        m_spurs[i].lap = spur && lap;
+        if (spur)
+        {
+            // line it and its whole chain back to the main; every other spur goes back to normal
+            std::vector<bool> keep(m_spurs.size(), false);
+            for (int k = i; k >= 0; k = m_spurs[k].spec.parent) keep[k] = true;
+            for (int k = 0; k < int(m_spurs.size()); ++k) m_spurs[k].lined = keep[k];
+            const int root = SpurRoot(i);
+            if (root == i || !m_spurs[root].lap) m_spurs[root].lap = lap;
+        }
+        else
+        {
+            // it and everything beyond it go back to normal
+            for (int k = 0; k < int(m_spurs.size()); ++k)
+            {
+                for (int a = k; a >= 0; a = m_spurs[a].spec.parent)
+                {
+                    if (a == i) { m_spurs[k].lined = false; break; }
+                }
+            }
+            if (m_spurs[i].spec.parent < 0) m_spurs[i].lap = false;
+        }
         Rebuild();
+    }
+
+    int TrackNetwork::SpurRoot(int i) const
+    {
+        while (i >= 0 && m_spurs[i].spec.parent >= 0) i = m_spurs[i].spec.parent;
+        return i;
+    }
+
+    bool TrackNetwork::SpurReachable(int i) const
+    {
+        const int p = m_spurs[i].spec.parent;
+        if (p < 0) return true;
+        for (const Piece& piece : m_pieces)
+        {
+            if (piece.siding == -2 - p) return piece.to >= m_spurs[i].spec.from - 1e-6;
+        }
+        return false;
     }
 
     double TrackNetwork::SpurRouteFrom(int i) const
@@ -289,6 +362,15 @@ namespace IronHorizon::Sim
         for (const Piece& p : m_pieces)
         {
             if (p.siding == -2 - i) return p.routeStart;
+        }
+        const int parent = m_spurs[i].spec.parent;
+        if (parent >= 0)
+        {
+            for (const Piece& p : m_pieces)
+            {
+                if (p.siding == -2 - parent) return p.routeStart + m_spurs[i].spec.from;
+            }
+            return -1e12;   // not on the route now
         }
         double shift = 0;
         for (const SidingState& t : m_sidings)
@@ -300,7 +382,11 @@ namespace IronHorizon::Sim
 
     double TrackNetwork::SpurRouteTo(int i) const
     {
-        return SpurRouteFrom(i) + (m_spurs[i].lined ? m_spurs[i].track->Length() : 0.0);
+        for (const Piece& p : m_pieces)
+        {
+            if (p.siding == -2 - i) return p.routeStart + (p.to - p.from);
+        }
+        return SpurRouteFrom(i);
     }
 
     std::vector<SpurSpec> TestLineSpurs()
@@ -313,11 +399,36 @@ namespace IronHorizon::Sim
             spec.from = s.from;
             spec.number = s.number;
             spec.side = s.side;
+            spec.parent = s.parent;
+            spec.kind = s.kind;
             for (int k = 0; k < s.count; ++k)
             {
                 const auto& p = TestLineData::SpurPoints[s.first + k];
                 spec.points.push_back({p[0], p[1], p[2]});
             }
+            for (const auto& b : TestLineData::SpurBridges)
+                if (b.line == int(out.size())) spec.bridges.push_back({b.from, b.to});
+            out.push_back(spec);
+        }
+        return out;
+    }
+
+    std::vector<TransitSpec> TestLineTransit()
+    {
+        std::vector<TransitSpec> out;
+        for (const auto& t : TestLineData::Transits)
+        {
+            TransitSpec spec;
+            spec.name = t.name;
+            spec.kind = t.kind;
+            spec.closed = t.closed;
+            for (int k = 0; k < t.count; ++k)
+            {
+                const auto& p = TestLineData::TransitPoints[t.first + k];
+                spec.points.push_back({p[0], p[1], p[2]});
+            }
+            for (const auto& b : TestLineData::TransitBridges)
+                if (b.line == int(out.size())) spec.bridges.push_back({b.from, b.to});
             out.push_back(spec);
         }
         return out;

@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <vector>
+#include <utility>
 
 namespace IronHorizon::Sim
 {
@@ -87,10 +88,24 @@ namespace IronHorizon::Sim
     struct SpurSpec
     {
         const char* name = "";
-        double from = 0;             // the switch's points, on the main line, m
+        double from = 0;             // the switch's points, m along its parent (the main line, or another spur)
         int number = 10;             // its turnout's number
         double side = -1;            // 1: leaves to the left; -1: to the right
         std::vector<Vec3> points;
+        int parent = -1;             // -1: off the main line; else the spur it leaves (yard ladders, branches off branches)
+        int kind = 0;                // 0 freight, 1 yard, 2 industry, 3 town (what track it's laid as)
+        std::vector<std::pair<double, double>> bridges;   // spans carried on bridges (m along the spur)
+    };
+
+    // A city transit line (Dec 5: metro, commuter, streetcar): laid and graded now, not yet part of the network the
+    // trains run on (electric trains later).
+    struct TransitSpec
+    {
+        const char* name = "";
+        int kind = 0;                // 0 metro, 1 commuter, 2 streetcar
+        bool closed = false;         // a loop (the Lakeport Circle Line)
+        std::vector<Vec3> points;
+        std::vector<std::pair<double, double>> bridges;
     };
 
     // The line as a train sees it: the main line, and through each siding whose switches are lined for it. A
@@ -135,6 +150,10 @@ namespace IronHorizon::Sim
         // where spur i's switch is along the route as it is now, and where the spur ends (its switch, if not lined)
         double SpurRouteFrom(int i) const;
         double SpurRouteTo(int i) const;
+        // whether a train on the route can reach spur i's switch now (its parent spur is lined up to it)
+        bool SpurReachable(int i) const;
+        // the spur at the root of spur i's chain (the one off the main line)
+        int SpurRoot(int i) const;
 
     private:
         struct SidingState
@@ -188,6 +207,8 @@ namespace IronHorizon::Sim
     std::vector<SidingSpec> TestLineSidings();
     // ... and its spurs: the engine terminal's lead.
     std::vector<SpurSpec> TestLineSpurs();
+    // ... and its city transit lines.
+    std::vector<TransitSpec> TestLineTransit();
 
     // The first test line (Tools/make_line.py): about 24.5 miles up the side of a snowy mountain, through tunnels,
     // over the top and back down, at real scale; level yards at both ends, a 2% ruling grade, 300 m horseshoes.

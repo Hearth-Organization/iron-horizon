@@ -41,9 +41,17 @@ def line_points():
     return np.array(json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))["points"])
 
 
+def line_terrain_z(count):
+    """The line's heights as first laid out (before any raising above the floods), or None."""
+    data = json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))
+    tp = data.get("terrain_points")
+    return np.array(tp)[:, 2] if tp is not None and len(tp) == count else None
+
+
 def spur_points():
     """The dead-end tracks off the main (the engine terminal lead), each an array of (x, y, z) every 2 m."""
-    return [np.array(s["points"]) for s in json.load(open(ROOT / "Assets" / "Lines" / "mountain.json")).get("spurs", [])]
+    data = json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))
+    return [np.array(s["points"]) for s in data.get("spurs", []) + data.get("transit", [])]
 
 
 # ---------------------------------------------------------------- export helpers
@@ -317,11 +325,17 @@ class Mountain:
     # mountain till it runs out.
     CANYONS = [(2195, 42.0, 14.0, 2.2), (2295, 34.0, 32.0, 1.1), (2400, 48.0, 10.0, 3.0)]
 
-    def __init__(self, pts):
+    def __init__(self, pts, terrain_z=None):
         from scipy.interpolate import RBFInterpolator
         self.pts = pts
+        # The land is shaped round the line as it was first laid out (mountain.json's terrain_points): where the rails
+        # were later raised above the floods (Tools/flood_grade.py) the land stays where it was and the difference is
+        # the bank (or the bridge).
+        tz = terrain_z if terrain_z is not None else line_terrain_z(len(pts))
+        tz = np.asarray(pts)[:, 2] if tz is None else np.asarray(tz, float)
+        self.terrain_z = tz
         # on the valley floors the ground is just under the ballast; up the mountainside the line is cut into the slope
-        controls = [(p[0], p[1], p[2] + (-0.8 if p[2] < 8 else 2.0)) for p in pts[::10]]
+        controls = [(p[0], p[1], z + (-0.8 if z < 8 else 2.0)) for p, z in zip(pts[::10], tz[::10])]
         controls += self.PEAKS + self.VALLEYS
         c = np.array(controls, float)
         self.base = RBFInterpolator(c[:, :2], c[:, 2], kernel="thin_plate_spline", smoothing=2.0, degree=1)
@@ -348,7 +362,7 @@ class Mountain:
             across = np.array([d[1], -d[0]])       # the line's right
             if across[0] > 0:                      # point it west (downhill, to the valley)
                 across = -across
-            self.canyons.append((p[:2].copy(), across, p[2] - depth, half, wall, i))
+            self.canyons.append((p[:2].copy(), across, tz[i] - depth, half, wall, i))
         self.station = np.arange(len(self.dense)) * (STEP_M / 5)
 
     def gradient(self, x, y, h=20.0):
@@ -356,7 +370,9 @@ class Mountain:
         v = self.base(q)
         return np.array([(v[0] - v[1]) / (2 * h), (v[2] - v[3]) / (2 * h)])
 
-    def natural(self, P):
+    def natural(self, P, ledge=True):
+        """The mountain as it is. ledge=False: as if the railway had never been there, the mountainside's ridges and
+        gullies running right across where the line is (the water's own ways, for the culverts: make_flood_map.py)."""
         h = self.base(P)
         h = np.where(h < 0, h * 0.05, h)  # valley floors stay level
         dist, z, _ = self.nearest(P)
@@ -373,7 +389,7 @@ class Mountain:
             weight *= 0.48
         relief /= 1.87
         height_share = np.clip(h / 160.0 + 0.15, 0.08, 1.0)
-        fade = np.clip((dist - 22.0) / 260.0, 0, 1)
+        fade = np.clip((dist - 22.0) / 260.0, 0, 1) if ledge else np.ones(len(P))
         fade = fade * fade * (3 - 2 * fade)
         h = h + (relief - 0.32) * 300.0 * fade * height_share + relief * np.clip(dist - 300, 0, 2000) * 0.12 * height_share
         for sx, sy, height, up in self.spurs:
@@ -469,32 +485,50 @@ PADS = [(-7300.0, 5420.0, 100.0, -0.75)]   # cut into the foot of the hill south
 _SPURS = None
 
 
+def _spur_dense():
+    """Every spur's and transit line's centre every 0.5 m: (tree over x, y; z; True where the ground is left alone
+    under a bridge)."""
+    from scipy.spatial import cKDTree
+    data = json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))
+    xy, z, free = [], [], []
+    for item in data.get("spurs", []) + data.get("transit", []):
+        sp = np.array(item["points"])
+        seg = np.hypot(*np.diff(sp[:, :2], axis=0).T)
+        along = np.concatenate([[0], np.cumsum(seg)])
+        s = np.arange(0, along[-1], 0.5)
+        d = np.stack([np.interp(s, along, sp[:, k]) for k in range(3)], 1)
+        f = np.zeros(len(s), bool)
+        for a, b in item.get("bridges", []):
+            f |= (s >= a) & (s <= b)
+        xy.append(d[:, :2]); z.append(d[:, 2]); free.append(f)
+    xy, z, free = np.concatenate(xy), np.concatenate(z), np.concatenate(free)
+    return cKDTree(xy), z, free
+
+
 def spur_beds(P, h, main_dist):
-    """The spurs' roadbed (Tools/make_line.py spurs): the same ballast foot, shelf and cut or fill slopes as the main
-    line's, at the spur's own rail height, wherever a point is nearer the spur than the main."""
+    """Every spur's and transit line's roadbed (Tools/make_network.py): the same ballast foot, shelf and cut or fill
+    slopes as the main line's, at each line's own rail height, wherever a point is nearer it than the main; left as it
+    is under bridges (the river, the transit flyovers)."""
     global _SPURS
     if _SPURS is None:
-        from scipy.spatial import cKDTree
-        _SPURS = []
-        for sp in spur_points():
-            seg = np.hypot(*np.diff(sp[:, :2], axis=0).T)
-            along = np.concatenate([[0], np.cumsum(seg)])
-            s = np.arange(0, along[-1], 0.5)
-            dense = np.stack([np.interp(s, along, sp[:, k]) for k in range(3)], 1)
-            _SPURS.append((cKDTree(dense[:, :2]), dense))
+        _SPURS = _spur_dense()
+    tree, zs, free = _SPURS
     SHELF = 14.5
-    for tree, dense in _SPURS:
-        d, m = tree.query(P, distance_upper_bound=120.0)
-        near = np.isfinite(d) & (d < main_dist)
-        if not near.any():
-            continue
-        dn, zn, hn = d[near], dense[np.minimum(m[near], len(dense) - 1), 2], h[near]
-        formation = zn - FORMATION_DROP
-        shelf = formation - np.clip((dn - 3.3) / 4.0, 0, 1) * 0.25 - np.clip((5.0 - dn) / 1.8, 0, 1) * 0.4
-        cut = np.maximum(dn - SHELF, 0) * 1.6
-        fill = np.maximum(dn - SHELF, 0) * 0.6
-        h = h.copy()
-        h[near] = np.where(dn <= SHELF, shelf, shelf + np.clip(hn - shelf, -fill, cut))
+    d, m = tree.query(P, distance_upper_bound=120.0)
+    near = np.isfinite(d) & (d < main_dist)
+    if not near.any():
+        return h
+    m = np.minimum(m, len(zs) - 1)
+    near &= ~free[m]
+    if not near.any():
+        return h
+    dn, zn, hn = d[near], zs[m[near]], h[near]
+    formation = zn - FORMATION_DROP
+    shelf = formation - np.clip((dn - 3.3) / 4.0, 0, 1) * 0.25 - np.clip((5.0 - dn) / 1.8, 0, 1) * 0.4
+    cut = np.maximum(dn - SHELF, 0) * 1.6
+    fill = np.maximum(dn - SHELF, 0) * 0.6
+    h = h.copy()
+    h[near] = np.where(dn <= SHELF, shelf, shelf + np.clip(hn - shelf, -fill, cut))
     return h
 
 

@@ -56,6 +56,14 @@ WIND_GROUP = {
          "connection": {"type": "ShaderInput", "name": "m_grassLiveSize"}},
         {"name": "grassLiveOn", "displayName": "GPU grass live map on", "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0,
          "connection": {"type": "ShaderInput", "name": "m_grassLiveOn"}},
+        {"name": "waterKind", "displayName": "Water", "description": "Dec 5 (the owner: all water fluid and real): 1 run-off, floods and ponds (muddy), 2 the lake and its river (clear); 0 not water",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 2.0, "connection": {"type": "ShaderInput", "name": "m_waterKind"}},
+        {"name": "waterNormal", "displayName": "Water ripples", "description": "Tools/make_world.py water_normal: the bigger ripples",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_waterNormal"}},
+        {"name": "waterFine", "displayName": "Water fine ripples", "description": "Tools/make_world.py water_fine_normal: the small ripples",
+         "type": "Image", "connection": {"type": "ShaderInput", "name": "m_waterFine"}},
+        {"name": "waterIce", "displayName": "Water ice", "description": "Set by the game (Dec 5): 0 open water, 1 the ponds, floods and slow streams frozen over (fast water freezes last)",
+         "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_waterIce"}},
         {"name": "snowShell", "displayName": "Snow shell", "description": "1: this is the snow layer (a flat grid stood on the ground and lifted by the snow's depth)",
          "type": "Float", "defaultValue": 0.0, "min": 0.0, "max": 1.0, "connection": {"type": "ShaderInput", "name": "m_snowShell"}},
         {"name": "snowDepth", "displayName": "Snow depth", "description": "Set by the game: metres of snow lying",
@@ -189,9 +197,131 @@ void IH_SnowCover(inout Surface surface, const MaterialParameters params)
     surface.CalculateRoughnessA();
 }
 
+// ---- water (Dec 5, the owner: "ALL water in the game needs to be Fluid and Look like real water") ----
+float2 IH_RippleAt(const MaterialParameters params, bool fine, float2 uv)
+{
+    float3 n = fine ? GetMaterialTexture(params.m_waterFine).Sample(GetMaterialTextureSampler(), uv).rgb
+                    : GetMaterialTexture(params.m_waterNormal).Sample(GetMaterialTextureSampler(), uv).rgb;
+    return n.xy * 2.0 - 1.0;
+}
+
+// ripples carried along with the water (a flow map: two copies half a cycle apart, each drifting with the current,
+// cross-faded so neither is ever dragged out long), the big ones and the small ones crossing at an angle
+float2 IH_FlowRipples(const MaterialParameters params, bool fine, float2 p, float2 dir, float speed, float scale, float t)
+{
+    const float cycle = fine ? 2.5 : 4.0;
+    float ph0 = frac(t / cycle);
+    float ph1 = frac(t / cycle + 0.5);
+    float w1 = abs(ph0 - 0.5) * 2.0;
+    float2 uv = p / scale;
+    float2 run = dir * speed * cycle / scale;
+    float2 a = IH_RippleAt(params, fine, uv - run * ph0);
+    float2 b = IH_RippleAt(params, fine, uv - run * ph1 + float2(0.37, 0.61));
+    return lerp(a, b, w1);
+}
+
+void IH_Water(inout Surface surface, const MaterialParameters params)
+{
+    float3 p = surface.position;
+    float t = SceneSrg::m_time;
+    bool lake = params.m_waterKind > 1.5;
+    float ground, grow, mown;
+    IH_GrassMap(p.xy, params, ground, grow, mown);
+    float depth = max(p.z - ground, 0.0);
+    // which way it runs: downhill along the ground under it; still water drifts with the wind
+    float gx0, gx1, gy0, gy1, g2, m2;
+    IH_GrassMap(p.xy + float2(6.0, 0.0), params, gx1, g2, m2);
+    IH_GrassMap(p.xy - float2(6.0, 0.0), params, gx0, g2, m2);
+    IH_GrassMap(p.xy + float2(0.0, 6.0), params, gy1, g2, m2);
+    IH_GrassMap(p.xy - float2(0.0, 6.0), params, gy0, g2, m2);
+    float2 grad = float2(gx1 - gx0, gy1 - gy0) / 12.0;
+    float slope = length(grad);
+    float2 wind = length(params.m_windDirection) > 0.01 ? normalize(params.m_windDirection) : float2(0.8, 0.6);
+    bool running = !lake && slope > 0.003;
+    float2 dir = running ? -grad / slope : wind;
+    float speed = running ? clamp(slope * 30.0, 0.15, 2.2) : 0.05 + 0.12 * params.m_windStrength;
+    float2 side = float2(-dir.y, dir.x);
+    float2 big = IH_FlowRipples(params, false, p.xy, dir, speed, lake ? 14.0 : 7.0, t);
+    float2 small = IH_FlowRipples(params, true, p.xy + side * 3.0, normalize(dir + side * 0.6), speed * 1.4, lake ? 3.2 : 1.8, t);
+    float rough = running ? 0.35 + saturate(slope * 8.0) * 0.6 : 0.25 + 0.35 * params.m_windStrength;
+    float2 n = big * 0.6 * rough + small * 0.45 * rough;
+    // rain on the water: rings spreading from each drop
+    if (params.m_wetness > 0.05)
+    {
+        for (int k = 0; k < 2; ++k)
+        {
+            float cellSize = k == 0 ? 0.7 : 0.45;
+            float2 q = p.xy / cellSize + float2(k * 0.5, k * 0.25);
+            float2 c = floor(q);
+            float2 f = frac(q) - 0.5;
+            float h = IH_Hash(c + k * 13.0);
+            float life = frac(t * 1.1 + h);
+            float2 at = (float2(IH_Hash(c + 1.7), IH_Hash(c + 5.3)) - 0.5) * 0.5;
+            float2 v = f - at;
+            float r = length(v);
+            float ring = exp(-pow((r - life * 0.45) * 28.0, 2.0)) * (1.0 - life);
+            n += (v / max(r, 1e-3)) * ring * 0.9 * saturate(params.m_wetness * 1.5);
+        }
+    }
+    float3 N = normalize(float3(n, 1.0));
+    surface.normal = real3(N);
+    // its colour: run-off and floods carry mud; the lake is clear and green-blue, darker the deeper
+    float3 shallowCol = lake ? float3(0.06, 0.12, 0.11) : float3(0.20, 0.16, 0.10);
+    float3 deepCol = lake ? float3(0.008, 0.028, 0.035) : float3(0.085, 0.065, 0.04);
+    // Beer-Lambert: light through the water dies off exponentially with depth, red first in clear water; muddy water
+    // in a few inches. What gets through shows the ground, rails and ties under it; the rest is the water's own colour.
+    float3 sigma = lake ? float3(0.55, 0.16, 0.10) : float3(5.5, 6.0, 7.0);    // per metre
+    float3 through = exp(-sigma * depth);
+    float hide = 1.0 - dot(through, float3(0.3, 0.45, 0.25));
+    float3 col = lerp(shallowCol, deepCol, saturate(hide * 1.15));
+    float alpha = 0.06 + 0.88 * hide;
+    // more reflection at a low angle (Fresnel), so the far water mirrors the sky and hills
+    float3 V = normalize(ViewSrg::m_worldPosition - p);
+    float fres = pow(1.0 - saturate(dot(N, V)), 5.0);
+    alpha = saturate(alpha + fres * 0.7);
+    // foam: a broken line along the shore, and white water where it runs fast
+    float churn = 0.5 + 0.5 * sin(dot(p.xy, side) * 2.3 + sin(dot(p.xy, dir) * 0.9 - t * speed * 2.0) * 2.5)
+                * sin(dot(p.xy, dir) * 3.1 - t * speed * 3.0);
+    float foam = saturate((0.07 - depth) / 0.07) * churn * 0.8;
+    if (running) foam = max(foam, saturate(slope * 7.0 - 0.35) * churn);
+    col = lerp(col, float3(0.78, 0.78, 0.74), foam);
+    alpha = max(alpha, foam * 0.9);
+    // the edge itself melts into the ground (no hard rim where the water stops)
+    alpha *= saturate(depth / 0.025 + foam);
+    float roughW = lerp(0.035, 0.45, foam);
+    // ice (Dec 5, the owner: "see if water freezing ... is in yet"): below freezing the still water skins over first
+    // (puddles and ponds before the lake, which has its own ice), the floods next, running water last and the fast
+    // riffles not at all; the ice is flat and grey-blue, cracked, see-through where it's thin, and white once snow
+    // lies on it
+    if (!lake && params.m_waterIce > 0.001)
+    {
+        float ice = saturate(params.m_waterIce * 1.5 - (running ? 0.35 + saturate(slope * 9.0) : 0.0));
+        float crack = abs(sin(dot(p.xy, float2(1.7, 2.9)) + sin(p.y * 0.8) * 2.0) * sin(dot(p.xy, float2(-2.3, 1.1)) * 1.3));
+        crack = saturate((0.06 - crack) / 0.06);
+        float3 iceN = normalize(float3(n * 0.08, 1.0));
+        N = normalize(lerp(N, iceN, ice));
+        surface.normal = real3(N);
+        float3 iceCol = lerp(float3(0.30, 0.36, 0.40), float3(0.62, 0.70, 0.74), saturate(depth * 2.0)) * (1.0 - crack * 0.25);
+        float snowOn = saturate(params.m_snowDepth * 30.0) * ice;
+        iceCol = lerp(iceCol, float3(0.92, 0.94, 0.97), snowOn);
+        col = lerp(col, iceCol, ice);
+        alpha = lerp(alpha, lerp(0.55 + 0.4 * saturate(depth * 4.0), 1.0, snowOn), ice);
+        roughW = lerp(roughW, lerp(0.10 + crack * 0.3, 0.75, snowOn), ice);
+    }
+    surface.SetAlbedoAndSpecularF0(real3(col), real(0.25), real(0.0));
+    surface.roughnessLinear = real(roughW);
+    surface.CalculateRoughnessA();
+    surface.alpha = real(alpha);
+}
+
 Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params, float4 uvDxDy, bool customDerivatives)
 {
     Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params, uvDxDy, customDerivatives);
+    if (params.m_waterKind > 0.5)
+    {
+        IH_Water(surface, params);
+        return surface;
+    }
     IH_GroundBlend(surface, SV, params);
     IH_SnowCover(surface, params);
     return surface;
@@ -200,6 +330,11 @@ Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryDa
 Surface EvaluateSurface_IHGround(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
 {
     Surface surface = EvaluateSurface_EnhancedPBR(IN, SV, geoData, params);
+    if (params.m_waterKind > 0.5)
+    {
+        IH_Water(surface, params);
+        return surface;
+    }
     IH_GroundBlend(surface, SV, params);
     IH_SnowCover(surface, params);
     return surface;

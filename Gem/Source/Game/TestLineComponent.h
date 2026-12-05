@@ -194,6 +194,9 @@ namespace IronHorizon
         AZStd::unique_ptr<Forest> m_forest;      // the mountain line's forests, streamed round the camera
         AZStd::unique_ptr<GroundPatch> m_patch;  // the real-ground test patch (ih_ground), when it's out
         // the railway: both directions' signals, the single-track stretches, meets at the sidings
+        // the city transit lines (Dec 5): laid and drawn; not yet in the network the trains run on
+        struct TransitLine { Sim::TransitSpec spec; AZStd::shared_ptr<Sim::TrackSpline> track; };
+        AZStd::vector<TransitLine> m_transit;
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
         AZStd::unique_ptr<Sim::Railway> m_railway;
         int m_playerMove = -1, m_aiMove = -1;
@@ -261,6 +264,8 @@ namespace IronHorizon
         void UpdatePoints(float dt);
         AZStd::vector<TrackPiece> m_trackQueue;
         struct TrackRender;                          // the renderer's side (TestLineComponent.cpp: Atom headers live there)
+        void StreamTrack();                          // the plain track pieces near the camera drawn, far ones given back
+        AZ::Vector3 m_streamCamera = AZ::Vector3::CreateZero();
         AZStd::shared_ptr<TrackRender> m_trackRender;
         float m_spikeMs = 0.0f;                                  // ih_spikes
         int m_gpuFrames = 0, m_gpuSeen = 0;                      // ih_gpu

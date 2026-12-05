@@ -2304,8 +2304,11 @@ namespace IronHorizon
         // the water's level, when it's changed by more than a quarter inch
         UpdatePondImage();
         if (std::fabs(m_flood - m_floodSent) > 0.003f || std::fabs(m_floodRiver - m_riverSent) > 0.0005f || std::fabs(m_lakeRise - m_lakeSent) > 0.006f ||
-            std::fabs(m_baseflow - m_baseflowSent) > 0.01f)
+            std::fabs(m_baseflow - m_baseflowSent) > 0.01f || std::fabs(m_waterIce - m_iceSent) > 0.01f)
         {
+            const auto ice = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.waterIce"));
+            if (ice.IsValid()) m_floodMaterial->SetPropertyValue(ice, m_waterIce);
+            m_iceSent = m_waterIce;
             const auto base = m_floodMaterial->FindPropertyIndex(AZ::Name("wind.baseflow"));
             if (base.IsValid()) m_floodMaterial->SetPropertyValue(base, m_baseflow);
             m_baseflowSent = m_baseflow;

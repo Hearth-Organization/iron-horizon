@@ -48,9 +48,36 @@ inside = lake_shore(np.stack([X.ravel(), Y.ravel()], 1)).reshape(N, N)
 lake = (inside > -80) & (dem < LAKE_LEVEL + 0.6)   # where the lake's own water mesh lies
 dem = np.where(lake, LAKE_LEVEL, dem)
 near_lake = (inside > -400) & (dem < LAKE_LEVEL + 20)
+# Culverts (Dec 5, the owner: "Have a huge flooding issue ... need to fix draining"): a real railroad puts a culvert
+# under the line at every gully and ditches that turn out every few hundred feet, so the slope's water crosses under
+# the track and follows the land's own streams. Without them the level shelf the line is cut into caught the whole
+# mountainside's run-off and the model made a river of the ditch (the line flooded 17-26 ft on the mountain). So the
+# water's way is worked out on the land as it lies (the natural ground in a corridor along every track, blended out
+# to the finished ground), and how deep it stands is measured against the finished ground.
+line_json = json.load(open(ROOT / "Assets/Lines/mountain.json"))
+from make_world import Mountain
+from scipy.spatial import cKDTree as _KD
+_tr = [np.array(line_json["points"])[:, :2]] + [np.array(s_["points"])[:, :2] for s_ in line_json.get("spurs", []) + line_json.get("transit", [])]
+_dense = []
+for t_ in _tr:
+    seg_ = np.hypot(*np.diff(t_, axis=0).T); al_ = np.r_[0, np.cumsum(seg_)]
+    st_ = np.arange(0, al_[-1] + 0.1, 4.0)
+    _dense.append(np.c_[np.interp(st_, al_, t_[:, 0]), np.interp(st_, al_, t_[:, 1])])
+_dense = np.concatenate(_dense)
+CORRIDOR, BLEND = 30.0, 16.0
+_d, _ = _KD(_dense).query(np.stack([X.ravel(), Y.ravel()], 1), distance_upper_bound=CORRIDOR + BLEND)
+_d = _d.reshape(N, N)
+_near = np.isfinite(_d) & ~lake
+_mtn = Mountain(np.array(line_json["points"]))
+_nat = _mtn.natural(np.stack([X[_near], Y[_near]], 1))
+_nat = np.where(lake_shore(np.stack([X[_near], Y[_near]], 1)) > 0, np.minimum(_nat, LAKE_LEVEL), _nat)
+_w = np.clip((CORRIDOR + BLEND - _d[_near]) / BLEND, 0, 1)
+hdem = dem.copy()
+hdem[_near] = dem[_near] + (_nat - dem[_near]) * _w
+print("culvert corridor cells:", int(_near.sum()), "mean lowered/raised", round(float((hdem - dem)[_near].mean()), 2), "m", flush=True)
 # pysheds wants rows north to south
 vf = ViewFinder(affine=Affine(cell, 0, ox, 0, -cell, oy + N * cell), shape=dem.shape, nodata=np.nan)
-r = Raster(dem[::-1].copy(), viewfinder=vf)
+r = Raster(hdem[::-1].copy(), viewfinder=vf)
 grid = Grid(viewfinder=vf)
 pits = grid.fill_pits(r)
 filled = grid.fill_depressions(pits)
@@ -60,15 +87,29 @@ acc = grid.accumulation(fdir)
 streams = acc > 1500          # about 6.6 acres draining to it: a gully that runs in rain
 hand = np.asarray(grid.compute_hand(fdir, r, streams), dtype=np.float64)
 hand = np.nan_to_num(hand, nan=48.0)
-height = np.clip(hand, 0.0, 48.0)
+height = np.clip(hand, 0.0, 48.0)   # above the stream on the land's own drainage
 acc = np.asarray(acc, dtype=np.float64)
 # the water's rise along a valley follows the size of the ground draining to it, spread over its floodplain
 big = maximum_filter(np.log10(acc + 1.0), size=31)
 big = gaussian_filter(big, 6.0)
 gain = np.clip((big - np.log10(1500)) / (np.log10(acc.max()) - np.log10(1500)), 0.0, 1.0)
 filled = np.asarray(filled, dtype=np.float64)
+# Steep water runs fast and shallow (Dec 5, realism: Manning's equation, depth ~ slope^-0.3 for the same flow): a
+# flood stands deep in a flat valley, but a channel down a 2% mountainside carries the same water at a third the depth.
+# The game's rise is 1 + 35 g^1.5; its part above 1 is scaled by (S0 / slope)^0.3 (the valley's slope over ~100 m,
+# S0 a flat valley floor's), and g given back accordingly, so the shader and the train read the same water.
+_sl = gaussian_filter(filled, 5.0)
+_gy, _gx = np.gradient(_sl, cell)
+slope = np.maximum(np.hypot(_gx, _gy), 1e-4)
+S0 = 0.0012
+_m = np.clip((S0 / slope) ** 0.3, 0.2, 1.0)
+gain = ((35.0 * gain ** 1.5 * _m) / 35.0) ** (2.0 / 3.0)
 
 height = height[::-1]; gain = gain[::-1]; acc = acc[::-1]; filled = filled[::-1]   # back to south to north
+# against the finished ground: a bank stands higher than the land's own drainage. A cut doesn't stand lower: its ditches
+# carry what runs into it out to the cut's ends, so in a cut the water's measured from the land as it was (Dec 5: the
+# gullies down the mountainside over the deep cuts read as water standing 100 ft over the rails)
+height = np.clip(height + np.maximum(dem - hdem, 0.0), -16.0, 48.0)
 height = np.where(near_lake, dem - LAKE_LEVEL, height)    # round the lake: how high above the lake's water
 height = np.where(lake, 48.0, height)                     # the lake itself: its own mesh draws that water
 i0 = int(round((gm["min"][0] - ox) / cell)); j0 = int(round((gm["min"][1] - oy) / cell))
@@ -89,7 +130,7 @@ out[..., 3] = np.where(near_lake[j0:j0 + h, i0:i0 + w], 0, 255)
 from scipy import ndimage
 from scipy.spatial import cKDTree
 import re
-depth = filled - dem
+depth = filled - hdem
 mask = (depth > 0.02) & ~lake & ~near_lake
 labels, n = ndimage.label(mask)
 idx = np.arange(1, n + 1)
@@ -118,7 +159,7 @@ ids[kept] = np.arange(1, len(kept) + 1)
 B = ids[labels]                                         # 0: no pond; else the basin's number
 # per basin: its brim, its bottom, how much ground drains into it, and its water's area and volume at 17 levels
 order = np.argsort(B[B > 0], kind="stable")
-cells_b = B[B > 0][order]; dem_b = dem[B > 0][order]; acc_b = acc[B > 0][order]; brim_b = filled[B > 0][order]
+cells_b = B[B > 0][order]; dem_b = hdem[B > 0][order]; acc_b = acc[B > 0][order]; brim_b = filled[B > 0][order]
 starts = np.searchsorted(cells_b, np.arange(1, len(kept) + 1))
 ends = np.searchsorted(cells_b, np.arange(1, len(kept) + 1), side="right")
 LEVELS = 17
@@ -143,13 +184,13 @@ Bw = B[j0:j0 + h, i0:i0 + w].astype(np.uint32)
 bmap = np.zeros((h, w, 4), np.uint8)
 bmap[..., 0] = Bw >> 8; bmap[..., 1] = Bw & 255; bmap[..., 3] = 255
 with open(ROOT / "Assets/Textures/Grass/pond_map_lutrgba8.png", "wb") as f:
-    png.Writer(w, h, bitdepth=8, greyscale=False, alpha=True, compression=9).write(f, bmap.reshape(h, w * 4))
+    Image.fromarray(np.ascontiguousarray(bmap, dtype=np.uint8), 'RGBA').save(f, 'PNG', compress_level=9)   # adaptive row filters: a third smaller than pypng's unfiltered rows (Dec 5: under the 25 MB a file can be sent to the PC)
 vols = np.array([r[4][-1] for r in rec])
 print("ponds:", len(rec), "hollows (", len(by_track), "by the line drained by culverts); total brim-full volume",
       round(vols.sum() / 1233.5), "acre-ft; biggest", round(vols.max() / 1233.5), "acre-ft; ids up to 65535:", len(rec) < 65536)
 dst = ROOT / "Assets/Textures/Grass/flood_map_lutrgba8.png"
 with open(dst, "wb") as f:
-    png.Writer(w, h, bitdepth=8, greyscale=False, alpha=True, compression=9).write(f, out.reshape(h, w * 4))
+    Image.fromarray(np.ascontiguousarray(out, dtype=np.uint8), 'RGBA').save(f, 'PNG', compress_level=9)   # adaptive row filters: a third smaller than pypng's unfiltered rows (Dec 5: under the 25 MB a file can be sent to the PC)
 print(dst, w, h, dst.stat().st_size // 1024, "KB",
       "share under water at 1 ft / 3 ft / 10 ft of stage:",
       [round(float((E < s * (1.0 + 5.0 * G)).mean()), 3) for s in (0.3, 0.9, 3.0)])   # the shader's stage: level x (1 + 5 x drainage)

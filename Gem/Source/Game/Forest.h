@@ -215,7 +215,7 @@ namespace IronHorizon
         //! what it did since last asked (ih_spikes: what was going on in a slow frame)
         AZStd::string FrameEvents();
         void SetTrain(const AZ::Vector4& line, float speed) { m_trainLine = line; m_trainSpeed = speed; }
-        void SetWater(float flood, float river, float lake, float baseflow) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; m_baseflow = baseflow; }
+        void SetWater(float flood, float river, float lake, float baseflow, float ice = 0.0f) { m_flood = flood; m_floodRiver = river; m_lakeRise = lake; m_baseflow = baseflow; m_waterIce = ice; }
     private:
         // the flood water: 76.8 m tiles of grid the wind type's flood branch raises to the water's level where the
         // ground is lower (Tools/make_flood_map.py), laid out to 350 m while there's run-off or the lake is up
@@ -225,6 +225,7 @@ namespace IronHorizon
         AZ::Data::Instance<AZ::RPI::Material> m_floodMaterial;
         AZStd::unordered_map<int64_t, MeshHandle> m_floodTiles;
         AZStd::vector<MeshHandle> m_floodPool;
+        float m_waterIce = 0.0f, m_iceSent = -1.0f;
         float m_baseflow = 0.6f, m_baseflowSent = -1.0f, m_flood = 0.0f, m_floodRiver = 0.0f, m_riverSent = -1.0f, m_lakeRise = 0.0f, m_floodSent = -1.0f, m_lakeSent = -1e9f, m_floodReach = 350.0f;
         // the ponds: each hollow's water level, sent to the flood water as a small float texture (texel = hollow number)
         Sim::Ponds m_ponds;

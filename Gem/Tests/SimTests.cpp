@@ -84,7 +84,7 @@ int main()
     // ---- The engine terminal's lead: a spur off the main (Dec 5) ----
     {
         TrackNetwork net(TestLinePoints(), TestLineSidings(), TestLineSpurs());
-        Check(net.SpurCount() == 1, "the line has its spur to the engine terminal");
+        Check(net.SpurCount() > 40 && std::string(net.Spur(0).name) == "Engine terminal lead", "the line has its spurs, the engine terminal lead first", net.SpurCount());
         const double loopLength = net.Length();
         const SpurSpec& sp = net.Spur(0);
         const double spurLen = net.SpurTrack(0).Length();
@@ -120,10 +120,47 @@ int main()
         Check(net.RouteClosed() && std::fabs(net.Length() - loopLength) < 1e-6, "back to the main: the loop again");
     }
 
+    // ---- Branches off branches (Dec 5: every planned line) ----
+    {
+        TrackNetwork net(TestLinePoints(), TestLineSidings(), TestLineSpurs());
+        int branch = -1, docks = -1, bowl = -1;
+        for (int i = 0; i < net.SpurCount(); ++i)
+        {
+            const std::string n = net.Spur(i).name;
+            if (n == "Lakeport branch") branch = i;
+            if (n == "Lakeport docks") docks = i;
+            if (n == "Redrock bowl 2") bowl = i;
+        }
+        Check(branch >= 0 && docks >= 0 && net.Spur(docks).parent == branch, "the docks track leaves the Lakeport branch");
+        bool chained = true, apart = true;
+        for (int i = 0; i < net.SpurCount(); ++i)
+        {
+            const SpurSpec& sp = net.Spur(i);
+            const Vec3 a = net.SpurTrack(i).At(0).position;
+            const Vec3 b = sp.parent < 0 ? net.Main().At(sp.from).position : net.SpurTrack(sp.parent).At(sp.from).position;
+            chained = chained && (sp.parent < i);
+            apart = apart && (a - b).Length() < 0.6;
+        }
+        Check(chained && apart, "every spur starts on its parent, at its switch");
+        Check(!net.SpurReachable(docks), "the docks switch can't be reached with the branch lined for the main");
+        net.LineSpur(docks, true);
+        Check(net.SpurLined(branch) && net.SpurLined(docks), "lining the docks lines the branch up to it");
+        const double want = net.Spur(branch).from + net.Spur(docks).from + net.SpurTrack(docks).Length();
+        Check(std::fabs(net.Length() - want) < 1.0, "the route runs the main, the branch to the docks switch, then the docks (m)", net.Length());
+        const Vec3 a = net.At(net.SpurRouteFrom(docks) - 0.01).position, b = net.At(net.SpurRouteFrom(docks) + 0.01).position;
+        Check((a - b).Length() < 0.1 && net.Locate(net.Length() - 5).spur == docks, "no jump at the docks switch; the route knows it's on the docks");
+        net.LineSpur(branch, false);
+        Check(!net.SpurLined(docks) && net.RouteClosed(), "the branch back to the main puts the docks back too");
+        net.LineSpur(bowl, true);
+        int depth = 0;
+        for (int k = bowl; k >= 0; k = net.Spur(k).parent) ++depth;
+        Check(depth == 3 && net.Locate(net.Length() - 5).spur == bowl, "a bowl track three switches deep: hump lead, group lead, track", depth);
+    }
+
     // ---- Sidings and switches ----
     {
         TrackNetwork net(TestLinePoints(), TestLineSidings());
-        Check(net.SidingCount() == 3, "the line has its three sidings (summit, foothills, west yard)");
+        Check(net.SidingCount() == 8, "the line has its eight sidings (summit, foothills, west yard, four more, the valley second main)", net.SidingCount());
         const double mainLength = net.Length();
         const SidingSpec top = net.Siding(0);
         Check(top.to - top.from > 1000, "the summit siding holds a long train (m)", top.to - top.from);

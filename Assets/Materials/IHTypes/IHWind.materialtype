@@ -303,6 +303,52 @@
                         }
                     },
                     {
+                        "name": "waterKind",
+                        "displayName": "Water",
+                        "description": "Dec 5 (the owner: all water fluid and real): 1 run-off, floods and ponds (muddy), 2 the lake and its river (clear); 0 not water",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 2.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_waterKind"
+                        }
+                    },
+                    {
+                        "name": "waterNormal",
+                        "displayName": "Water ripples",
+                        "description": "Tools/make_world.py water_normal: the bigger ripples",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_waterNormal"
+                        }
+                    },
+                    {
+                        "name": "waterFine",
+                        "displayName": "Water fine ripples",
+                        "description": "Tools/make_world.py water_fine_normal: the small ripples",
+                        "type": "Image",
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_waterFine"
+                        }
+                    },
+                    {
+                        "name": "waterIce",
+                        "displayName": "Water ice",
+                        "description": "Set by the game (Dec 5): 0 open water, 1 the ponds, floods and slow streams frozen over (fast water freezes last)",
+                        "type": "Float",
+                        "defaultValue": 0.0,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_waterIce"
+                        }
+                    },
+                    {
                         "name": "snowShell",
                         "displayName": "Snow shell",
                         "description": "1: this is the snow layer (a flat grid stood on the ground and lifted by the snow's depth)",

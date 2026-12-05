@@ -43,10 +43,8 @@ for name, a, b, off in re.findall(r'\{"([^"]+)", ([\d.]+), ([\d.]+), (-?[\d.]+)\
     x = np.interp(s, along, pts[:, 0]); y = np.interp(s, along, pts[:, 1])
     dx = np.gradient(x); dy = np.gradient(y); l = np.hypot(dx, dy) + 1e-9
     side.append(np.stack([x - dy / l * off, y + dx / l * off], 1))   # left of the way the line runs (+ offset)
-if len(spur_pts):                                                    # the spur, a point every metre
-    sl = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(spur_pts, axis=0).T))])
-    ss = np.arange(0, sl[-1], 1.0)
-    side.append(np.stack([np.interp(ss, sl, spur_pts[:, 0]), np.interp(ss, sl, spur_pts[:, 1])], 1))
+if len(spur_pts):                                  # the spurs and transit lines (points every 2 m, kept as points)
+    side.append(spur_pts)
 track = np.concatenate([line] + side)
 tree = cKDTree(track)
 
@@ -54,6 +52,7 @@ margin = 700.0
 x0, y0 = track.min(0) - margin; x1, y1 = track.max(0) + margin
 i0, j0 = int((x0 - ox) / cell), int((y0 - oy) / cell)
 i1, j1 = int(np.ceil((x1 - ox) / cell)), int(np.ceil((y1 - oy) / cell))
+i0, j0 = max(i0, 0), max(j0, 0); i1, j1 = min(i1, N), min(j1, N)   # never past the terrain's edge (Dec 5: the transit reached within 700 m of it)
 w, h = i1 - i0, j1 - j0
 cx = ox + (np.arange(i0, i1) + 0.5) * cell; cy = oy + (np.arange(j0, j1) + 0.5) * cell
 X, Y = np.meshgrid(cx, cy)
@@ -86,8 +85,20 @@ if old16.exists():
     old16.unlink()
 dst = ROOT / "Assets/Textures/Grass/grass_map_lutrgba8.png"
 with open(dst, "wb") as f:
-    png.Writer(w, h, bitdepth=8, greyscale=False, alpha=True, compression=9).write(f, out.reshape(h, w * 4))
+    Image.fromarray(np.ascontiguousarray(out, dtype=np.uint8), 'RGBA').save(f, 'PNG', compress_level=9)   # adaptive row filters: a third smaller than pypng's unfiltered rows (Dec 5: under the 25 MB a file can be sent to the PC)
 info = {"min": [ox + i0 * cell, oy + j0 * cell], "size": [w * cell, h * cell], "pixels": [w, h],
         "height_min": zmin, "height_max": zmax, "rows": "south to north (v grows with y)"}
 json.dump(info, open(ROOT / "Assets/World/grass_map.json", "w"), indent=1)
 print(dst, w, h, dst.stat().st_size // 1024, "KB", info)
+
+# Every material that reads this map carries where it lies (Dec 5: the map grew with the transit lines and the grass,
+# flood water and lake read their heights from the wrong spot, grass floating in the air): set them here, every time.
+import glob as _glob
+for _f in _glob.glob(str(ROOT / "Assets/Materials/*.material")):
+    _d = json.load(open(_f)); _pv = _d.get("propertyValues", {})
+    if "wind.grassMapMin" not in _pv:
+        continue
+    _pv["wind.grassMapMin"] = info["min"]; _pv["wind.grassMapSize"] = info["size"]
+    if "wind.grassHeights" in _pv:
+        _pv["wind.grassHeights"] = [info["height_min"], info["height_max"]]
+    json.dump(_d, open(_f, "w"), indent=4)

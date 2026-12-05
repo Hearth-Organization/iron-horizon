@@ -24,6 +24,7 @@ namespace IronHorizon
             case Weather::Kind::Rain: return 7.0f;
             case Weather::Kind::Storm: return 15.5f;
             case Weather::Kind::Snow: return 8.0f;
+            case Weather::Kind::Blizzard: return 17.0f;   // a winter storm: ~38 mph, gusting past 50
             default: return 3.0f;
             }
         }
@@ -36,6 +37,9 @@ namespace IronHorizon
             case Weather::Kind::Rain: return {0.85f, 0.15f, 0.45f, 0.0f};
             case Weather::Kind::Storm: return {1.0f, 0.3f, 1.0f, 0.0f};
             case Weather::Kind::Snow: return {0.9f, 0.25f, 0.0f, 0.8f};
+            // a winter storm (Dec 5, the owner: "turn it into a winter storm"): the heaviest snow, blowing, the far
+            // side of a valley gone white
+            case Weather::Kind::Blizzard: return {1.0f, 0.7f, 0.0f, 1.0f};
             default: return {0.0f, 0.0f, 0.0f, 0.0f};
             }
         }
@@ -50,7 +54,7 @@ namespace IronHorizon
 
     const char* Weather::Name(Kind kind)
     {
-        static const char* names[] = {"sunny", "cloudy", "fog", "rain", "storm", "snow"};
+        static const char* names[] = {"sunny", "cloudy", "fog", "rain", "storm", "snow", "blizzard"};
         return names[int(kind) < int(Kind::Count) ? int(kind) : 0];
     }
 
@@ -63,6 +67,7 @@ namespace IronHorizon
         if (text == "clear") { kind = Kind::Sunny; return true; }
         if (text == "heavyrain") { kind = Kind::Storm; return true; }
         if (text == "foggy") { kind = Kind::Fog; return true; }
+        if (text == "winterstorm" || text == "winter_storm" || text == "snowstorm") { kind = Kind::Blizzard; return true; }
         return false;
     }
 
@@ -78,13 +83,19 @@ namespace IronHorizon
                 const float pick = Hash(m_autoSeed);
                 m_want = pick < 0.35f ? Kind::Sunny : (pick < 0.6f ? Kind::Cloudy : (pick < 0.72f ? Kind::Fog : (pick < 0.88f ? Kind::Rain : (pick < 0.95f ? Kind::Storm : Kind::Snow))));
                 // what falls depends on the cold: rain in the cold falls as snow, and snow doesn't come in warm weather
-                if (m_temp < 0.5f && (m_want == Kind::Rain || m_want == Kind::Storm)) m_want = Kind::Snow;
+                if (m_temp < 0.5f && m_want == Kind::Rain) m_want = Kind::Snow;
+                if (m_temp < 0.5f && m_want == Kind::Storm) m_want = Kind::Blizzard;
                 if (m_temp > 3.0f && m_want == Kind::Snow) m_want = Kind::Rain;
+                if (m_temp > 3.0f && m_want == Kind::Blizzard) m_want = Kind::Storm;
                 m_autoLeft = m_autoMinutes * 60.0f;
             }
         }
         // the sky clouds over in about 40 s; rain and snow come and go in about 20 s
-        const Target t = TargetOf(m_want);
+        // what falls is by the cold, whoever asked for it: rain below freezing comes down as snow, a storm as a blizzard
+        Kind falls = m_want;
+        if (m_temp < 0.5f && falls == Kind::Rain) falls = Kind::Snow;
+        if (m_temp < 0.5f && falls == Kind::Storm) falls = Kind::Blizzard;
+        const Target t = TargetOf(falls);
         const float slow = float(dt) / 40.0f, fast = float(dt) / 20.0f;
         m_cloud = Toward(m_cloud, t.cloud, slow);
         m_fog = Toward(m_fog, t.fog, slow);
@@ -165,7 +176,10 @@ namespace IronHorizon
         // its outlet (more the higher it stands); the sun dries it (a quarter inch a sunny day in life, at the same
         // 60x); towns draw from it
         const float in = rain + runoff * LakeCatchment;
-        const float spill = m_lake > 0.0f ? m_lake / 1800.0f : 0.0f;   // ~12 ft over its shore at most after hours of storm
+        // (Dec 5: the river out of it carries a big storm away fast enough that the lake tops out ~5 ft over its shore,
+        // as a big lake does, not the 12 ft it reached: the west valley yard and the engine terminal stand above that,
+        // Tools/flood_grade.py LAKE_RISE)
+        const float spill = m_lake > 0.0f ? m_lake / 730.0f : 0.0f;
         const float sun = 1.0e-7f * 60.0f * m_drying * (1.0f - m_cloud);
         const float draw = m_lakeDraw / LakeArea;
         SetLake(m_lake + (in - spill - sun - draw) * float(dt));
@@ -191,7 +205,7 @@ namespace IronHorizon
         // breeze above and goes near calm till the morning sun stirs it); cloud keeps it blowing
         const bool dark = m_hours < 7.5 || m_hours > 20.0;
         const float settled = dark ? 1.0f - 0.65f * (1.0f - m_cloud) : 1.0f;
-        m_windMean += (WindOf(m_want) * settled - m_windMean) * AZStd::min(1.0f, float(dt) / 50.0f);
+        m_windMean += (WindOf(m_temp < 0.5f && m_want == Kind::Storm ? Kind::Blizzard : m_want) * settled - m_windMean) * AZStd::min(1.0f, float(dt) / 50.0f);
         const float gust = 1.0f + 0.25f * float(std::sin(m_clock * 0.31) * std::sin(m_clock * 0.093 + 1.3)) + 0.15f * float(std::sin(m_clock * 1.7));
         m_wind = AZStd::max(0.0f, m_windMean * gust);
         m_windDir = 0.65f + 0.35f * float(std::sin(m_clock * 0.004));   // radians, the way it blows to
@@ -261,7 +275,12 @@ namespace IronHorizon
             const float lean = 0.55f / 9.0f;   // the streak's horizontal run per metre falling, at the wind's speed
             lines.push_back(AZ::Vector3(x + std::cos(m_windDir) * m_wind * lean * 0.55f, y + std::sin(m_windDir) * m_wind * lean * 0.55f, z - 0.55f));
         }
-        const int snow = int(m_snow * 6000.0f * m_amount);
+        // a blizzard (Dec 5): the heaviest snow comes thicker (up to 2.5x the flakes), and in its wind each flake is a
+        // streak blown along (what the eye sees of a flake crossing in a frame), with a dense swirl right round you
+        const float heavy = AZStd::clamp((m_snow - 0.8f) / 0.2f, 0.0f, 1.0f);
+        const float blow = AZStd::max(0.0f, m_wind - 6.0f) * 0.014f;      // m of streak per m/s over a breeze
+        const float bx = std::cos(m_windDir) * blow, by = std::sin(m_windDir) * blow;
+        const int snow = int(m_snow * 6000.0f * m_amount * (1.0f + 1.5f * heavy));
         for (int i = 0; i < snow; ++i)
         {
             float x, y, z;
@@ -271,7 +290,22 @@ namespace IronHorizon
             x += wob;
             y += std::cos(float(time) * 1.3f + float(i) * 0.7f) * 0.2f;
             lines.push_back(AZ::Vector3(x, y, z));
-            lines.push_back(AZ::Vector3(x + 0.03f, y + 0.02f, z - 0.03f));
+            lines.push_back(AZ::Vector3(x + 0.03f + bx, y + 0.02f + by, z - 0.03f - blow * 0.15f));
+        }
+        const int swirl = int(heavy * 3000.0f * m_amount);
+        for (int i = 0; i < swirl; ++i)
+        {
+            // a box 30 ft round the camera, the flakes racing through it on the wind and eddying
+            const float s2 = 9.0f, h2 = 6.0f;
+            const float hx = Hash(unsigned(i) * 5u + 900001u) * s2, hy = Hash(unsigned(i) * 5u + 900002u) * s2, hz = Hash(unsigned(i) * 5u + 900003u) * h2;
+            const float run = float(time) * m_wind * 0.95f;
+            const float x = camera.GetX() - s2 * 0.5f + std::fmod(std::fmod(hx + run * std::cos(m_windDir) - camera.GetX(), s2) + s2, s2)
+                          + std::sin(float(time) * 2.3f + float(i)) * 0.4f;
+            const float y = camera.GetY() - s2 * 0.5f + std::fmod(std::fmod(hy + run * std::sin(m_windDir) - camera.GetY(), s2) + s2, s2)
+                          + std::cos(float(time) * 1.9f + float(i) * 0.6f) * 0.4f;
+            const float z = camera.GetZ() + h2 * 0.5f - std::fmod(hz + float(time) * 1.4f, h2);
+            lines.push_back(AZ::Vector3(x, y, z));
+            lines.push_back(AZ::Vector3(x + bx * 1.4f, y + by * 1.4f, z - 0.05f));
         }
         if (lines.empty()) return;
         const AZ::Color colour = m_snow > m_rain ? AZ::Color(0.95f, 0.96f, 1.0f, 0.85f) : AZ::Color(0.7f, 0.74f, 0.8f, 0.28f);

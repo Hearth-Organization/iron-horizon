@@ -22,12 +22,12 @@
         "wind.grassFadeInLength": 15.0,
         "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
         "wind.grassMapMin": [
-            -10388.4375,
-            -4342.5
+            -13440.0,
+            -7492.5
         ],
         "wind.grassMapSize": [
-            13035.9375,
-            11535.9375
+            18618.75,
+            17971.875
         ],
         "wind.grassHeights": [
             -27.5,
