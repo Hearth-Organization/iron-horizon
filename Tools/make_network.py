@@ -556,6 +556,52 @@ def network(pts):
                       "from": round(d, 2), "number": 10, "side": side, "kind": "freight",
                       "points": [[round(float(u), 3) for u in q] for q in np.column_stack([xy, z])]})
         print(f"connection: {t['name']} <- {pname.replace('__main__', 'main line')}, {L:.0f} m, {abs(z1 - z0) / L:.1%}")
+    # End loops (Dec 5, the owner: "make sure it dosnt end"): the long branches end in a loop that runs back into the
+    # branch itself, so a train lined onto one goes round and round. A full circle tangent to the branch's end, on
+    # whichever side is clear of every other track; where there's no room, the end stays a plain one.
+    from scipy.spatial import cKDTree as _KD2
+    LOOPED = ("Redrock industrial belt", "East interchange", "South interchange", "Black Peak coal branch",
+              "Lakeport Belt Railway", "Lakeport docks")
+    every = [main.p[:, :2]] + [np.array(sp["points"])[:, :2] for sp in spurs] + [np.array(t["points"])[:, :2] for t in tr]
+    for sp in spurs:
+        if sp["name"] not in LOOPED or sp.get("loop_at") is not None:
+            continue
+        p = np.array(sp["points"], float)
+        if sp["name"] == "Black Peak coal branch":
+            # it already ended in a rough loop by the mine: cut that off where it began, and close it properly
+            cut = int(np.argmin(np.hypot(*(p[:, :2] - np.array([3500.0, -5750.0])).T)))
+            p = p[:cut + 1]
+        mine = p[:-80, :2] if len(p) > 120 else p[:1, :2]      # its own track too, short of its last 160 m
+        others = _KD2(np.concatenate([q for q, own in zip(every, [None] + spurs + tr) if own is not sp] + [mine]))
+        end = p[-1]
+        h = math.atan2(p[-1, 1] - p[-6, 1], p[-1, 0] - p[-6, 0])
+        best = None
+        for R in (180.0, 220.0, 260.0, 150.0):
+            for side in (1.0, -1.0):
+                c = end[:2] + R * np.array([-math.sin(h), math.cos(h)]) * side
+                a0 = math.atan2(end[1] - c[1], end[0] - c[0])
+                n = int(2 * math.pi * R / STEP)
+                th = a0 + side * np.linspace(0, 2 * math.pi, n + 1)[1:]
+                ring = np.c_[c[0] + R * np.cos(th), c[1] + R * np.sin(th)]
+                inside = (ring[:, 0] > ground.min[0] + 60) & (ring[:, 1] > ground.min[1] + 60) & \
+                         (ring[:, 0] < ground.min[0] + ground.cell * ground.h.shape[1] - 60) & \
+                         (ring[:, 1] < ground.min[1] + ground.cell * ground.h.shape[0] - 60)
+                clear = float(others.query(ring)[0].min())
+                if inside.all() and clear > 25.0 and (best is None or clear > best[0]):
+                    best = (clear, ring)
+            if best:
+                break
+        if not best:
+            print(f"end loop: no room at the end of {sp['name']}")
+            continue
+        ring = best[1]
+        L0 = float(np.hypot(*np.diff(p[:, :2], axis=0).T).sum())
+        loop = np.c_[ring, np.full(len(ring), p[-1, 2])]
+        sp["points"] = [[round(float(u), 3) for u in q] for q in np.vstack([p, loop])]
+        sp["loop_at"] = round(L0, 2)
+        sp.pop("kept", None)                          # its bridges are worked out again with the loop
+        lines[sp["name"]] = Line(np.array(sp["points"], float))
+        print(f"end loop: {sp['name']} (radius {np.hypot(*(ring[0] - ring[len(ring) // 2])) / 2:.0f} m)")
     # bridges: wherever a line is over water (the river, the lake's edge), plus the transit flyovers
     import make_world as mw
     for item in spurs + tr:

@@ -95,6 +95,10 @@ namespace IronHorizon::Sim
         int parent = -1;             // -1: off the main line; else the spur it leaves (yard ladders, branches off branches)
         int kind = 0;                // 0 freight, 1 yard, 2 industry, 3 town (what track it's laid as)
         std::vector<std::pair<double, double>> bridges;   // spans carried on bridges (m along the spur)
+        // an end loop (Dec 5, the owner: "make sure it dosnt end"): the spur's end runs back into the spur itself at
+        // this far along it, the same way, so a train lined onto it goes round and round instead of reaching an end
+        // (negative: a plain dead end)
+        double loopAt = -1;
     };
 
     // A city transit line (Dec 5: metro, commuter, streetcar): laid and graded now, not yet part of the network the
@@ -133,8 +137,14 @@ namespace IronHorizon::Sim
         // main line it is level with.
         struct Place { int siding = -1; double main = 0; int spur = -1; double along = 0; };   // along: m along the spur, on one
         Place Locate(double distance) const;
-        // On a loop: a distance along the route brought into [0, Length()) (unchanged on a line with ends).
+        // On a loop: a distance along the route brought into [0, Length()) (unchanged on a line with ends). A route
+        // ending in a spur's end loop wraps from its end back to where the loop starts (LoopStart), not to 0.
         double WrapRoute(double distance) const;
+        double LoopStart() const { return m_loopStart; }
+        // A turntable on a spur (Dec 5: engine terminals): everything on spur `spur` from `from` on (the table's
+        // bridge and the stall beyond it) turned `angle` radians about (cx, cy), so a train standing on the table turns
+        // with it and drives off into whichever stall it now faces.
+        void SetTable(int spur, double cx, double cy, double from, double angle);
         // Whether the route as lined now is a loop (the main is one and no spur is lined).
         bool RouteClosed() const { return m_routeClosed; }
 
@@ -182,6 +192,9 @@ namespace IronHorizon::Sim
         std::vector<Piece> m_pieces;
         double m_length = 0;
         bool m_routeClosed = false;
+        double m_loopStart = 0;
+        struct Table { int spur; double cx, cy, from, angle; };
+        std::vector<Table> m_tables;
     };
 
     // A track run the other way: distance 0 is the far end. Grades, curves and banking turn round with it.

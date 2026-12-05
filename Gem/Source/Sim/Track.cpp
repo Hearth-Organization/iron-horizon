@@ -207,6 +207,7 @@ namespace IronHorizon::Sim
     void TrackNetwork::Rebuild()
     {
         m_pieces.clear();
+        m_loopStart = 0;
         double route = 0;
         // the deepest lined spur; LineSpur keeps its whole chain lined and every other spur not
         int leaf = -1;
@@ -232,12 +233,14 @@ namespace IronHorizon::Sim
             {
                 const SpurState& s = m_spurs[chain[n]];
                 const double to = n + 1 < chain.size() ? std::clamp(m_spurs[chain[n + 1]].spec.from, 0.0, s.track->Length()) : s.track->Length();
+                if (n + 1 == chain.size() && s.spec.loopAt >= 0.0 && s.spec.loopAt < to - 50.0)
+                    m_loopStart = route + s.spec.loopAt;          // its end loop: round again from here
                 m_pieces.push_back({s.track.get(), route, 0.0, to, -2 - chain[n]});
                 route += to;
             }
         }
         m_length = route;
-        m_routeClosed = m_main.Closed() && leaf < 0;
+        m_routeClosed = (m_main.Closed() && leaf < 0) || m_loopStart > 0.0;
     }
 
     TrackPoint TrackNetwork::At(double distance) const
@@ -248,12 +251,43 @@ namespace IronHorizon::Sim
         {
             if (d >= p.routeStart) piece = &p;
         }
-        return piece->track->At(piece->from + (d - piece->routeStart));
+        const double along = piece->from + (d - piece->routeStart);
+        TrackPoint p = piece->track->At(along);
+        if (piece->siding <= -2)
+        {
+            for (const Table& t : m_tables)
+            {
+                if (t.spur != -2 - piece->siding || along < t.from || t.angle == 0.0) continue;
+                const double c = std::cos(t.angle), s = std::sin(t.angle);
+                const double x = p.position.x - t.cx, y = p.position.y - t.cy;
+                p.position.x = t.cx + c * x - s * y;
+                p.position.y = t.cy + s * x + c * y;
+                const double fx = p.forward.x, fy = p.forward.y;
+                p.forward.x = c * fx - s * fy;
+                p.forward.y = s * fx + c * fy;
+            }
+        }
+        return p;
+    }
+
+    void TrackNetwork::SetTable(int spur, double cx, double cy, double from, double angle)
+    {
+        for (Table& t : m_tables)
+            if (t.spur == spur) { t.cx = cx; t.cy = cy; t.from = from; t.angle = angle; return; }
+        m_tables.push_back({spur, cx, cy, from, angle});
     }
 
     double TrackNetwork::WrapRoute(double distance) const
     {
         if (!m_routeClosed || m_length <= 0) return distance;
+        if (m_loopStart > 0.0)
+        {
+            // the spur's end loop: before it the route has an end (back toward the main), past its end it comes round
+            // to the loop's start again
+            if (distance < m_loopStart) return std::max(distance, 0.0);
+            const double lap = m_length - m_loopStart;
+            return m_loopStart + std::fmod(distance - m_loopStart, lap);
+        }
         double d = std::fmod(distance, m_length);
         if (d < 0) d += m_length;
         return d;
@@ -402,6 +436,7 @@ namespace IronHorizon::Sim
             spec.side = s.side;
             spec.parent = s.parent;
             spec.kind = s.kind;
+            spec.loopAt = s.loopAt;
             for (int k = 0; k < s.count; ++k)
             {
                 const auto& p = TestLineData::SpurPoints[s.first + k];

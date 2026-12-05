@@ -273,7 +273,22 @@ namespace IronHorizon
         // the engine terminal by the west valley yard (Tools/make_terminal.py): the turntable, two roundhouses, their
         // stall tracks and the lead, an engine standing in every stall
         void LayTerminal();
-        void LayTerminalAt(const AZ::Vector3& centre, float lead);
+        void LayTerminalAt(const AZ::Vector3& centre, float lead, int spur = -1, double pitIn = 0.0);
+        // the turntables (Dec 5: "a turntable that actually turns"): each turns the end of its lead spur (the bridge and
+        // the stall beyond, Sim::TrackNetwork::SetTable); its bridge, cab and rails are live pieces turned with it
+        struct TableView
+        {
+            int spur = -1;
+            AZ::Vector3 centre;
+            float lead = 0;
+            double pitIn = 0;                 // m along the spur where it meets the pit on the lead's side
+            double angle = 0, target = 0;     // turned from lined-for-the-lead, radians
+            AZStd::vector<AZStd::pair<int, AZ::Transform>> parts;   // live piece, its transform lined for the lead
+            AZStd::vector<float> stops;       // the angles it can stop at: 0 (the lead) and every empty stall
+        };
+        AZStd::vector<TableView> m_tables;
+        void TurnTable(int stop);             // the table the player's engine is on, to stop n (0: the lead), or the next
+        void StepTables(float dt);
         AZStd::vector<AZStd::unique_ptr<Sim::TrackSpline>> m_terminalTracks;
         // on a loop: a train wholly past the join is moved back a lap (its distances stay within one lap)
         void WrapLap(Sim::Train& train, const Sim::TrackNetwork* route = nullptr);

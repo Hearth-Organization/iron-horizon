@@ -14,6 +14,7 @@ def tris(v):
     T = []
     for part, kind, m, mat, pivot, truck, extra in v.parts:
         if mat in ("glass", "lamp"): continue
+        if v.materials.get(mat, {}).get("propertyValues", {}).get("general.doubleSided"): continue   # drawn both sides
         if kind != "body": continue
         V = np.array(m.v)
         for f in m.f:
@@ -32,7 +33,10 @@ def first_hits(T, O, D):
         i = np.where(hit)[0][np.argmin(t[hit])]; res.append(bool(np.dot(N[i], D) < 0))
     return res
 def check(v):
-    T = tris(v); lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); out = []
+    T = tris(v)
+    if len(T) == 0:
+        return [0] * 6                       # every part drawn from both sides
+    lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); out = []
     for ax in range(3):
         for sgn in (1, -1):
             D = np.zeros(3); D[ax] = -sgn; o_ax = (hi if sgn > 0 else lo)[ax] + sgn
@@ -49,7 +53,18 @@ SIDES = ["+x", "-x", "+y", "-y", "+z", "-z"]
 # a ray or two can catch a concave end cap's fan edge-on: allow that many per side
 ALLOW = 3
 failed = False
-for vid, v in [(s["id"], diesel.road_switcher(s)) for s in roster.DIESELS] + [(s["id"], fn(s)) for fn, s in roster.CARS]:
+import steam
+only = [a for a in sys.argv[1:]]
+steams = []
+for s in roster.STEAMS:
+    if only and s["id"] not in only:
+        continue
+    e, t = steam.steam_locomotive(s)
+    steams += [(s["id"], e), (s["id"] + "_tender", t)]
+pairs = [(s["id"], diesel.road_switcher(s)) for s in roster.DIESELS] + [(s["id"], fn(s)) for fn, s in roster.CARS] + steams
+for vid, v in pairs:
+    if only and not any(vid.startswith(o) for o in only):
+        continue
     counts = check(v)
     bad = any(c > ALLOW for c in counts)
     failed |= bad

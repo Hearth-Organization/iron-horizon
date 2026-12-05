@@ -84,7 +84,7 @@ def road_switcher(spec):
     deck = spec.get("deck", 1.62)
     tc = spec["truck_centres_ft"] * FT
     wide = spec.get("cab", "wide") == "wide"
-    v = Vehicle(spec["id"], spec["name"], "engine", engine_type="diesel", length=round(L, 3), width=round(2 * W, 3),
+    v = Vehicle(spec["id"], spec["name"], "engine", engine_type="electric" if spec.get("electric") else "diesel", length=round(L, 3), width=round(2 * W, 3),
                 height=round(spec.get("height_ft", 15.4) * FT, 3), wheel_radius=round(r, 4), truck_centres=round(tc, 3),
                 mass=spec["mass_t"] * 1000.0, max_power=spec["hp"] * 745.7, max_force=spec["te_lbf"] * 4.448,
                 era=spec.get("era", ""), axles=axles)
@@ -298,8 +298,23 @@ def road_switcher(spec):
             G.grille_side(d0 + 0.15, d1 - 0.15, htop + 0.02, htop + 0.20, side * (hw - 0.06), side, horizontal=False, depth=0.02)
         for k in range(spec.get("dynamic_fans", 2)):
             G.fan_top(d0 + (d1 - d0) * (k + 0.5) / spec.get("dynamic_fans", 2), 0.0, htop + 0.22, 0.42)
+    if spec.get("electric"):
+        # an electric (Dec 5, the owner: "40 electrics"): pantographs on the hood roof for the overhead wire, their
+        # insulators and the roof bus bar between them, the transformer's cooling louvres; no exhaust stacks
+        for px in (h0 + 2.2, h1 - 2.2):
+            ST.box(px - 0.9, px + 0.9, -0.62, 0.62, htop, htop + 0.12)               # base frame
+            for y in (-0.5, 0.5):
+                for x in (px - 0.75, px + 0.75):
+                    ST.cylinder_z(x, y, htop + 0.12, htop + 0.32, 0.06, 10)        # insulators
+            B.tube([(px - 0.7, 0.0, htop + 0.34), (px + 0.1, 0.0, htop + 1.25), (px - 0.5, 0.0, htop + 1.95)], 0.035, 6)
+            B.tube([(px + 0.7, 0.0, htop + 0.34), (px - 0.1, 0.0, htop + 1.25), (px + 0.5, 0.0, htop + 1.95)], 0.025, 6)
+            B.box(px - 0.06, px + 0.06, -0.85, 0.85, htop + 1.95, htop + 2.0)       # the pan head
+            B.box(px - 0.04, px + 0.04, -0.95, 0.95, htop + 1.92, htop + 1.96)
+        ST.tube([(h0 + 2.2, 0.0, htop + 0.36), (h1 - 2.2, 0.0, htop + 0.36)], 0.025, 6)   # roof bus bar
+        for side in (-1, 1):
+            G.grille_side(h0 + 0.6, h0 + 3.0, htop - 1.0, htop - 0.3, side * hw, side, horizontal=True)
     # exhaust stacks and the engine's roof hatches
-    for k in range(spec.get("stacks", 1)):
+    for k in range(0 if spec.get("electric") else spec.get("stacks", 1)):
         sx = (rad1 + h1) / 2 + (k - (spec.get("stacks", 1) - 1) / 2) * 0.8
         B.box(sx - 0.22, sx + 0.22, -0.30, 0.30, htop, htop + 0.12)
         B.box(sx - 0.10, sx + 0.10, -0.22, 0.22, htop + 0.12, htop + 0.20)

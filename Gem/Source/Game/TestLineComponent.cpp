@@ -150,6 +150,7 @@ namespace IronHorizon
         void Lineside(const AZ::ConsoleCommandContainer& a) { Run("ih_lineside", a); }
         void Cam(const AZ::ConsoleCommandContainer& a) { Run("ih_cam", a); }
         void Throw(const AZ::ConsoleCommandContainer& a) { Run("ih_throw", a); }
+        void TableCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_table", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
         void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
@@ -239,6 +240,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
+        AZ_CONSOLEFREEFUNC("ih_table", TableCmd, AZ::ConsoleFunctorFlags::Null, "ih_table [stop]: turn the turntable you're on (the Y key): to the next empty stall, or stop n (0: the lead)");
         AZ_CONSOLEFREEFUNC("ih_cam", Cam, AZ::ConsoleFunctorFlags::Null,
             "ih_cam <x> <y> <z> <look x> <look y> <look z>: a camera fixed at a world point looking at another; ih_cam off");
         AZ_CONSOLEFREEFUNC("ih_where", Where, AZ::ConsoleFunctorFlags::Null, "ih_where: print where the train is and how fast");
@@ -555,6 +557,11 @@ namespace IronHorizon
         else if (name == "ih_lights") { c.headlight = value != 0; }
         else if (name == "ih_horn") { c.horn = value != 0; c.steam.whistle = value != 0; }
         else if (name == "ih_hud") { m_hud = value != 0; }
+        else if (name == "ih_table")
+        {
+            TurnTable(args.empty() ? -1 : int(value));
+            AZ_Printf("IronHorizon", "ih_table: %s", m_message.c_str());
+        }
         else if (name == "ih_throw")
         {
             ThrowNextSwitch();
@@ -1721,11 +1728,13 @@ namespace IronHorizon
         // each train by its own route: one with a spur lined has ends, and nothing wraps
         if (!route) route = m_track.get();
         if (!route || !route->RouteClosed()) return;
-        const double lap = route->Length();
+        // the main's loop wraps to 0; a spur's end loop (Dec 5) wraps to where the loop starts
+        const double start = route->LoopStart();
+        const double lap = route->Length() - start;
         const double lo = AZ::GetMin(train.HeadPosition(), train.TailPosition());
         const double hi = AZ::GetMax(train.HeadPosition(), train.TailPosition());
-        if (lo > lap + 30.0) train.Shift(-lap);
-        else if (hi < -30.0) train.Shift(lap);
+        if (lo > route->Length() + 30.0) train.Shift(-lap);
+        else if (start <= 0.0 && hi < -30.0) train.Shift(lap);
     }
 
     void TestLineComponent::LayBridges()
@@ -1948,6 +1957,7 @@ namespace IronHorizon
     void TestLineComponent::LayTerminal()
     {
         m_terminalTracks.clear();
+        m_tables.clear();
         for (const TerminalSite& site : s_terminals)
         {
             const int k = SpurNamed(site.lead);
@@ -1964,12 +1974,18 @@ namespace IronHorizon
             }
             const AZ::Vector3 in = V(t.At(AZ::GetMax(0.0, pit - 10.0)).position);
             const float lead = std::atan2(in.GetY() - site.y, in.GetX() - site.x);
-            LayTerminalAt(AZ::Vector3(site.x, site.y, float(t.At(pit).position.z)), lead);
+            LayTerminalAt(AZ::Vector3(site.x, site.y, float(t.At(pit).position.z)), lead, k, pit);
         }
     }
 
-    void TestLineComponent::LayTerminalAt(const AZ::Vector3& centre, float lead)
+    void TestLineComponent::LayTerminalAt(const AZ::Vector3& centre, float lead, int spur, double pitIn)
     {
+        TableView table;
+        table.spur = spur;
+        table.centre = centre;
+        table.lead = lead;
+        table.pitIn = pitIn;
+        table.stops.push_back(0.0f);
         // A 120 ft turntable on its terrace, two seven-stall roundhouses fanned round it, a paved track into every stall
         // with an engine standing on it, and the lead out to the yard. Stalls are 7.5 degrees apart
         // (Tools/make_terminal.py STALL_ANGLE).
@@ -2004,9 +2020,16 @@ namespace IronHorizon
         // the turntable, lined for the lead (northwest: the engine terminal lead, Tools/make_line.py spurs, comes in from
         // the yard's west end), its bridge's rails on it
         m_trackQueue.push_back({model("TurntablePit"), "assets/materials/terminalconcrete.azmaterial", turned(0.0f)});
+        const size_t liveFrom = m_trackQueue.size();
         m_trackQueue.push_back({model("TurntableBridge"), "assets/materials/turntablesteel.azmaterial", turned(lead)});
         m_trackQueue.push_back({model("TurntableCab"), "assets/materials/terminalglass.azmaterial", turned(lead)});
         lay(at(lead + AZ::Constants::Pi, ttR - 0.3f), at(lead, ttR - 0.3f), yard, 2);   // rails on the bridge's own ties
+        for (size_t i = liveFrom; i < m_trackQueue.size(); ++i)
+        {
+            // the bridge, its cab and its rails turn with the table
+            m_trackQueue[i].live = m_liveCount++;
+            table.parts.push_back({m_trackQueue[i].live, m_trackQueue[i].tm});
+        }
 
         // two roundhouses: seven stalls each, fanned to the south-west and the south-east
         int engines = 0;
@@ -2026,7 +2049,14 @@ namespace IronHorizon
                 // the stall straight across the table from the lead: the lead runs on into it and your engines start
                 // there (Dec 5), so no engine is drawn standing in it
                 const float across = lead + AZ::Constants::Pi;
-                if (std::fabs(std::remainder(a - across, AZ::Constants::TwoPi)) < 0.01f) continue;
+                if (std::fabs(std::remainder(a - across, AZ::Constants::TwoPi)) < 0.01f)
+                    continue;                    // (stop 0: lined for the lead, the table's far end faces this stall)
+                if (k % 3 == 1)
+                {
+                    // an empty stall the table can turn to (Dec 5): the table's far end faces it at this turn
+                    table.stops.push_back(float(std::remainder(a - across, AZ::Constants::TwoPi)));
+                    continue;
+                }
                 // an engine in the stall, nose in, its middle 13 m inside the doors: road diesels and the big steamer
                 const AZ::Transform loco = AZ::Transform::CreateFromQuaternionAndTranslation(AZ::Quaternion::CreateRotationZ(a), at(a, 33.0f + 13.0f));
                 auto part = [&](const char* name, const char* material, float x)
@@ -2062,7 +2092,8 @@ namespace IronHorizon
                 ++engines;
             }
         }
-        AZ_Printf("IronHorizon", "Engine terminal: turntable, 2 roundhouses, %d engines", engines);
+        AZ_Printf("IronHorizon", "Engine terminal: turntable, 2 roundhouses, %d engines, %d stalls to turn to", engines, int(table.stops.size()) - 1);
+        if (spur >= 0) m_tables.push_back(AZStd::move(table));
     }
 
     void TestLineComponent::ShowSwitchTargets()
@@ -2947,6 +2978,75 @@ namespace IronHorizon
         PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
     }
 
+    void TestLineComponent::TurnTable(int stop)
+    {
+        // The player's engines must be wholly on a table and stopped (Dec 5: a 120 ft table takes one big engine, or
+        // two short ones). Each press turns it to the next empty stall, then back to the lead.
+        for (TableView& t : m_tables)
+        {
+            const double lo = AZ::GetMin(m_train->HeadPosition(), m_train->TailPosition());
+            const double hi = AZ::GetMax(m_train->HeadPosition(), m_train->TailPosition());
+            const auto h = m_track->Locate(hi), l = m_track->Locate(lo);
+            if (h.spur != t.spur || l.spur != t.spur) continue;
+            const double front = m_train->Cars().front().spec.length * 0.5, back = m_train->Cars().back().spec.length * 0.5;
+            const double table = 2.0 * 18.29 - 0.6;
+            const double a = h.along + front, b = l.along - back;
+            if (b < t.pitIn - 0.3 || a > t.pitIn + table + 0.3)
+            {
+                m_message = "Stop with the whole engine on the turntable to turn it";
+                m_messageUntil = m_time + 4;
+                return;
+            }
+            if (std::fabs(m_train->Speed()) > 0.05) { m_message = "Stop first to turn the table"; m_messageUntil = m_time + 3; return; }
+            int now = 0;
+            for (int i = 0; i < int(t.stops.size()); ++i)
+                if (std::fabs(t.stops[i] - t.target) < 1e-3) now = i;
+            const int next = stop >= 0 ? AZ::GetMin(stop, int(t.stops.size()) - 1) : (now + 1) % int(t.stops.size());
+            t.target = t.stops[next];
+            m_message = next == 0 ? "Turntable: turning to the lead" : AZStd::string::format("Turntable: turning to stall %d", next);
+            m_messageUntil = m_time + 4;
+            return;
+        }
+        m_message = "Not on a turntable";
+        m_messageUntil = m_time + 3;
+    }
+
+    void TestLineComponent::StepTables(float dt)
+    {
+        constexpr double rate = 0.035;    // about 2 degrees a second, as a real one turns
+        for (TableView& t : m_tables)
+        {
+            if (t.angle != t.target)
+            {
+                const double d = t.target - t.angle;
+                t.angle = std::fabs(d) <= rate * dt ? t.target : t.angle + (d > 0 ? 1 : -1) * rate * dt;
+                m_track->SetTable(t.spur, t.centre.GetX(), t.centre.GetY(), t.pitIn, t.angle);
+                if (m_trackRender && m_trackRender->fp)
+                {
+                    const AZ::Transform turn = AZ::Transform::CreateTranslation(t.centre) * AZ::Transform::CreateRotationZ(float(t.angle)) *
+                                               AZ::Transform::CreateTranslation(-t.centre);
+                    for (const auto& [live, base] : t.parts)
+                    {
+                        auto it = m_trackRender->live.find(live);
+                        if (it != m_trackRender->live.end() && it->second < m_trackRender->handles.size())
+                            m_trackRender->fp->SetTransform(m_trackRender->handles[it->second], turn * base);
+                    }
+                }
+            }
+            // a train on the table stays on it while the table's turned off the lead: not past the pit's edge on the
+            // lead's side, and not moving at all while it turns
+            if (t.angle == 0.0 || !m_train) continue;
+            const double lo = AZ::GetMin(m_train->HeadPosition(), m_train->TailPosition());
+            const auto l = m_track->Locate(lo);
+            const double back = m_train->Cars().back().spec.length * 0.5;
+            if (l.spur == t.spur && (t.angle != t.target || l.along - back < t.pitIn))
+            {
+                m_train->SetSpeed(0);
+                if (l.along - back < t.pitIn) m_train->Shift(t.pitIn - (l.along - back) + 0.05);
+            }
+        }
+    }
+
     int TestLineComponent::SpurNamed(const char* name) const
     {
         for (int i = 0; i < m_track->SpurCount(); ++i)
@@ -3342,6 +3442,7 @@ namespace IronHorizon
         if (id == Key::EditSpace) { c.horn = held; c.steam.whistle = held; return true; }
         if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
         if (id == Key::AlphanumericT && began) { ThrowNextSwitch(); return true; }
+        if (id == Key::AlphanumericY && began) { TurnTable(-1); return true; }   // turn the turntable you're on
         if (id == Key::NavigationPageUp && began) { m_keep = AZ::GetMin(m_keep + 1, int(m_train->Cars().size()) - 1); return true; }
         if (id == Key::NavigationPageDown && began) { m_keep = AZ::GetMax(m_keep - 1, 0); return true; }
         if (id == Key::AlphanumericU && began) { UncoupleHere(); return true; }
@@ -3639,6 +3740,7 @@ namespace IronHorizon
         }
         m_railway->Update();
         StepShuttles(dt);
+        StepTables(dt);
         if (m_ai)
         {
             m_ai->Step(dt, Sim::DriveOnRailway(m_aiDriver, *m_ai, *m_railway, m_aiMove, m_aiLimit, dt), m_weather);
@@ -5116,7 +5218,7 @@ namespace IronHorizon
             if (easy) keys1 = "W/S speed   [ ] brake   A/D direction   F1 full controls   F2 change engine";
             else if (boiler) keys1 = "W/S regulator   A/D cut-off   [ ] train brake   ; ' engine brake   R/F fire   I injector   G fireman   O cocks";
             else keys1 = "W/S throttle   A/D reverser   , . dynamic   [ ] train brake   ; ' independent";
-            keys2 = AZStd::string::format("Space %s   B bell   H light   X sand   T switch   PgUp/PgDn U uncouple (car %d)   Backspace emergency   Tab camera   RMB look   %s",
+            keys2 = AZStd::string::format("Space %s   B bell   H light   X sand   T switch   Y turntable   PgUp/PgDn U uncouple (car %d)   Backspace emergency   Tab camera   RMB look   %s",
                 boiler ? "whistle" : "horn", m_keep, easy ? "" : "F1 easy");
             card(24, 1080 - 24 - 62, 980, 62, panel, 10);
             text(40, 1080 - 24 - 44, 15, dim, Align::Left, keys1);

@@ -281,12 +281,14 @@ def write(pts, names, info, terrain=None):
             '        {"%s", %.1f, %.1f, %.2f}' % (x["name"], x["from"], x["to"], x["offset"]) for x in sides) + "\n    };\n"
         "    // dead-end tracks off the main (spurs): through a No. `number` switch on the left (side 1) or right (-1)\n"
         "    // parent: -1 off the main line, else the index of the spur it leaves; kind: 0 freight, 1 yard, 2 industry, 3 town\n"
-        "    struct Spur { const char* name; double from; int number; double side; int parent; int kind; int first, count; };\n"
+        "    // loopAt: m along the spur where its end loop comes back into it (-1: a dead end)\n"
+        "    struct Spur { const char* name; double from; int number; double side; int parent; int kind; int first, count; double loopAt; };\n"
         "    inline constexpr Spur Spurs[] = {\n" + ",\n".join(
-            '        {"%s", %.2f, %d, %.1f, %d, %d, %d, %d}' % (x["name"], x["from"], x["number"], x["side"],
+            '        {"%s", %.2f, %d, %.1f, %d, %d, %d, %d, %.2f}' % (x["name"], x["from"], x["number"], x["side"],
                                                    -1 if x["parent"] is None else [y["name"] for y in spur].index(x["parent"]),
                                                    ["freight", "yard", "industry", "town"].index(x["kind"]),
-                                                   sum(len(y["points"]) for y in spur[:k]), len(x["points"]))
+                                                   sum(len(y["points"]) for y in spur[:k]), len(x["points"]),
+                                                   x.get("loop_at", -1.0))
             for k, x in enumerate(spur)) + "\n    };\n"
         f"    inline constexpr int SpurPointCount = {sum(len(x['points']) for x in spur)};\n"
         "    inline constexpr double SpurPoints[SpurPointCount][3] = {\n" + ",\n".join(

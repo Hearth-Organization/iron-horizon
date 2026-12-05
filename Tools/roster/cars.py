@@ -275,3 +275,202 @@ def caboose(spec):
     v.add("black", "body", B, v.frame_mat)
     v.add("glass", "body", G, glass)
     return v
+
+
+# ---------------------------------------------------------------- more types (Dec 5, the owner: "as for cars lets aim for
+# 100"): flatcars, intermodal well cars, autoracks, open hoppers, centerbeams and reefers, each to its real size
+
+def flatcar(spec):
+    """A flatcar: a deep fish-belly centre sill, the deck with stake pockets along the sides, tie-down chains; an
+    optional load (lumber, steel plate, a machine under a tarp) on the deck."""
+    v, L, W, r, tc = new_car(spec)
+    paint = v.material("paint", spec["color"], rough=0.6)
+    P, B, LD = Mesh(1.0), Mesh(1.0), Mesh(1.0)
+    b0, b1 = -L / 2 + 0.45, L / 2 - 0.45
+    P.box(b0, b1, -W + 0.05, W - 0.05, DECK - 0.08, DECK + 0.05)                 # the deck
+    steps = 12
+    for k in range(steps):                                                       # the fish belly under it
+        xa, xb = b0 + (b1 - b0) * k / steps, b0 + (b1 - b0) * (k + 1) / steps
+        d = 0.35 + 0.45 * math.sin(math.pi * (k + 0.5) / steps)
+        P.box(xa, xb, -0.30, 0.30, DECK - 0.08 - d, DECK - 0.08)
+    for side in (-1, 1):
+        x = b0 + 0.6
+        while x < b1 - 0.3:
+            P.box(x - 0.08, x + 0.08, min(side * (W - 0.05), side * (W + 0.05)), max(side * (W - 0.05), side * (W + 0.05)),
+                  DECK - 0.2, DECK + 0.02)                                         # stake pockets
+            x += 1.2
+    load = spec.get("load")
+    loadmat = v.material("load", spec.get("load_color", (0.35, 0.25, 0.14)), rough=0.8, tex="grime")
+    if load == "lumber":
+        for k in range(3):
+            x0 = b0 + 0.4 + k * (b1 - b0 - 0.8) / 3
+            LD.box(x0 + 0.1, x0 + (b1 - b0 - 0.8) / 3 - 0.1, -W + 0.15, W - 0.15, DECK + 0.05, DECK + 2.4)
+            for x in (x0 + 0.5, x0 + (b1 - b0 - 0.8) / 3 - 0.5):
+                B.box(x - 0.02, x + 0.02, -W + 0.1, W - 0.1, DECK + 2.4, DECK + 2.43)   # banding
+    elif load == "plate":
+        LD.box(b0 + 1.0, b1 - 1.0, -W + 0.3, W - 0.3, DECK + 0.05, DECK + 0.5)
+    elif load == "machine":
+        LD.box(-2.5, 2.5, -W + 0.2, W - 0.2, DECK + 0.05, DECK + 2.8)
+        LD.revolve_x([(0.0, -2.6), (1.2, -2.6), (1.25, 0.0), (1.2, 2.6), (0.0, 2.6)], 0.0, DECK + 2.8, 20)
+    underframe(v, B, L, W, tc, r)
+    v.add("body", "body", P, paint)
+    v.add("black", "body", B, v.frame_mat)
+    if load:
+        v.add("load", "body", LD, loadmat)
+    return v
+
+
+def well_car(spec):
+    """An intermodal well car: the well dropped between the trucks with its side girders, bulkhead ends, and a pair of
+    containers stacked in it (the top one 53 ft, the bottom one 40 ft, in shipping lines' plain colours)."""
+    v, L, W, r, tc = new_car(spec)
+    paint = v.material("paint", spec["color"], rough=0.6)
+    box1 = v.material("box1", spec.get("box1", (0.55, 0.12, 0.05)), rough=0.6, tex="paint_weathered")
+    box2 = v.material("box2", spec.get("box2", (0.05, 0.18, 0.35)), rough=0.6, tex="paint_weathered")
+    P, B, C1, C2 = Mesh(1.0), Mesh(1.0), Mesh(1.0), Mesh(1.0)
+    b0, b1 = -L / 2 + 0.45, L / 2 - 0.45
+    well = 0.40
+    for side in (-1, 1):
+        y = side * (W - 0.12)
+        P.box(-tc / 2 + 1.4, tc / 2 - 1.4, min(y, y + side * 0.12), max(y, y + side * 0.12), well - 0.05, DECK + 0.6)   # side girders
+    P.box(-tc / 2 + 1.4, tc / 2 - 1.4, -W + 0.1, W - 0.1, well - 0.05, well + 0.05)                     # well floor
+    for s in (-1, 1):
+        x = s * (tc / 2 - 1.4)
+        P.box(min(x, x + s * 1.6), max(x, x + s * 1.6), -W + 0.05, W - 0.05, DECK - 0.4, DECK + 0.9)      # the ends over the trucks
+    lb = 40 * FT if spec.get("bottom40", True) else 53 * FT
+    lt = 53 * FT
+    hb = 9.5 * FT
+    C1.box(-lb / 2, lb / 2, -1.22, 1.22, well + 0.05, well + 0.05 + hb)
+    C2.box(-lt / 2, lt / 2, -1.30, 1.30, well + 0.05 + hb, well + 0.05 + hb + 9.5 * FT)
+    for C, l, z0 in ((C1, lb, well + 0.05), (C2, lt, well + 0.05 + hb)):
+        for side in (-1, 1):                                                      # corrugation ribs
+            x = -l / 2 + 0.3
+            while x < l / 2 - 0.2:
+                yy = side * (1.22 if C is C1 else 1.30)
+                C.box(x, x + 0.08, min(yy, yy + side * 0.02), max(yy, yy + side * 0.02), z0 + 0.1, z0 + hb - 0.1)
+                x += 0.3
+    underframe(v, B, L, W, tc, r, deck=DECK)
+    v.add("body", "body", P, paint)
+    v.add("black", "body", B, v.frame_mat)
+    v.add("box1", "body", C1, box1)
+    v.add("box2", "body", C2, box2)
+    return v
+
+
+def autorack(spec):
+    """An enclosed autorack: tall ribbed side panels with their perforations, the curved roof, the end doors."""
+    v, L, W, r, tc = new_car(spec)
+    paint = v.material("paint", spec["color"], rough=0.55)
+    P, B = Mesh(1.0), Mesh(1.0)
+    b0, b1 = -L / 2 + 0.5, L / 2 - 0.5
+    H = spec.get("height_ft", 20.2) * FT
+    P.box(b0, b1, -W + 0.05, W - 0.05, DECK - 0.05, DECK + 0.05)
+    for side in (-1, 1):
+        y = side * (W - 0.05)
+        P.box(b0, b1, min(y, y - side * 0.04), max(y, y - side * 0.04), DECK, H - 0.2)
+        x = b0 + 0.2
+        while x < b1:                                                             # the side posts
+            P.box(x, x + 0.1, min(y, y + side * 0.06), max(y, y + side * 0.06), DECK, H - 0.2)
+            x += 1.0
+        for z in (DECK + 1.3, DECK + 3.3):                                         # the perforated panels' bands
+            B.box(b0 + 0.2, b1 - 0.2, min(y, y + side * 0.03), max(y, y + side * 0.03), z, z + 0.6)
+    roof = [(-W + 0.05, H - 0.2), (W - 0.05, H - 0.2), (W - 0.3, H - 0.05), (0.0, H), (-W + 0.3, H - 0.05)]
+    P.section(b0, b1, roof)
+    for s in (-1, 1):
+        x0 = s * b1
+        P.box(min(x0, x0 + s * 0.06), max(x0, x0 + s * 0.06), -W + 0.05, W - 0.05, DECK, H - 0.2)   # end doors
+    underframe(v, B, L, W, tc, r)
+    v.add("body", "body", P, paint)
+    v.add("black", "body", B, v.frame_mat)
+    return v
+
+
+def open_hopper(spec):
+    """An open-top coal hopper: slope sheets down to two or three bays of gates, side stakes, ends with ladders, a coal
+    load heaped in it."""
+    v, L, W, r, tc = new_car(spec)
+    paint = v.material("paint", spec["color"], rough=0.6)
+    coal = v.material("coal", (0.02, 0.02, 0.022), rough=0.9, tex="grime")
+    P, B, C = Mesh(1.0), Mesh(1.0), Mesh(1.0)
+    b0, b1 = -L / 2 + 0.5, L / 2 - 0.5
+    H = spec.get("height_ft", 11.0) * FT
+    bays = spec.get("bays", 3)
+    for side in (-1, 1):
+        y = side * (W - 0.06)
+        P.box(b0, b1, min(y, y - side * 0.05), max(y, y - side * 0.05), DECK - 0.1, H)
+        P.box(b0, b1, min(y, y + side * 0.1), max(y, y + side * 0.1), H - 0.12, H)
+        x = b0 + 0.3
+        while x < b1:
+            P.box(x - 0.05, x + 0.05, min(y, y + side * 0.08), max(y, y + side * 0.08), DECK - 0.1, H)
+            x += 1.1
+    bw = (b1 - b0) / bays
+    for k in range(bays):                                                         # the bays: slope sheets to the gates
+        x0 = b0 + k * bw
+        prof = [(x0, DECK + 0.6), (x0 + bw * 0.45, 0.45), (x0 + bw * 0.55, 0.45), (x0 + bw, DECK + 0.6),
+                (x0 + bw, DECK + 0.7), (x0, DECK + 0.7)]
+        P.section_y(-W + 0.1, W - 0.1, prof)
+        B.box(x0 + bw * 0.4, x0 + bw * 0.6, -0.8, 0.8, 0.38, 0.46)                # the gate
+    for s in (-1, 1):
+        x0 = s * b1
+        P.box(min(x0, x0 - s * 0.05), max(x0, x0 - s * 0.05), -W + 0.06, W - 0.06, DECK - 0.1, H)
+        ladder(B, x0 + s * 0.08, W - 0.5, s, DECK - 0.4, H, axis="x")
+    C.box(b0 + 0.1, b1 - 0.1, -W + 0.12, W - 0.12, H - 0.5, H - 0.1)
+    for k in range(bays * 2):
+        x = b0 + (b1 - b0) * (k + 0.5) / (bays * 2)
+        C.box(x - 0.9, x + 0.9, -W + 0.4, W - 0.4, H - 0.1, H + 0.25)             # heaped
+    underframe(v, B, L, W, tc, r)
+    v.add("body", "body", P, paint)
+    v.add("black", "body", B, v.frame_mat)
+    if spec.get("loaded", True):
+        v.add("coal", "body", C, coal)
+    return v
+
+
+def centerbeam(spec):
+    """A centerbeam lumber flat: the tall centre beam (a lattice of posts and diagonals) with bulkheads at the ends, and
+    wrapped lumber bundles stacked either side of it."""
+    v, L, W, r, tc = new_car(spec)
+    paint = v.material("paint", spec["color"], rough=0.6)
+    wood = v.material("wrap", spec.get("wrap", (0.70, 0.62, 0.45)), rough=0.8, tex="paint_weathered")
+    P, B, LD = Mesh(1.0), Mesh(1.0), Mesh(1.0)
+    b0, b1 = -L / 2 + 0.45, L / 2 - 0.45
+    H = 16.5 * FT
+    P.box(b0, b1, -W + 0.05, W - 0.05, DECK - 0.1, DECK + 0.05)
+    P.box(b0, b1, -0.12, 0.12, H - 0.25, H)                                      # top chord
+    x = b0
+    while x < b1:
+        P.box(x, x + 0.12, -0.08, 0.08, DECK, H)                                 # posts
+        if x + 1.6 < b1:
+            P.tube([(x + 0.06, 0.0, DECK + 0.1), (x + 1.66, 0.0, H - 0.3)], 0.05, 6)
+        x += 1.6
+    for s in (-1, 1):
+        x0 = s * b1
+        P.box(min(x0, x0 - s * 0.15), max(x0, x0 - s * 0.15), -W + 0.05, W - 0.05, DECK, H)   # bulkheads
+    if spec.get("loaded", True):
+        for side in (-1, 1):
+            y0, y1 = sorted((side * 0.15, side * (W - 0.1)))
+            for k in range(4):
+                xa = b0 + 0.3 + k * (b1 - b0 - 0.6) / 4
+                LD.box(xa + 0.05, xa + (b1 - b0 - 0.6) / 4 - 0.05, y0, y1, DECK + 0.05, H - 0.4)
+    underframe(v, B, L, W, tc, r)
+    v.add("body", "body", P, paint)
+    v.add("black", "body", B, v.frame_mat)
+    v.add("load", "body", LD, wood)
+    return v
+
+
+def reefer(spec):
+    """A mechanical refrigerator car: a boxcar's body in white or yellow with the refrigeration unit's grilled housing
+    at one end and plug doors."""
+    v = boxcar(spec)
+    B = Mesh(1.0)
+    L = spec["length_ft"] * FT
+    W = spec.get("width_ft", 10.5) * FT / 2
+    x = L / 2 - 1.2
+    for side in (-1, 1):
+        y = side * (W + 0.01)
+        B.box(x - 0.9, x + 0.5, min(y, y + side * 0.06), max(y, y + side * 0.06), DECK + 0.6, DECK + 2.0)   # the unit's grille
+        for k in range(8):
+            B.box(x - 0.85 + k * 0.17, x - 0.80 + k * 0.17, min(y, y + side * 0.08), max(y, y + side * 0.08), DECK + 0.65, DECK + 1.95)
+    v.add("reefer", "body", B, v.frame_mat)
+    return v
