@@ -92,7 +92,7 @@ namespace IronHorizon
             else
             {
                 // a drop: falling, the air slowing it (more for the fine ones a sheet tears into), the wind pushing it
-                const float drag = d.kind == 1 ? 0.6f : 1.1f;
+                const float drag = d.kind == 1 ? 0.9f : 2.2f;   // fine drops lose their speed fast (Dec 5: they sailed out like hairs)
                 d.v += AZ::Vector3(0, 0, -G * dt) + (wind - d.v) * std::min(1.0f, drag * dt);
             }
             d.p += d.v * dt;
@@ -114,8 +114,8 @@ namespace IronHorizon
             m_wakes.clear();
             return;
         }
-        AZStd::vector<AZ::Vector3> lines, foam, mist;
-        AZStd::vector<AZ::Color> lineCol, foamCol, mistCol;
+        AZStd::vector<AZ::Vector3> lines, foam, mist, dots;
+        AZStd::vector<AZ::Color> lineCol, foamCol, mistCol, dotCol;
         const auto colour = [](bool muddy, float a) { return muddy ? AZ::Color(0.80f, 0.76f, 0.68f, a) : AZ::Color(0.92f, 0.95f, 0.97f, a); };
         for (const Drop& d : m_drops)
         {
@@ -127,8 +127,16 @@ namespace IronHorizon
                 mistCol.push_back(colour(d.muddy, 0.10f * fade));
                 continue;
             }
-            // a streak: what the eye sees of a drop crossing in a frame or two (a sheet's longer and thicker)
-            const float len = d.kind == 1 ? 0.09f : 0.045f;
+            // a slow drop is a bead of water; a fast one (and a sheet) a short streak, what the eye sees of it crossing
+            // in a frame
+            const float speed2 = d.v.GetLengthSq();
+            if (d.kind == 0 && speed2 < 36.0f)
+            {
+                dots.push_back(d.p);
+                dotCol.push_back(colour(d.muddy, 0.8f * fade));
+                continue;
+            }
+            const float len = d.kind == 1 ? 0.05f : 0.025f;
             lines.push_back(d.p);
             lines.push_back(d.p - d.v * len);
             const AZ::Color c = colour(d.muddy, (d.kind == 1 ? 0.95f : 0.85f) * fade);
@@ -198,6 +206,19 @@ namespace IronHorizon
         };
         drawLines(lines, lineCol, 4);
         drawLines(foam, foamCol, 6);
+        if (!dots.empty())
+        {
+            AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;
+            args.m_verts = dots.data();
+            args.m_vertCount = uint32_t(dots.size());
+            args.m_colors = dotCol.data();
+            args.m_colorCount = uint32_t(dotCol.size());
+            args.m_size = 5;
+            args.m_opacityType = AZ::RPI::AuxGeomDraw::OpacityType::Translucent;
+            args.m_depthTest = AZ::RPI::AuxGeomDraw::DepthTest::On;
+            args.m_depthWrite = AZ::RPI::AuxGeomDraw::DepthWrite::Off;
+            draw->DrawPoints(args);
+        }
         if (!mist.empty())
         {
             AZ::RPI::AuxGeomDraw::AuxGeomDynamicDrawArguments args;

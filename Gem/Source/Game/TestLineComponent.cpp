@@ -3515,16 +3515,41 @@ namespace IronHorizon
                 m_linesideAt = AZ::GetMin(head + 350.0, m_track->Length() - 1.0);
             }
             const AZ::Transform spot = OnTrack(m_linesideAt, 0);
-            AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * m_linesideSide + AZ::Vector3(0, 0, m_linesideHeight);
+            const auto ground = [](float x, float y, float fallback)
             {
-                // never under the ground: off the line the ground can rise above the rail
                 bool exists = false;
                 float h = 0.0f;
                 AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
-                    eye.GetX(), eye.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
-                if (exists) eye.SetZ(AZ::GetMax(eye.GetZ(), h + m_linesideHeight));
+                    x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                return exists ? h : fallback;
+            };
+            // Dec 5 (the line raised on banks, cut into hillsides): stand on the side whose ground is lower (unless the
+            // filming asked for a side), never under the ground, and high enough to see the train over the bank or the
+            // cut's edge between
+            float side = m_linesideSide;
+            const float railZ = spot.GetTranslation().GetZ();
+            if (m_tourSeconds <= 0.0f)
+            {
+                const AZ::Vector3 a = spot.GetTranslation() + spot.GetBasisY() * side, b = spot.GetTranslation() - spot.GetBasisY() * side;
+                if (ground(b.GetX(), b.GetY(), railZ) + 1.0f < ground(a.GetX(), a.GetY(), railZ)) side = -side;
             }
-            view = AZ::Transform::CreateLookAt(eye, loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f));
+            AZ::Vector3 eye = spot.GetTranslation() + spot.GetBasisY() * side + AZ::Vector3(0, 0, m_linesideHeight);
+            eye.SetZ(AZ::GetMax(eye.GetZ(), ground(eye.GetX(), eye.GetY(), -1e6f) + m_linesideHeight));
+            const AZ::Vector3 target = loco.GetTranslation() + AZ::Vector3(0, 0, 2.5f);
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                float lift = 0.0f;
+                for (int k = 1; k < 10; ++k)
+                {
+                    const float t = float(k) / 10.0f;
+                    const AZ::Vector3 q = eye + (target - eye) * t;
+                    const float clear = ground(q.GetX(), q.GetY(), -1e6f) + 0.6f - q.GetZ();
+                    if (clear > 0.0f) lift = AZ::GetMax(lift, clear / AZ::GetMax(0.1f, 1.0f - t));   // raise the eye so the sight line clears it
+                }
+                if (lift <= 0.0f) break;
+                eye.SetZ(eye.GetZ() + AZ::GetMin(lift, 40.0f));
+            }
+            view = AZ::Transform::CreateLookAt(eye, target);
         }
         if (m_camFixed)
         {
