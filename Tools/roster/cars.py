@@ -163,10 +163,10 @@ def covered_hopper(spec):
         a = math.pi * k / 12
         prof.append((-math.cos(a) * (W - 0.05), belly + 1.0 + math.sin(a) * (top - belly - 1.0)))
     prof = [(W - 0.05, belly + 0.4)] + prof[::-1] + [(-W + 0.05, belly + 0.4)]
-    P.section(body0, body1, [(y, z) for y, z in prof][::-1])
+    P.section(body0, body1, prof)
     for k in range(3):                                                           # bays: slope sheets to the gates
         xc = body0 + (body1 - body0) * (k + 0.5) / 3
-        P.section(xc - 2.1, xc + 2.1, [(-W + 0.1, belly + 0.4), (-0.4, belly - 0.55), (0.4, belly - 0.55), (W - 0.1, belly + 0.4)][::-1])
+        P.section(xc - 2.1, xc + 2.1, [(-W + 0.1, belly + 0.4), (-0.4, belly - 0.55), (0.4, belly - 0.55), (W - 0.1, belly + 0.4)])
         B.box(xc - 0.45, xc + 0.45, -0.55, 0.55, belly - 0.75, belly - 0.55)     # the outlet gate
         B.cylinder_y(xc, belly - 0.66, -0.75, 0.75, 0.05, 10)                    # its operating shaft
     B.box(body0 + 0.6, body1 - 0.6, -0.35, 0.35, top + 0.02, top + 0.12)         # trough hatch

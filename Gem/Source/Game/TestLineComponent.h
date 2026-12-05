@@ -251,6 +251,10 @@ namespace IronHorizon
         void UpdateCrossings(float dt);
         struct SwitchTarget { int siding; AZ::Transform normal, reversed; };
         AZStd::vector<SwitchTarget> m_switchTargets;   // the switch stands' targets (TrackPiece::target indexes them)
+        // the switch points (Tools/make_turnouts.py point_rail): live pieces swung about their heels when a switch is thrown
+        struct SwitchPoints { int siding; int live[2]; AZ::Transform heel[2]; float side[2]; float divergeSide; float angle; float pos; bool shown = false; };
+        AZStd::vector<SwitchPoints> m_switchPoints;
+        void UpdatePoints(float dt);
         AZStd::vector<TrackPiece> m_trackQueue;
         struct TrackRender;                          // the renderer's side (TestLineComponent.cpp: Atom headers live there)
         AZStd::shared_ptr<TrackRender> m_trackRender;

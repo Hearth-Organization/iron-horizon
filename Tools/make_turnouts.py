@@ -125,21 +125,7 @@ def turnout(number, hand):
         for y in {-HALF, HALF, c - HALF, c + HALF}:
             steel.box(x - 0.09, x + 0.09, y - 0.18, y + 0.18, top, top + 0.016)
         x += spacing
-    # switch points: two planed rails from the points, the one against the right stock rail closed (lined for the
-    # straight route here: the left point lies against the left stock rail), tapering from a knife edge
-    plen = {6: 3.35, 8: 4.12, 10: 5.03, 12: 5.94, 15: 7.16, 20: 9.14, 24: 11.89}[number]
-    for side in (-1, 1):
-        stock = side * HALF
-        inner = stock - side * (head / 2 + 0.002)
-        open_gap = 0.0 if side > 0 else 0.12          # the open point stands 4 3/4 in off its stock rail
-        for k in range(6):
-            xa, xb = plen * k / 6, plen * (k + 1) / 6
-            wa, wb = head * min(1.0, 0.15 + k / 5), head * min(1.0, 0.15 + (k + 1) / 5)
-            ya = inner - side * (open_gap * (1 - k / 6))
-            yb = inner - side * (open_gap * (1 - (k + 1) / 6))
-            lo0, hi0 = sorted((ya, ya - side * wa))
-            lo1, hi1 = sorted((yb, yb - side * wb))
-            steel.slab(xa, xb, lo0, hi0, lo1, hi1, -RAIL_H * 0.75, -0.001)
+    # the switch points are their own pieces (point_rail below) so the game can swing them when the switch is thrown
     # switch rods and the head rod out to the stand
     for xr in (0.25, 0.85):
         steel.box(xr - 0.03, xr + 0.03, -HALF - 0.9, HALF, -RAIL_H - 0.01, -RAIL_H + 0.04)
@@ -158,6 +144,27 @@ def turnout(number, hand):
                -RAIL_H * 0.8, -0.002)
     steel.m.save("Turnouts", f"TurnoutSteel{tag}")
     return frog, tie_end
+
+
+POINT_LEN = {6: 3.35, 8: 4.12, 10: 5.03, 12: 5.94, 15: 7.16, 20: 9.14, 24: 11.89}
+POINT_GAP = 0.12                    # an open point stands 4 3/4 in off its stock rail at the toe
+
+
+def point_rail(number, side):
+    """Turnouts/SwitchPoint<N><L|R>: one planed switch point, closed against the left (L) or right (R) stock rail,
+    tapering from a knife edge at the toe to full head width. Saved round its heel (x = 0 the heel, the toe at
+    x = -length; y = 0 the point's back, where it lies against the stock rail) so the game swings it about z by atan(gap / length)."""
+    plen = POINT_LEN[number]
+    head = 0.074
+    m = Piece(1)
+    for k in range(6):
+        xa, xb = -plen + plen * k / 6, -plen + plen * (k + 1) / 6
+        wa, wb = head * min(1.0, 0.15 + k / 5), head * min(1.0, 0.15 + (k + 1) / 5)
+        # the back at y = 0 against the stock rail, the rail's width in toward the track centre (-y for the left point)
+        lo0, hi0 = sorted((0.0, -side * wa))
+        lo1, hi1 = sorted((0.0, -side * wb))
+        m.slab(xa, xb, lo0, hi0, lo1, hi1, -RAIL_H * 0.75, -0.001)
+    m.m.save("Turnouts", f"SwitchPoint{number}{'L' if side > 0 else 'R'}")
 
 
 def stand():
@@ -250,6 +257,7 @@ if __name__ == "__main__":
     for n in NUMBERS:
         for hand in (1, -1):
             f, e = turnout(n, hand)
+            point_rail(n, hand)
         print(f"No. {n}: frog {f:.1f} m, switch ties to {e:.1f} m")
     stand()
     bumper()

@@ -523,10 +523,10 @@ namespace IronHorizon
         else if (name == "ih_hud") { m_hud = value != 0; }
         else if (name == "ih_cam")
         {
-            if (args.size() >= 7)
+            if (args.size() >= 6)
             {
-                m_camEye = AZ::Vector3(float(std::atof(args[1].c_str())), float(std::atof(args[2].c_str())), float(std::atof(args[3].c_str())));
-                m_camAt = AZ::Vector3(float(std::atof(args[4].c_str())), float(std::atof(args[5].c_str())), float(std::atof(args[6].c_str())));
+                m_camEye = AZ::Vector3(float(std::atof(args[0].c_str())), float(std::atof(args[1].c_str())), float(std::atof(args[2].c_str())));
+                m_camAt = AZ::Vector3(float(std::atof(args[3].c_str())), float(std::atof(args[4].c_str())), float(std::atof(args[5].c_str())));
                 m_camFixed = true;
             }
             else
@@ -1180,6 +1180,30 @@ namespace IronHorizon
                 const AZ::Transform tm = frameAt(east ? sp.to : sp.from, east);
                 m_trackQueue.push_back({model(AZStd::string::format("turnoutties%s", tag.c_str()).c_str()), "assets/materials/tiewood.azmaterial", tm});
                 m_trackQueue.push_back({model(AZStd::string::format("turnoutsteel%s", tag.c_str()).c_str()), "assets/materials/trackrails.azmaterial", tm});
+                // the two switch points, each about its heel; the one on the siding's side lies closed when lined normal
+                {
+                    static const AZStd::unordered_map<int, float> pointLen = {{6, 3.35f}, {8, 4.12f}, {10, 5.03f}, {12, 5.94f},
+                                                                              {15, 7.16f}, {20, 9.14f}, {24, 11.89f}};
+                    const auto pl = pointLen.find(sp.number);
+                    const float plen = pl == pointLen.end() ? 5.03f : pl->second;
+                    const float half = (1.435f + 0.074f) * 0.5f, back = half - (0.074f * 0.5f + 0.002f);
+                    SwitchPoints pts;
+                    pts.siding = i;
+                    pts.divergeSide = left ? 1.0f : -1.0f;
+                    pts.angle = std::atan(0.12f / plen);
+                    pts.pos = m_track->Lined(i) ? 1.0f : 0.0f;
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const float sd = k == 0 ? 1.0f : -1.0f;
+                        pts.side[k] = sd;
+                        pts.heel[k] = tm * AZ::Transform::CreateTranslation(AZ::Vector3(plen, sd * back, 0.0f));
+                        TrackPiece p{model(AZStd::string::format("switchpoint%d%c", sp.number, k == 0 ? 'l' : 'r').c_str()),
+                                     "assets/materials/trackrails.azmaterial", pts.heel[k]};
+                        p.live = pts.live[k] = m_liveCount++;
+                        m_trackQueue.push_back(p);
+                    }
+                    m_switchPoints.push_back(pts);
+                }
                 // the stand: 7 ft out from the near rail on the side away from the siding, facing the track
                 const float out = left ? -2.75f : 2.75f;
                 AZ::Transform stand = tm * AZ::Transform::CreateTranslation(AZ::Vector3(0.6f, out, -0.19f));
@@ -1359,6 +1383,33 @@ namespace IronHorizon
             }
         }
         AZ_Printf("IronHorizon", "Crossings: %zu", m_crossingViews.size());
+    }
+
+    void TestLineComponent::UpdatePoints(float dt)
+    {
+        // a hand-thrown switch: the points travel across in about a second and a quarter, the open one swung in about its
+        // heel 4 3/4 in off its stock rail at the toe
+        if (!m_trackRender || !m_trackRender->fp) return;
+        TrackRender& r = *m_trackRender;
+        for (SwitchPoints& p : m_switchPoints)
+        {
+            const float target = m_track->Lined(p.siding) ? 1.0f : 0.0f;
+            const float before = p.pos;
+            const float step = dt / 1.25f;
+            p.pos = target > p.pos ? AZ::GetMin(target, p.pos + step) : AZ::GetMax(target, p.pos - step);
+            if (p.pos == before && p.shown) continue;
+            const float ease = p.pos * p.pos * (3.0f - 2.0f * p.pos);
+            int set = 0;
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto it = r.live.find(p.live[k]);
+                if (it == r.live.end() || it->second >= r.handles.size()) continue;
+                const float open = p.side[k] == p.divergeSide ? ease : 1.0f - ease;
+                ++set;
+                r.fp->SetTransform(r.handles[it->second], p.heel[k] * AZ::Transform::CreateRotationZ(p.side[k] * open * p.angle));
+            }
+            p.shown = set == 2;
+        }
     }
 
     void TestLineComponent::UpdateCrossings(float dt)
@@ -1712,6 +1763,7 @@ namespace IronHorizon
         if (m_trackRender) { m_trackRender->handles.clear(); m_trackRender->targets.clear(); m_trackRender->live.clear(); }
         m_trackQueue.clear();
         m_switchTargets.clear();
+        m_switchPoints.clear();
         m_crossingViews.clear();
         m_detectors.clear();
         m_liveCount = 0;
@@ -2564,6 +2616,7 @@ namespace IronHorizon
         m_frameTimes[m_frameAt++ % m_frameTimes.size()] = float(deltaTime);
         PlaceTrackPieces();
         UpdateCrossings(deltaTime);
+        UpdatePoints(deltaTime);
         UpdateDetectors();
         // ih_gpu: gathering each pass's GPU time (the leaves, and the top-level groups)
         if (m_gpuFrames > 0)

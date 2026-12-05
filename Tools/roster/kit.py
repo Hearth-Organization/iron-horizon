@@ -31,18 +31,20 @@ class Mesh(mw.Mesh):
     def __init__(self, uv=1.0):
         super().__init__(uv)
 
-    # make_world's section() (counter-clockwise outline) and cylinder_x/_y face inward; ours all face out
-    def _flip_since(self, n):
-        self.f[n:] = [tuple(reversed(f)) for f in self.f[n:]]
+    # make_world's section() and cylinder_y have inward sides but outward end caps; cylinder_x is inward all over.
+    # Ours all face out (Dec 5: flipping section's caps too left the long hood's back end see-through).
+    def _flip_since(self, n, count=None):
+        end = len(self.f) if count is None else n + count
+        self.f[n:end] = [tuple(reversed(f)) for f in self.f[n:end]]
 
     def section(self, x0, x1, outline):
-        n = len(self.f); super().section(x0, x1, outline); self._flip_since(n)
+        n = len(self.f); super().section(x0, x1, outline); self._flip_since(n, len(outline))
 
     def cylinder_x(self, *a, **k):
         n = len(self.f); super().cylinder_x(*a, **k); self._flip_since(n)
 
-    def cylinder_y(self, *a, **k):
-        n = len(self.f); super().cylinder_y(*a, **k); self._flip_since(n)
+    def cylinder_y(self, x, z, y0, y1, r, segs=16):
+        n = len(self.f); super().cylinder_y(x, z, y0, y1, r, segs); self._flip_since(n, segs)
 
     def tube(self, pts, r, segs=8, caps=True):
         """A rod or handrail through a list of points."""
@@ -60,7 +62,7 @@ class Mesh(mw.Mesh):
                 k1 = (k + 1) % segs
                 self.quad(tuple(r0[k1]), tuple(r1[k1]), tuple(r1[k]), tuple(r0[k]))
         if caps:
-            for ring, rev in ((rings[0], True), (rings[-1], False)):
+            for ring, rev in ((rings[0], False), (rings[-1], True)):
                 base = len(self.v)
                 for p in ring:
                     self.v.append(tuple(p)); self.u.append((p[0] / self.s, p[2] / self.s))
