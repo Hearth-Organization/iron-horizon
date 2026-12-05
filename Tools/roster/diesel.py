@@ -115,8 +115,15 @@ def road_switcher(spec):
         F.box(x0, x1, -W, W, 0.72, deck)                                          # end plate / pilot face
         Y.box(x1 if s > 0 else x0 - 0.004, x1 + 0.004 if s > 0 else x0, -W, W, 0.72, 0.80)    # yellow edge
     if spec.get("plow", True):
-        plow = [(end_f, 0.18), (end_f + 0.30, 0.18), (end_f + 0.05, 0.74), (end_f, 0.74)]
-        B.section_y(-W + 0.15, W - 0.15, plow)
+        # a V plow: two plates meeting at a point out front, raked back from the rail to the pilot's foot
+        for y0, y1, tip0, tip1 in ((-W + 0.15, 0.0, 0.0, 0.32), (0.0, W - 0.15, 0.32, 0.0)):
+            steps = 6
+            for k in range(steps):
+                ya, yb = y0 + (y1 - y0) * k / steps, y0 + (y1 - y0) * (k + 1) / steps
+                ta = tip0 + (tip1 - tip0) * k / steps
+                tb = tip0 + (tip1 - tip0) * (k + 1) / steps
+                t = (ta + tb) / 2
+                B.section_y(ya, yb, [(end_f, 0.16), (end_f + 0.04 + t, 0.16), (end_f + 0.02 + t * 0.2, 0.74), (end_f, 0.74)])
     # couplers: shank, knuckle and the cut levers across the ends; air hoses with glad hands; MU receptacles
     for x, s in ((front - 0.42, 1), (back + 0.42, -1)):
         B.box(min(x, x + s * 0.45), max(x, x + s * 0.45), -0.10, 0.10, 0.82, 0.98)
