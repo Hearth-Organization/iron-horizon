@@ -117,8 +117,21 @@ namespace IronHorizon::Sim
                 {
                     // on the main (or across the points): every block it covers
                     const double a = std::min(p0.main, p1.main), b = std::max(p0.main, p1.main);
-                    for (int k = BlockAt(a); k <= BlockAt(b) && k < int(m_blockUsers.size()); ++k) addUser(m_blockUsers[k], mi);
-                    spans[mi].push_back({-1, a, b});
+                    const double lap = m_line.Main().Length();
+                    if (m_line.Main().Closed() && b - a > 0.5 * lap)
+                    {
+                        // a car across the loop's seam (MP 32.3 = MP 0): two short pieces, not the whole line between
+                        // (Dec 5: every train "collided" with the train standing across the seam)
+                        for (int k = BlockAt(b); k < int(m_blockUsers.size()); ++k) addUser(m_blockUsers[k], mi);
+                        for (int k = 0; k <= BlockAt(a) && k < int(m_blockUsers.size()); ++k) addUser(m_blockUsers[k], mi);
+                        spans[mi].push_back({-1, b, lap});
+                        spans[mi].push_back({-1, 0.0, a});
+                    }
+                    else
+                    {
+                        for (int k = BlockAt(a); k <= BlockAt(b) && k < int(m_blockUsers.size()); ++k) addUser(m_blockUsers[k], mi);
+                        spans[mi].push_back({-1, a, b});
+                    }
                 }
                 if (p0.siding >= 0 || p1.siding >= 0)
                 {
