@@ -262,7 +262,7 @@ def plan(main, terrain_line_off):
 RR_TABLE = (-6200.0, -3850.0)      # Redrock's turntable (make_world PADS, TestLineComponent::LayTerminal)
 
 
-def through_table(points, centre, depth=60.0):
+def through_table(points, centre, depth=83.0):
     """A terminal lead run on straight across its turntable (lined for it) into the stall opposite, `depth` m past the
     table's centre (Dec 5: engines stand in that stall and drive out)."""
     p = np.array(points, float)
@@ -420,6 +420,8 @@ def network(pts):
             lines[name] = Line(np.array(k["points"], float))
             spurs.append({"name": name, "parent": parent, "from": k["from"], "number": k["number"], "side": k["side"],
                           "kind": k["kind"], "points": k["points"], "bridges": k.get("bridges", []), "kept": True})
+            if k.get("loop_at") is not None:
+                spurs[-1]["loop_at"] = k["loop_at"]       # its end loop too
             return
         par = main if parent is None else lines[parent]
         z0 = float(par.at(from_d)[2])
@@ -490,18 +492,20 @@ def network(pts):
     freight = [("__main__", main)] + [(sp["name"], lines[sp["name"]]) for sp in spurs if sp["kind"] in ("freight", "yard")
                                       and sp["name"] in lines and "terminal" not in sp["name"] and "storage" not in sp["name"]]
     for t in tr:
+        TIGHT = None if t["name"] != "Copper River Line" else True   # it starts right beside the Lakeport branch (Dec 5)
         tp = np.array(t["points"])
         tal = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(tp[:, :2], axis=0).T))])
-        inner = (tal > 80) & (tal < tal[-1] - 80)
+        inner = (tal > (80 if TIGHT is None else 30)) & (tal < tal[-1] - (80 if TIGHT is None else 30))
         if not inner.any():
             continue
         tree = _KD(tp[inner, :2])
+        ttree = _KD(tp[:, :2])
         cands, extra = [], []
         for pname, line in freight:
             q = line.p[::3, :2]
             dd, ii = tree.query(q)
             for k in np.argsort(dd)[:40]:
-                if 150.0 <= dd[k] <= 3500.0:
+                if (150.0 if TIGHT is None else 60.0) <= dd[k] <= 3500.0:
                     cands.append((float(dd[k]), pname, line, q[k], tp[inner][ii[k]]))
             # and places on the transit line ahead of the freight track, within 50 degrees of the way it runs (Dec 5:
             # the nearest place can be off behind it, so the track would have to loop round to reach it)
@@ -520,6 +524,7 @@ def network(pts):
         cands.sort(key=lambda c: c[0])
         extra.sort(key=lambda c: c[0])
         cands = cands[:60] + extra[:400]          # the nearest places first, then the ones ahead
+        WHY = {}
         limit = {"streetcar": 0.05, "metro": 0.045}.get(t["kind"], 0.035)   # metros climb up to ~4.5%
         found = None
         tried = 0
@@ -530,31 +535,132 @@ def network(pts):
             d, _ = line.project(*a_xy)
             h = line.heading(d)
             a = line.at(d)
-            rel = b[:2] - a[:2]
-            side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
-            xy = np.asarray(pursue(a, h, side, 10, [tuple(b[:2])], 150.0))
-            if len(xy) < 3 or np.hypot(*(xy[-1] - b[:2])) > 15.0:
-                continue                      # couldn't swing round to it from here
-            hd = np.unwrap(np.arctan2(*np.diff(xy[::8], axis=0).T[::-1]))
-            if float(np.abs(np.diff(hd)).sum()) > math.radians(150.0):
-                continue                      # it would loop round to get there (Dec 5): another place
-            xy = resample(xy)
-            L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
-            z0, z1 = float(a[2]), float(b[2])
-            if L < 60 or abs(z1 - z0) / L > limit:
+            # it joins the transit line through a turnout (Dec 5, real working track): it comes in alongside the
+            # transit line and meets it at a turnout's angle (tried both ways along it, from a few approach places)
+            jb = int(np.argmin(np.hypot(*(tp[:, :2] - b[:2]).T)))
+            j0, j1 = max(0, jb - 3), min(len(tp) - 1, jb + 3)
+            u0 = tp[j1, :2] - tp[j0, :2]
+            u0 = u0 / np.linalg.norm(u0)
+            first = 1 if float(u0 @ (b[:2] - a[:2])) >= 0 else -1
+            z0, z1 = float(a[2]), float(tp[jb, 2])
+            got = None
+            for dirn in (first, -first):
+                u = u0 * dirn
+                nrm = np.array([-u[1], u[0]])
+                offside = 1.0 if float(nrm @ (a[:2] - b[:2])) > 0 else -1.0
+                for D, off, lead in ((260.0, 20.0, 0.0), (200.0, 14.0, 0.0), (340.0, 28.0, 0.0), (160.0, 10.0, 0.0),
+                                     (260.0, 20.0, 260.0), (340.0, 28.0, 400.0), (200.0, 14.0, 500.0)):
+                    approach = b[:2] - u * D + nrm * offside * off
+                    # a lead-in further back along the transit line (wider out), so it's already lined up
+                    wps = ([tuple(b[:2] - u * (D + lead) + nrm * offside * (off + lead * 0.25))] if lead > 0 else []) + [tuple(approach)]
+                    if np.hypot(*(approach - a[:2])) < 100.0:
+                        WHY["close"] = WHY.get("close", 0) + 1
+                        continue
+                    rel = approach - a[:2]
+                    side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
+                    rel = np.array(wps[0]) - a[:2]
+                    side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
+                    xy = np.asarray(pursue(a, h, side, 10, wps + [tuple(b[:2])], 150.0))
+                    if len(xy) < 3 or np.hypot(*(xy[-1] - b[:2])) > 6.0:
+                        WHY["reach"] = WHY.get("reach", 0) + 1
+                        continue                      # couldn't swing round to it from here
+                    hd = np.unwrap(np.arctan2(*np.diff(xy[::8], axis=0).T[::-1]))
+                    if float(np.abs(np.diff(hd)).sum()) > math.radians(220.0):
+                        WHY["turn"] = WHY.get("turn", 0) + 1
+                        continue                      # it would loop round to get there (Dec 5): another place
+                    last = xy[-1] - xy[max(0, len(xy) - 20)]
+                    if abs(math.atan2(u[0] * last[1] - u[1] * last[0], u @ last)) > math.radians(9.0):
+                        WHY["angle"] = WHY.get("angle", 0) + 1
+                        continue                      # not coming in alongside: no turnout fits
+                    # and it mustn't run over the transit line itself on the way in
+                    near = float(ttree.query(xy[:-260:4])[0].min()) if len(xy) > 264 else 99.0
+                    if near < 4.0:
+                        WHY["over"] = WHY.get("over", 0) + 1
+                        continue
+                    xy = resample(xy)
+                    L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
+                    if L < 60 or abs(z1 - z0) / L > limit:
+                        WHY["grade"] = WHY.get("grade", 0) + 1
+                        continue
+                    got = (side, xy, L, dirn)
+                    break
+                if got:
+                    break
+            if got is None:
                 continue
-            found = (pname, d, side, xy, L, z0, z1)
+            side, xy, L, dirn = got
+            found = (pname, d, side, xy, L, z0, z1, jb, dirn)
             break
+        if found is None and not t["closed"]:
+            # no room for a turnout along it: join it end-on instead (the city line's own track runs on into the
+            # connection at one of its ends), coming in lined up with the line
+            for jb in (0, len(tp) - 1):
+                inward = tp[min(jb + 4, len(tp) - 1), :2] - tp[jb, :2] if jb == 0 else tp[jb - 4, :2] - tp[jb, :2]
+                u = inward / np.linalg.norm(inward)
+                tries = []
+                for pname, line in freight:
+                    q = line.p[::3, :2]
+                    dd = np.hypot(*(q - tp[jb, :2]).T)
+                    for k in np.argsort(dd)[:30]:
+                        if 90.0 <= dd[k] <= 3500.0:
+                            tries.append((float(dd[k]), pname, line, q[k]))
+                tries.sort(key=lambda c: c[0])
+                for dist, pname, line, a_xy in tries[:80]:
+                    d, _ = line.project(*a_xy)
+                    h = line.heading(d)
+                    a = line.at(d)
+                    for D in (200.0, 320.0, 140.0, 90.0, 60.0):
+                        wps = [tuple(tp[jb, :2] - u * D)]
+                        if np.hypot(*(np.array(wps[0]) - a[:2])) < 40.0:
+                            continue
+                        rel = np.array(wps[0]) - a[:2]
+                        side = 1.0 if (math.cos(h) * rel[1] - math.sin(h) * rel[0]) > 0 else -1.0
+                        xy = np.asarray(pursue(a, h, side, 10, wps + [tuple(tp[jb, :2])], 150.0))
+                        if len(xy) < 3 or np.hypot(*(xy[-1] - tp[jb, :2])) > 6.0:
+                            continue
+                        hd = np.unwrap(np.arctan2(*np.diff(xy[::8], axis=0).T[::-1]))
+                        if float(np.abs(np.diff(hd)).sum()) > math.radians(220.0):
+                            continue
+                        last = xy[-1] - xy[max(0, len(xy) - 20)]
+                        if abs(math.atan2(u[0] * last[1] - u[1] * last[0], u @ last)) > math.radians(6.0):
+                            continue
+                        if len(xy) > 64 and float(ttree.query(xy[:-40:4])[0].min()) < 4.0:
+                            continue
+                        xy = resample(xy)
+                        L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
+                        z0, z1 = float(a[2]), float(tp[jb, 2])
+                        if L < 60 or abs(z1 - z0) / L > limit:
+                            continue
+                        found = (pname, d, side, xy, L, z0, z1, jb, 1 if jb == 0 else -1)
+                        break
+                    if found:
+                        break
+                if found:
+                    print(f"  ({t['name']}: joined end-on)")
+                    break
         if found is None:
-            print(f"no connection for {t['name']} ({len(cands)} places tried)")
+            print(f"no connection for {t['name']} ({len(cands)} places tried)", WHY)
             continue
-        pname, d, side, xy, L, z0, z1 = found
+        pname, d, side, xy, L, z0, z1, jb, dirn = found
         al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
         z = z0 + (z1 - z0) * al / al[-1]
-        lines[f"{t['name']} connection"] = Line(np.column_stack([xy, z]))
-        spurs.append({"name": f"{t['name']} connection", "parent": None if pname == "__main__" else pname,
-                      "from": round(d, 2), "number": 10, "side": side, "kind": "freight",
-                      "points": [[round(float(u), 3) for u in q] for q in np.column_stack([xy, z])]})
+        own = np.column_stack([xy, z])
+        # and on along the transit line's own rails (not laid again: rails_to) to its end, or round a loop line and
+        # back into itself (loop_at), so a train lined onto the connection runs out onto the city line
+        if t["closed"]:
+            on = np.vstack([tp[jb:], tp[:jb + 1]]) if dirn > 0 else np.vstack([tp[jb::-1], tp[:jb - 1:-1]])
+        else:
+            on = tp[jb:] if dirn > 0 else tp[jb::-1]
+        on = on[1:]
+        on = on[np.hypot(*(on[:, :2] - own[-1, :2]).T) > 0.5] if not t["closed"] else on
+        pts_all = np.vstack([own, on]) if len(on) else own
+        lines[f"{t['name']} connection"] = Line(pts_all)
+        item = {"name": f"{t['name']} connection", "parent": None if pname == "__main__" else pname,
+                "from": round(d, 2), "number": 10, "side": side, "kind": "freight", "rails_to": round(L, 2),
+                "points": [[round(float(u), 3) for u in q] for q in pts_all]}
+        if t["closed"] and len(on):
+            item["loop_at"] = round(L, 2)
+        spurs.append(item)
         print(f"connection: {t['name']} <- {pname.replace('__main__', 'main line')}, {L:.0f} m, {abs(z1 - z0) / L:.1%}")
     # End loops (Dec 5, the owner: "make sure it dosnt end"): the long branches end in a loop that runs back into the
     # branch itself, so a train lined onto one goes round and round. A full circle tangent to the branch's end, on
@@ -631,7 +737,8 @@ def network(pts):
                 merged[-1] = (merged[-1][0], max(merged[-1][1], b))
             else:
                 merged.append((a, b))
-        item["bridges"] = [[round(a, 1), round(b, 1)] for a, b in merged]
+        own = item.get("rails_to", al[-1] + 1.0)        # a connection's run along a transit line is that line's track
+        item["bridges"] = [[round(a, 1), round(min(b, own), 1)] for a, b in merged if a < own - 1.0]
     return spurs, SIDINGS, tr
 
 

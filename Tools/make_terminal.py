@@ -37,7 +37,7 @@ TT_R = 60 * FT                 # 120 ft turntable
 PIT_R = TT_R + 0.35
 STALL_ANGLE = math.radians(7.5)
 R_IN = 33.0                    # the roundhouse's inner (door) wall
-R_OUT = 66.0                   # its back wall: 108 ft stalls, long enough for a modern six-axle road unit
+R_OUT = 86.0                   # its back wall: 174 ft stalls (Dec 5, the owner: the whole engine inside), two six-axle units or a Big Boy and tender
 EAVE_IN, EAVE_OUT = 6.6, 8.2   # roof heights over the rail at the door wall and the back wall
 WALL = 0.45                    # 18 in brick
 

@@ -21,11 +21,11 @@
         "wind.grassMap": "../Textures/Grass/grass_map_lutrgba8.png",
         "wind.grassMapMin": [
             -13440.0,
-            -7492.5
+            -7680.0
         ],
         "wind.grassMapSize": [
-            18618.75,
-            17971.875
+            18792.1875,
+            18159.375
         ],
         "wind.grassHeights": [
             -27.5,

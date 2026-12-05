@@ -1239,9 +1239,10 @@ namespace IronHorizon
         // switch ties, nor over the turnouts of the tracks that leave it (a yard's ladder, a branch's spurs), rails only
         // on its bridges' open decks, and laid as what it is (a branch line, yard, industry or team track)
         const auto lineOf = [&](const Sim::TrackSpline& t, double ownTies, const AZStd::vector<AZStd::pair<double, double>>& turnouts,
-                                const std::vector<std::pair<double, double>>& bridges, const Sim::TrackSpec& spec)
+                                const std::vector<std::pair<double, double>>& bridges, const Sim::TrackSpec& spec, double end = -1.0)
         {
-            AZStd::vector<double> at = {0.0, t.Length()};
+            const double len = end > 0.0 ? AZ::GetMin(end, t.Length()) : t.Length();   // a connection: its own rails only
+            AZStd::vector<double> at = {0.0, len};
             AZStd::vector<AZStd::pair<double, double>> bare = turnouts;
             if (ownTies > 0) bare.push_back({0.0, ownTies});
             for (const auto& [a, b] : bare) { at.push_back(a); at.push_back(b); }
@@ -1249,7 +1250,7 @@ namespace IronHorizon
             AZStd::sort(at.begin(), at.end());
             for (size_t k = 0; k + 1 < at.size(); ++k)
             {
-                const double a = AZ::GetClamp(at[k], 0.0, t.Length()), b = AZ::GetClamp(at[k + 1], 0.0, t.Length());
+                const double a = AZ::GetClamp(at[k], 0.0, len), b = AZ::GetClamp(at[k + 1], 0.0, len);
                 if (b - a < 0.5) continue;
                 const double mid = 0.5 * (a + b);
                 bool tieless = false, deck = false;
@@ -1258,6 +1259,10 @@ namespace IronHorizon
                 LayTrack(t, a, b, spec, m_trackPieces, deck ? 2 : (tieless ? 0 : 1));
             }
         };
+        // the city transit lines' tracks first (the connections join them: ConnectionJoin)
+        m_transit.clear();
+        for (const Sim::TransitSpec& tr : Sim::TestLineTransit())
+            m_transit.push_back({tr, AZStd::make_shared<Sim::TrackSpline>(tr.points, 1.0)});
         static const char* spurKinds[] = {"branch", "yard", "industry", "industry"};
         for (int i = 0; i < m_track->SpurCount(); ++i)
         {
@@ -1291,17 +1296,22 @@ namespace IronHorizon
             for (int c = 0; c < m_track->SpurCount(); ++c)
                 if (m_track->Spur(c).parent == i)
                     turnouts.push_back({m_track->Spur(c).from - 1.2, m_track->Spur(c).from + tieEnd(m_track->Spur(c).number)});
-            lineOf(t, AZ::GetMin(tieEnd(sp.number), t.Length() * 0.4), turnouts, sp.bridges, spec);
+            // a connection to a city line: its own rails up to the turnout on the city line, where it joins that line's
+            // own track (LayTurnouts), the tie-less span over that turnout's ties left out
+            int joinLine = -1;
+            double joinAt = 0.0;
+            bool endOn = false;
+            const bool joins = sp.railsTo > 0.0 && ConnectionJoin(i, joinLine, joinAt, endOn);
+            const double own = joins ? (endOn ? sp.railsTo : sp.railsTo - 30.0) : -1.0;
+            lineOf(t, AZ::GetMin(tieEnd(sp.number), t.Length() * 0.4), turnouts, sp.bridges, spec, own);
         }
         // the city transit lines (laid and graded now; their electric trains later): third-rail metro, electrified
         // commuter lines, streetcars in the street
         static const char* transitKinds[] = {"third-rail", "electric-main", "street"};
-        m_transit.clear();
-        for (const Sim::TransitSpec& tr : Sim::TestLineTransit())
+        for (const TransitLine& tr : m_transit)
         {
-            m_transit.push_back({tr, AZStd::make_shared<Sim::TrackSpline>(tr.points, 1.0)});
-            const Sim::TrackPreset* preset = Sim::FindPreset(transitKinds[AZ::GetClamp(tr.kind, 0, 2)]);
-            lineOf(*m_transit.back().track, 0.0, {}, tr.bridges, preset ? preset->spec : m_plan.main);
+            const Sim::TrackPreset* preset = Sim::FindPreset(transitKinds[AZ::GetClamp(tr.spec.kind, 0, 2)]);
+            lineOf(*tr.track, 0.0, {}, tr.spec.bridges, preset ? preset->spec : m_plan.main);
         }
         LayTurnouts();
         LayBridges();
@@ -1309,6 +1319,35 @@ namespace IronHorizon
         LayCrossings();
         LayLineside();
         if (m_geometry) PostSpeedBoards();
+    }
+
+    bool TestLineComponent::ConnectionJoin(int spur, int& transit, double& at, bool& endOn) const
+    {
+        // a connection ("<city line> connection", Tools/make_network.py) and where its own rails meet that city line
+        const Sim::SpurSpec& sp = m_track->Spur(spur);
+        if (sp.railsTo <= 0.0) return false;
+        const AZStd::string name(sp.name);
+        const size_t cut = name.rfind(" connection");
+        if (cut == AZStd::string::npos) return false;
+        const AZStd::string line = name.substr(0, cut);
+        const Sim::TrackSpline& conn = m_track->SpurTrack(spur);
+        const Sim::Vec3 j = conn.At(AZ::GetMin(sp.railsTo, conn.Length())).position;
+        for (size_t n = 0; n < m_transit.size(); ++n)
+        {
+            if (line != m_transit[n].spec.name) continue;
+            const Sim::TrackSpline& t = *m_transit[n].track;
+            double best = 1e18;
+            for (double d = 0.0; d <= t.Length(); d += 2.0)
+            {
+                const Sim::Vec3 q = t.At(d).position;
+                const double e = (q.x - j.x) * (q.x - j.x) + (q.y - j.y) * (q.y - j.y);
+                if (e < best) { best = e; at = d; }
+            }
+            transit = int(n);
+            endOn = !m_transit[n].spec.closed && (at < 15.0 || at > t.Length() - 15.0);
+            return true;
+        }
+        return false;
     }
 
     void TestLineComponent::LayTurnouts()
@@ -1387,6 +1426,33 @@ namespace IronHorizon
             // off the main, or off the spur it leaves (a yard's ladder, a branch's own spurs)
             addTurnout(-2 - k, sp.number, sp.side > 0,
                        sp.parent < 0 ? frameAt(sp.from, false) : frameOn(m_track->SpurTrack(sp.parent), sp.from, false));
+        }
+        // where a connection joins a city transit line (Dec 5, working track): a turnout on the city line, its points
+        // toward the way the connection runs on, the connection coming in on the diverging side; thrown with the
+        // connection's own switch
+        for (int k = 0; k < m_track->SpurCount(); ++k)
+        {
+            const Sim::SpurSpec& sp = m_track->Spur(k);
+            if (sp.railsTo <= 0.0) continue;
+            int ti = -1;
+            double at = 0.0;
+            bool endOn = false;
+            if (!ConnectionJoin(k, ti, at, endOn) || endOn) continue;   // joined end-on: the city line just runs on into it
+            const Sim::TrackSpline& conn = m_track->SpurTrack(k);
+            const Sim::TrackPoint join = conn.At(AZ::GetMin(sp.railsTo, conn.Length()));
+            {
+                const Sim::TrackSpline& t = *m_transit[ti].track;
+                const Sim::Vec3 tf = t.At(at).forward;
+                const bool same = tf.x * join.forward.x + tf.y * join.forward.y > 0.0;
+                // the points a little on along the way it runs, facing back toward the connection
+                const double pointsAt = AZ::GetClamp(at + (same ? 6.0 : -6.0), 0.0, t.Length());
+                const Sim::Vec3 back = conn.At(AZ::GetMax(0.0, sp.railsTo - 40.0)).position;
+                const Sim::Vec3 p = t.At(pointsAt).position;
+                // seen from the points looking back along the city line, which side the connection comes in on
+                const double fx = same ? -tf.x : tf.x, fy = same ? -tf.y : tf.y;
+                const bool left = fx * (back.y - p.y) - fy * (back.x - p.x) > 0.0;
+                addTurnout(-2 - k, 10, left, frameOn(t, pointsAt, same));
+            }
         }
         // bumping posts a few feet short of each end of the main line, facing the trains coming at them (only when the
         // main has ends: on the loop its two ends are one place in the middle of the line, Dec 5)
@@ -2052,7 +2118,7 @@ namespace IronHorizon
                 m_trackQueue.push_back({model("StallDoors"), "assets/materials/terminaldoors.azmaterial", tm});
                 m_trackQueue.push_back({model("StallFloor"), "assets/materials/terminalconcrete.azmaterial", tm});
                 if (k == 6) m_trackQueue.push_back({model("StallEndWall"), "assets/materials/terminalbrick.azmaterial", tm});
-                lay(at(a, ttR + 0.1f), at(a, 64.0f), street);
+                lay(at(a, ttR + 0.1f), at(a, 84.0f), street);   // to the back wall (174 ft stalls, Dec 5)
                 // the stall straight across the table from the lead: the lead runs on into it and your engines start
                 // there (Dec 5), so no engine is drawn standing in it
                 const float across = lead + AZ::Constants::Pi;

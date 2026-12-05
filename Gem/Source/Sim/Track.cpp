@@ -437,6 +437,7 @@ namespace IronHorizon::Sim
             spec.parent = s.parent;
             spec.kind = s.kind;
             spec.loopAt = s.loopAt;
+            spec.railsTo = s.railsTo;
             for (int k = 0; k < s.count; ++k)
             {
                 const auto& p = TestLineData::SpurPoints[s.first + k];

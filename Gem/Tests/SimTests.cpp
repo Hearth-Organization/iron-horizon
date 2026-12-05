@@ -88,12 +88,13 @@ int main()
         const double loopLength = net.Length();
         const SpurSpec& sp = net.Spur(0);
         const double spurLen = net.SpurTrack(0).Length();
-        Check(spurLen > 250 && spurLen < 400, "the terminal lead is about 1,000 ft long (m)", spurLen);
+        Check(spurLen > 300 && spurLen < 500, "the terminal lead is about 1,300 ft long, across the table into its stall (m)", spurLen);
         const Vec3 start = net.SpurTrack(0).At(0).position, onMain = net.Main().At(sp.from).position;
         Check((start - onMain).Length() < 0.05, "the spur starts on the main at its switch (m)", (start - onMain).Length());
         const Vec3 end = net.SpurTrack(0).At(spurLen).position;
         const double toTable = std::hypot(end.x + 7300.0, end.y - 5420.0);
-        Check(toTable > 18.5 && toTable < 20.5, "it ends at the turntable's pit, 60 ft from its centre (m)", toTable);
+        // on across the turntable into the stall opposite, to its back wall (Dec 5: 174 ft stalls, the whole engine inside)
+        Check(toTable > 80.0 && toTable < 86.0, "it ends at the stall's back wall, about 270 ft past the table's centre (m)", toTable);
         double tight = 1e9;
         for (double s = 5; s < spurLen - 5; s += 2)
         {
@@ -160,7 +161,7 @@ int main()
     // ---- Sidings and switches ----
     {
         TrackNetwork net(TestLinePoints(), TestLineSidings());
-        Check(net.SidingCount() == 8, "the line has its eight sidings (summit, foothills, west yard, four more, the valley second main)", net.SidingCount());
+        Check(net.SidingCount() == 9, "the line has its nine sidings (summit, foothills, Lakeport yard 1 and 2, four more, the valley second main)", net.SidingCount());
         const double mainLength = net.Length();
         const SidingSpec top = net.Siding(0);
         Check(top.to - top.from > 1000, "the summit siding holds a long train (m)", top.to - top.from);

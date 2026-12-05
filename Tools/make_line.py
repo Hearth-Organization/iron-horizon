@@ -187,7 +187,7 @@ TERMINAL_LEAD_DEG = 135.0
 SPUR_NUMBER = 10
 SPUR_R = 200.0
 TABLE_EDGE = 60 * 0.3048 + 0.35 + 0.6       # the pit's coping, where the lead's rails end
-STALL_DEPTH = 60.0                          # the lead runs this far past the table's centre, to the stall's back wall
+STALL_DEPTH = 83.0                          # the lead runs this far past the table's centre, to the stall's back wall
 
 
 def _spur_path(x0, y0):
@@ -282,13 +282,14 @@ def write(pts, names, info, terrain=None):
         "    // dead-end tracks off the main (spurs): through a No. `number` switch on the left (side 1) or right (-1)\n"
         "    // parent: -1 off the main line, else the index of the spur it leaves; kind: 0 freight, 1 yard, 2 industry, 3 town\n"
         "    // loopAt: m along the spur where its end loop comes back into it (-1: a dead end)\n"
-        "    struct Spur { const char* name; double from; int number; double side; int parent; int kind; int first, count; double loopAt; };\n"
+        "    // railsTo: m of its own rails; beyond, it runs on a city transit line's track (a connection; -1: all its own)\n"
+        "    struct Spur { const char* name; double from; int number; double side; int parent; int kind; int first, count; double loopAt; double railsTo; };\n"
         "    inline constexpr Spur Spurs[] = {\n" + ",\n".join(
-            '        {"%s", %.2f, %d, %.1f, %d, %d, %d, %d, %.2f}' % (x["name"], x["from"], x["number"], x["side"],
+            '        {"%s", %.2f, %d, %.1f, %d, %d, %d, %d, %.2f, %.2f}' % (x["name"], x["from"], x["number"], x["side"],
                                                    -1 if x["parent"] is None else [y["name"] for y in spur].index(x["parent"]),
                                                    ["freight", "yard", "industry", "town"].index(x["kind"]),
                                                    sum(len(y["points"]) for y in spur[:k]), len(x["points"]),
-                                                   x.get("loop_at", -1.0))
+                                                   x.get("loop_at", -1.0), x.get("rails_to", -1.0))
             for k, x in enumerate(spur)) + "\n    };\n"
         f"    inline constexpr int SpurPointCount = {sum(len(x['points']) for x in spur)};\n"
         "    inline constexpr double SpurPoints[SpurPointCount][3] = {\n" + ",\n".join(

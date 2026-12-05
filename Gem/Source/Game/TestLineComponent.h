@@ -274,6 +274,7 @@ namespace IronHorizon
         // the engine terminal by the west valley yard (Tools/make_terminal.py): the turntable, two roundhouses, their
         // stall tracks and the lead, an engine standing in every stall
         void LayTerminal();
+        bool ConnectionJoin(int spur, int& transit, double& at, bool& endOn) const;   // where a connection meets its city line
         void LayTerminalAt(const AZ::Vector3& centre, float lead, int spur = -1, double pitIn = 0.0);
         // the turntables (Dec 5: "a turntable that actually turns"): each turns the end of its lead spur (the bridge and
         // the stall beyond, Sim::TrackNetwork::SetTable); its bridge, cab and rails are live pieces turned with it

@@ -99,6 +99,9 @@ namespace IronHorizon::Sim
         // this far along it, the same way, so a train lined onto it goes round and round instead of reaching an end
         // (negative: a plain dead end)
         double loopAt = -1;
+        // a connection to a city transit line (Dec 5): its own rails this far, then on along the transit line's track
+        // (laid with that line; -1: all its own)
+        double railsTo = -1;
     };
 
     // A city transit line (Dec 5: metro, commuter, streetcar): laid and graded now, not yet part of the network the
