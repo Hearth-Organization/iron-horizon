@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.03,
+            0.035,
+            0.04,
+            1.0
+        ],
+        "roughness.factor": 0.04,
+        "metallic.factor": 0.0,
+        "opacity.mode": "Blended",
+        "opacity.factor": 0.18,
+        "opacity.alphaSource": "None",
+        "opacity.alphaAffectsSpecular": 1.0,
+        "general.doubleSided": true
+    }
+}

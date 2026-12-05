@@ -1,0 +1,18 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            0.98,
+            0.95,
+            1.0
+        ],
+        "roughness.factor": 0.35,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/marble_tiles/marble_tiles_diff.png",
+        "normal.textureMap": "../Textures/Scanned/marble_tiles/marble_tiles_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/marble_tiles/marble_tiles_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/marble_tiles/marble_tiles_ao.png"
+    }
+}

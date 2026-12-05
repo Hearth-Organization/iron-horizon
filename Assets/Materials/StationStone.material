@@ -1,0 +1,18 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.9,
+            0.88,
+            0.85,
+            1.0
+        ],
+        "roughness.factor": 0.85,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/castle_wall_slates/castle_wall_slates_diff.png",
+        "normal.textureMap": "../Textures/Scanned/castle_wall_slates/castle_wall_slates_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/castle_wall_slates/castle_wall_slates_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/castle_wall_slates/castle_wall_slates_ao.png"
+    }
+}

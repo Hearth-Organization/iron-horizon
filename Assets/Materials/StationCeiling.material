@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.15,
+            1.12,
+            1.05,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/plaster_grey_04/plaster_grey_04_diff.png",
+        "normal.textureMap": "../Textures/Scanned/plaster_grey_04/plaster_grey_04_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/plaster_grey_04/plaster_grey_04_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/plaster_grey_04/plaster_grey_04_ao.png",
+        "general.doubleSided": true
+    }
+}

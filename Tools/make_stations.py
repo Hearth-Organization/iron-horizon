@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "roster"))
 import make_world as mw  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,7 +88,11 @@ def stations():
              ("Granite Gap", 26400, 1), ("Fourmile", 31700, -1), ("Juniper Flats", 41000, -1), ("Three Canyons", 46000, -1)]
     for name, s, side in towns:
         add(name, -1, s, side, DEPOT, 60)
-    add("Redrock Union Station", -1, 37350, -1, UNION, 120)   # on the valley side (the cut is on the other)
+    # Redrock Union Station: on the Metro Line 2 where it passes the plan's place beside the main (the yards and the
+    # valley's second main leave no room along the main itself)
+    i2, p2, s2 = transit["Redrock Metro Line 2"]
+    a2, _ = project(p2, s2, main_off(37350, 40))
+    add("Redrock Union Station", i2, float(np.clip(a2, 80, s2[-1] - 80)), 1, UNION, 120)
 
     # the Circle Line's stations (the plan's angles on its loop)
     loop = (-8700, 7200, 1550, 880, 0.1)
@@ -140,18 +145,139 @@ def stations():
     return out
 
 
+def place_buildings(st):
+    """Which side each station's building goes on: the side asked for, or the other if a track runs through its
+    footprint (sidings, spurs, other lines); none if both sides are taken. Fills "building" (0/1) and may flip "side"."""
+    from scipy.spatial import cKDTree
+    data = json.load(open(ROOT / "Assets" / "Lines" / "mountain.json"))
+    main, ms = polyline(data["points"])
+    lines = {-1: (main, ms)}
+    for i, t in enumerate(data["transit"]):
+        lines[i] = polyline(t["points"])
+    pts = []
+    for sd in data["sidings"]:
+        for a in np.arange(sd["from"], sd["to"], 4.0):
+            q = np.array([np.interp(a, ms, main[:, 0]), np.interp(a, ms, main[:, 1])])
+            qa = np.array([np.interp(a + 2, ms, main[:, 0]), np.interp(a + 2, ms, main[:, 1])])
+            f = (qa - q) / max(np.linalg.norm(qa - q), 1e-6)
+            pts.append(q + np.array([-f[1], f[0]]) * sd["offset"])
+    others = {}
+    for sp in data["spurs"]:
+        q = np.array(sp["points"])[:, :2]
+        if sp.get("rails_to"):
+            # a connection: only its own rails (beyond, it runs on a city line's track)
+            al = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+            q = q[al <= sp["rails_to"] - 5.0]
+        pts.extend(q[::2])
+    tracks_all = np.array(pts)
+    for st_ in st:
+        p, s = lines[st_["line"]]
+        own = []
+        for k, (q, q2) in lines.items():
+            if k != st_["line"]:
+                own.append(q[::2])
+        tree = cKDTree(np.vstack([tracks_all] + own))
+        st_["building"] = 0
+        if st_["kind"] == STREET:
+            continue
+        a0 = st_["along"]
+        # the place asked for first, then up to 250 m either way along the line (the platform moves with it)
+        tries = [(d, sd, b) for b in (True, False) for d in ((0, 40, -40, 80, -80, 120, -120, 170, -170, 250, -250, 350, -350, 450, -450)
+                                               + ((600, -600, 750, -750, 900, -900, 1100, -1100, 1300, -1300)
+                                                  if st_["kind"] == UNION else ()))
+                 for sd in (st_["side"], -st_["side"])]
+        for shift, side, bigok in tries:
+          big = (st_["kind"] == UNION or "Union Station" in st_["name"]) and bigok
+          a = a0 + shift
+          if a < 60 or a > s[-1] - 60:
+              continue
+          i = int(np.clip(np.searchsorted(s, a), 1, len(p) - 1))
+          f = (p[i] - p[i - 1]) / np.linalg.norm(p[i] - p[i - 1])
+          n = np.array([-f[1], f[0]])
+          c = p[i - 1] + f * (a - s[i - 1])
+          if True:
+            # the footprint (26 m x 11 m, 6 m out; 48 x 18 for a union station) sampled every 2 m
+            L_, D_ = (48.0, 18.0) if big else (26.0, 11.0)
+            ok = True
+            # (the platform's own line is fine; anything else within 4 m of the footprint isn't)
+            for u in np.arange(-L_ / 2 - 2, L_ / 2 + 2.1, 2.0):
+                for v in np.arange(2.5, 6.0 + D_ + 2.1, 2.0):
+                    q = c + f * u + n * v * side
+                    if tree.query(q)[0] < 4.0:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                st_["side"] = side
+                st_["building"] = 1 if big or not (st_["kind"] == UNION or "Union Station" in st_["name"]) else 2
+                st_["along"] = round(a, 1)
+                break
+        if st_["building"]:
+            continue
+
+
 def write_header(st):
-    rows = ",\n".join('        {"%s", %d, %.1f, %d, %d, %.0f}' % (s["name"], s["line"], s["along"], s["side"], s["kind"], s["length"])
+    rows = ",\n".join('        {"%s", %d, %.1f, %d, %d, %.0f, %d, "%s"}' % (s["name"], s["line"], s["along"], s["side"], s["kind"],
+                                                                     s["length"], s.get("building", 0), slug(s["name"]))
                       for s in st)
     (ROOT / "Gem" / "Source" / "Sim" / "StationData.h").write_text(
         "#pragma once\n// Made by Tools/make_stations.py from the map plan: every station. Don't edit by hand.\n\n"
         "namespace IronHorizon::Sim::StationData\n{\n"
         "    // line: -1 the main, else a city transit line (TestLineData::Transits); along: m along it, the platform's\n"
         "    // middle; side: 1 on the left going along, -1 the right; kind: 0 town depot, 1 high platform, 2 streetcar stop,\n"
-        "    // 3 union station; length: the platform's (m)\n"
-        "    struct Station { const char* name; int line; double along; int side; int kind; double length; };\n"
+        "    // 3 union station; length: the platform's (m); building: 1 with its station building (room for it on that\n"
+        "    // side), 2 a union station with only room for the smaller house; board: its name board's material (StationName_<board>)\n"
+        "    struct Station { const char* name; int line; double along; int side; int kind; double length; int building; const char* board; };\n"
         "    inline constexpr Station Stations[] = {\n" + rows + "\n    };\n"
         f"    inline constexpr int Count = {len(st)};\n}}\n")
+
+
+def slug(name):
+    return "".join(ch for ch in name.title() if ch.isalnum())
+
+
+def name_boards(st):
+    """Each station's name board: cream serif capitals on deep green inside a cream border (our own plain style)."""
+    from PIL import Image, ImageDraw, ImageFont
+    out = ROOT / "Assets" / "Textures" / "Signs"
+    out.mkdir(parents=True, exist_ok=True)
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+    done = set()
+    for s_ in st:
+        key = slug(s_["name"])
+        if key in done:
+            continue
+        done.add(key)
+        text = s_["name"].upper()
+        for cut in (" (CIRCLE LINE)", " (METRO LINE 1)", " (METRO LINE 2)"):
+            text = text.replace(cut, "")
+        W, H = 1024, 154
+        img = Image.new("RGB", (W, H), (26, 58, 40))
+        d = ImageDraw.Draw(img)
+        d.rectangle([6, 6, W - 7, H - 7], outline=(222, 210, 176), width=6)
+        size = 96
+        while size > 30:
+            f = ImageFont.truetype(font_path, size)
+            bb = d.textbbox((0, 0), text, font=f)
+            if bb[2] - bb[0] < W - 70:
+                break
+            size -= 4
+        bb = d.textbbox((0, 0), text, font=f)
+        d.text(((W - (bb[2] - bb[0])) / 2 - bb[0], (H - (bb[3] - bb[1])) / 2 - bb[1]), text, font=f, fill=(232, 222, 190))
+        a = np.asarray(img).astype(np.float32)
+        a = np.clip(a * (0.94 + 0.06 * np.random.default_rng(len(key)).random(a.shape[:2]))[..., None].repeat(1, 2)
+                    if False else a, 0, 255)
+        img.save(out / f"station_{key}.png")
+        mw.material(f"StationName_{key}", f"Signs/station_{key}.png", (1, 1, 1), rough=0.55)
+
+
+def uvquad(m, pts, uvs):
+    n = len(m.v)
+    for p_, t in zip(pts, uvs):
+        m.v.append(tuple(p_))
+        m.u.append(tuple(t))
+    m.f.append((n, n + 1, n + 2, n + 3))
 
 
 # ---------------------------------------------------------------- models
@@ -162,132 +288,140 @@ LOW_Z = 0.20
 
 
 def platforms():
-    m = mw.Mesh(0.5)
-    m.box(0.0, 10.0, EDGE + 0.6, EDGE + 4.0, -3.0, HIGH_Z)            # the slab, down into the ground
-    m.box(0.0, 10.0, EDGE + 0.02, EDGE + 0.6, -3.0, HIGH_Z - 0.02)    # under the edge strip
+    import kit
+    # the high platform: concrete slab deck, a concrete face down to the ballast, the yellow warning strip and coping
+    m = mw.Mesh(1.85)
+    m.box(0.0, 10.0, EDGE + 0.6, EDGE + 4.2, -3.0, HIGH_Z)
     m.save("Stations", "PlatformSlab")
-    e = mw.Mesh(0.5)
-    e.box(0.0, 10.0, EDGE, EDGE + 0.6, HIGH_Z - 0.02, HIGH_Z)          # the yellow tactile strip
-    e.box(0.0, 10.0, EDGE, EDGE + 0.04, -0.6, HIGH_Z - 0.02)          # its nosing down the face
+    face = mw.Mesh(1.0)
+    face.box(0.0, 10.0, EDGE + 0.02, EDGE + 0.6, -0.9, HIGH_Z - 0.03)
+    face.save("Stations", "PlatformFace")
+    e = mw.Mesh(1.8)
+    e.box(0.0, 10.0, EDGE + 0.08, EDGE + 0.6, HIGH_Z - 0.03, HIGH_Z)
     e.save("Stations", "PlatformEdge")
-    lo = mw.Mesh(0.5)
-    lo.box(0.0, 10.0, EDGE - 0.1, EDGE + 3.0, -2.0, LOW_Z)
+    c = mw.Mesh(1.0)
+    c.box(0.0, 10.0, EDGE, EDGE + 0.08, -0.9, HIGH_Z + 0.005)                    # the white coping lip
+    c.save("Stations", "PlatformCoping")
+    # the low (town) platform: brick pavers, a concrete curb, the warning strip
+    lo = mw.Mesh(2.0)
+    lo.box(0.0, 10.0, EDGE + 0.75, EDGE + 4.4, -2.0, LOW_Z)
     lo.save("Stations", "LowSlab")
+    lc = mw.Mesh(1.0)
+    lc.box(0.0, 10.0, EDGE - 0.1, EDGE + 0.15, -0.8, LOW_Z + 0.01)
+    lc.save("Stations", "LowCurb")
+    le = mw.Mesh(1.8)
+    le.box(0.0, 10.0, EDGE + 0.15, EDGE + 0.75, -0.3, LOW_Z)
+    le.save("Stations", "LowEdge")
 
 
 def shelter():
-    f = mw.Mesh(1.0)
+    import kit
+    # the platform canopy: round steel columns on the platform's middle line every 10 m, cantilevered ribs, a
+    # standing-seam roof pitched back to a gutter, a fascia, light fittings under it, a bench and a bin at each column
     yc = EDGE + 2.6
-    for x in (1.0, 6.0, 11.0):
-        f.box(x - 0.08, x + 0.08, yc - 0.08, yc + 0.08, HIGH_Z, HIGH_Z + 3.4)               # posts
-        f.box(x - 0.06, x + 0.06, EDGE + 0.9, yc + 1.4, HIGH_Z + 3.25, HIGH_Z + 3.45)      # cantilever arms
-    f.box(0.0, 12.0, yc - 0.1, yc + 0.1, HIGH_Z + 3.3, HIGH_Z + 3.5)                       # spine
-    f.box(1.5, 10.5, yc + 0.2, yc + 0.35, HIGH_Z + 0.45, HIGH_Z + 0.55)                    # bench seat
+    zt = HIGH_Z + 3.6
+    f = kit.Mesh(1.0)
+    f.cylinder_z(5.0, yc, HIGH_Z, zt, 0.11, 16)
+    f.cylinder_z(5.0, yc, HIGH_Z, HIGH_Z + 0.08, 0.2, 16)                         # base plate
+    f.box(4.9, 5.1, EDGE + 0.55, EDGE + 4.3, zt - 0.05, zt + 0.25)                 # rib
+    f.box(4.92, 5.08, yc - 1.4, yc, zt - 0.6, zt - 0.05)                          # knee brace
+    f.box(0.0, 10.0, yc - 0.08, yc + 0.08, zt + 0.05, zt + 0.3)                   # purlin over the columns
+    f.box(0.0, 10.0, EDGE + 0.45, EDGE + 0.6, zt + 0.15, zt + 0.55)               # fascia toward the track
+    f.box(0.0, 10.0, EDGE + 4.25, EDGE + 4.45, zt - 0.05, zt + 0.15)              # gutter at the back
+    f.cylinder_z(9.9, EDGE + 4.35, HIGH_Z, zt, 0.05, 8)                            # downpipe
+    # bench (iron frame) and bin by the column
+    for x in (2.0, 7.0):
+        f.box(x - 0.9, x + 0.9, yc + 0.7, yc + 0.75, HIGH_Z + 0.44, HIGH_Z + 0.47)
+        for xx in (x - 0.8, x + 0.8):
+            f.box(xx - 0.03, xx + 0.03, yc + 0.45, yc + 0.95, HIGH_Z, HIGH_Z + 0.44)
+            f.box(xx - 0.03, xx + 0.03, yc + 0.93, yc + 0.97, HIGH_Z + 0.44, HIGH_Z + 0.95)
+    f.cylinder_z(5.6, yc + 0.6, HIGH_Z, HIGH_Z + 0.9, 0.22, 12)
     f.save("Stations", "ShelterFrame")
-    r = mw.Mesh(0.5)
-    r.box(-0.2, 12.2, EDGE + 0.7, yc + 1.6, HIGH_Z + 3.45, HIGH_Z + 3.6)                   # roof deck
+    w = kit.Mesh(1.0)
+    for x in (2.0, 7.0):
+        for k in range(3):
+            w.box(x - 0.9, x + 0.9, yc + 0.48 + k * 0.1, yc + 0.56 + k * 0.1, HIGH_Z + 0.47, HIGH_Z + 0.5)
+        for k in range(3):
+            w.box(x - 0.9, x + 0.9, yc + 0.92, yc + 0.95, HIGH_Z + 0.58 + k * 0.12, HIGH_Z + 0.66 + k * 0.12)
+    w.save("Stations", "ShelterWood")
+    r = mw.Mesh(2.0)
+    a0, a1 = (EDGE + 0.5, zt + 0.5), (EDGE + 4.35, zt + 0.15)
+    r.quad((0.0, a0[0], a0[1]), (0.0, a1[0], a1[1]), (10.0, a1[0], a1[1]), (10.0, a0[0], a0[1]))
     r.save("Stations", "ShelterRoof")
+    lt = kit.Mesh(1.0)
+    for x in (2.5, 7.5):
+        lt.box(x - 0.6, x + 0.6, EDGE + 1.3, EDGE + 1.45, zt - 0.12, zt - 0.05)    # strip lights under the canopy
+    lt.save("Stations", "ShelterLight")
     # the streetcar stop: a small three-sided glass shelter on the low platform
-    s = mw.Mesh(1.0)
-    y0, y1, x0, x1, z0, z1 = EDGE + 1.6, EDGE + 2.8, 2.0, 6.0, LOW_Z, LOW_Z + 2.4
-    for x in (x0, x1):
+    s_ = kit.Mesh(1.0)
+    y0, y1, x0, x1, z0, z1 = EDGE + 1.6, EDGE + 3.6, 1.5, 6.5, LOW_Z, LOW_Z + 2.5
+    for x in (x0, x1, (x0 + x1) / 2):
         for y in (y0, y1):
-            s.box(x - 0.04, x + 0.04, y - 0.04, y + 0.04, z0, z1)
-    s.box(x0 - 0.15, x1 + 0.15, y0 - 0.3, y1 + 0.15, z1, z1 + 0.08)                         # roof
-    s.box(x0 + 0.3, x1 - 0.3, y1 - 0.35, y1 - 0.2, z0 + 0.45, z0 + 0.5)                     # bench
-    s.save("Stations", "StopShelter")
+            s_.box(x - 0.04, x + 0.04, y - 0.04, y + 0.04, z0, z1)
+    s_.box(x0 - 0.2, x1 + 0.2, y0 - 0.5, y1 + 0.15, z1, z1 + 0.1)
+    for k in range(3):
+        s_.box(x0 + 0.4, x1 - 0.4, y1 - 0.45 + k * 0.1, y1 - 0.37 + k * 0.1, z0 + 0.45, z0 + 0.48)
+    s_.cylinder_z(x1 + 0.6, y0, z0, z0 + 3.0, 0.05, 8)                             # the stop's sign post
+    s_.save("Stations", "StopShelter")
     g = mw.Mesh(1.0)
-    g.box(x0, x1, y1 - 0.01, y1 + 0.01, z0 + 0.15, z1 - 0.05)                              # back pane
+    g.box(x0, x1, y1 - 0.01, y1 + 0.01, z0 + 0.1, z1 - 0.05)
     for x in (x0, x1):
-        g.box(x - 0.01, x + 0.01, y0 + 0.4, y1, z0 + 0.15, z1 - 0.05)                       # end panes
+        g.box(x - 0.01, x + 0.01, y0 + 0.4, y1, z0 + 0.1, z1 - 0.05)
     g.save("Stations", "StopShelterGlass")
-
-
-def depot():
-    """A combination depot (waiting room, agent's office with its bay, freight room), 66 x 24 ft, set back from the
-    track behind the low platform."""
-    x0, x1 = -10.0, 10.0                  # 66 ft along the track, centred on the station
-    y0, y1 = EDGE + 3.0, EDGE + 3.0 + 7.3   # 24 ft deep
-    zf, ze, zr = LOW_Z, LOW_Z + 3.7, LOW_Z + 6.4   # floor, eaves, ridge
-    base = mw.Mesh(0.5)
-    base.box(x0 - 0.2, x1 + 0.2, y0 - 0.2, y1 + 0.2, -2.5, zf)
-    base.save("Stations", "DepotBase")
-    w = mw.Mesh(0.5)
-    t = 0.15
-    w.box(x0, x1, y0, y0 + t, zf, ze)          # track side
-    w.box(x0, x1, y1 - t, y1, zf, ze)          # back
-    w.box(x0, x0 + t, y0, y1, zf, ze)          # ends
-    w.box(x1 - t, x1, y0, y1, zf, ze)
-    # the operator's bay: three sides out toward the track, at the middle
-    w.box(-1.6, 1.6, y0 - 1.0, y0 - 0.85, zf, ze)
-    w.box(-1.6, -1.45, y0 - 1.0, y0, zf, ze)
-    w.box(1.45, 1.6, y0 - 1.0, y0, zf, ze)
-    w.save("Stations", "DepotWalls")
-    tr = mw.Mesh(0.5)
-    # battens every 2 ft on the long walls, corner boards, a belt course, the freight door's frame
-    for x in np.arange(x0 + 0.3, x1, 0.6):
-        if -1.7 < x < 1.7:
-            continue
-        tr.box(x - 0.03, x + 0.03, y0 - 0.03, y0, zf, ze)
-        tr.box(x - 0.03, x + 0.03, y1, y1 + 0.03, zf, ze)
-    for y in np.arange(y0 + 0.3, y1, 0.6):
-        tr.box(x0 - 0.03, x0, y - 0.03, y + 0.03, zf, ze)
-        tr.box(x1, x1 + 0.03, y - 0.03, y + 0.03, zf, ze)
-    tr.box(x0 - 0.05, x1 + 0.05, y0 - 0.06, y0, zf + 1.0, zf + 1.1)
-    tr.box(x0 - 0.05, x1 + 0.05, y1, y1 + 0.06, zf + 1.0, zf + 1.1)
-    # brackets under the eaves
-    for x in np.arange(x0 + 1.0, x1, 2.0):
-        for y, d in ((y0, -1), (y1, 1)):
-            tr.box(x - 0.06, x + 0.06, min(y, y + d * 1.1), max(y, y + d * 1.1), ze - 0.7, ze - 0.55)
-            tr.box(x - 0.05, x + 0.05, min(y, y + d * 0.5), max(y, y + d * 0.5), ze - 1.4, ze - 0.7)
-    # the freight room's sliding door (track side, the east end), and the passenger doors
-    tr.box(5.0, 8.0, y0 - 0.08, y0, zf, zf + 2.9)
-    for x in (-6.0, 3.0):
-        tr.box(x, x + 1.0, y0 - 0.06, y0, zf, zf + 2.3)
-    tr.save("Stations", "DepotTrim")
-    g = mw.Mesh(1.0)
-    for x in (-8.0, -4.2, 3.9):
-        if x == 3.9:
-            continue
-        g.box(x, x + 1.0, y0 - 0.02, y0 + 0.02, zf + 1.0, zf + 2.6)
-        g.box(x, x + 1.0, y1 - 0.02, y1 + 0.02, zf + 1.0, zf + 2.6)
-    g.box(-1.3, 1.3, y0 - 1.02, y0 - 0.98, zf + 1.0, zf + 2.6)       # the bay's windows
-    for x in (-1.6, 1.6):
-        g.box(x - 0.02, x + 0.02, y0 - 0.85, y0 - 0.15, zf + 1.0, zf + 2.6)
-    g.save("Stations", "DepotWindows")
-    r = mw.Mesh(0.25)
-    ov = 1.2                                # deep eaves over the platform
-    a0, a1, b0, b1 = x0 - ov, x1 + ov, y0 - ov, y1 + ov
-    ym = (y0 + y1) / 2
-    hx = (b1 - b0) / 2
-    # hipped: two long slopes and two hip ends, to a ridge
-    ra, rb = a0 + hx, a1 - hx
-    r.quad((a0, b0, ze), (a1, b0, ze), (rb, ym, zr), (ra, ym, zr))
-    r.quad((a1, b1, ze), (a0, b1, ze), (ra, ym, zr), (rb, ym, zr))
-    r.quad((a0, b1, ze), (a0, b0, ze), (ra, ym, zr), (ra, ym, zr))
-    r.quad((a1, b0, ze), (a1, b1, ze), (rb, ym, zr), (rb, ym, zr))
-    r.quad((a0, b0, ze - 0.12), (a0, b1, ze - 0.12), (a1, b1, ze - 0.12), (a1, b0, ze - 0.12))   # soffit
-    r.box(-0.4, 0.4, ym - 0.4, ym + 0.4, zr - 0.5, zr + 1.0)          # chimney
-    r.save("Stations", "DepotRoof")
+    # name boards (one texture across each): on a building's awning fascia, on a canopy, on a stop's post
+    for name, w_, h_, y, z in (("NameBoardHouse", 4.0, 0.6, EDGE + 1.0 - 0.07, 0.0), ("NameBoardStop", 1.4, 0.21, EDGE + 1.55, LOW_Z + 2.55)):
+        b_ = mw.Mesh(1.0)
+        uvquad(b_, [(-w_ / 2, y, z), (w_ / 2, y, z), (w_ / 2, y, z + h_), (-w_ / 2, y, z + h_)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+        b_.save("Stations", name)
+        back = mw.Mesh(1.0)
+        back.box(-w_ / 2 - 0.03, w_ / 2 + 0.03, y + 0.002, y + 0.05, z - 0.03, z + h_ + 0.03)
+        back.save("Stations", name + "Back")
 
 
 def materials():
-    mw.material("PlatformConcrete", "concrete_basecolor.png", (0.70, 0.68, 0.64), rough=0.9, normal="concrete_normal.png", tile=0.5)
-    mw.material("PlatformYellow", None, (0.85, 0.66, 0.08), rough=0.7)
-    mw.material("ShelterSteel", "metal_basecolor.png", (0.12, 0.20, 0.17), rough=0.55, metal=0.5)
-    mw.material("ShelterRoof", None, (0.30, 0.31, 0.32), rough=0.6, metal=0.3, extra={"general.doubleSided": True})
-    mw.material("StationGlass", None, (0.10, 0.13, 0.14), rough=0.05, metal=0.1, extra={"general.doubleSided": True})
-    mw.material("DepotSiding", "wood_basecolor.png", (0.78, 0.66, 0.44), rough=0.8)
-    mw.material("DepotTrim", "wood_basecolor.png", (0.30, 0.17, 0.10), rough=0.75)
-    mw.material("DepotRoof", "gravel_basecolor.png", (0.22, 0.14, 0.11), rough=0.9, tile=0.25, extra={"general.doubleSided": True})
+    S = "Scanned"
+
+    def scanned(name, set_, color=(1, 1, 1), rough=0.85, extra=None, diff=None):
+        g = f"{S}/{set_}/{set_}"
+        e = {"roughness.textureMap": f"../Textures/{g}_rough.png", "occlusion.diffuseTextureMap": f"../Textures/{g}_ao.png"}
+        e.update(extra or {})
+        mw.material(name, diff or f"{g}_diff.png", color, rough=rough, normal=f"{g}_nor.png", extra=e)
+
+    from PIL import Image
+    # grey copies to tint: the warning strip yellow, the canopy roof a dark grey-green
+    for set_, out in (("dashed_anti_skid_tiles", "grey"), ("box_profile_metal_sheet", "grey")):
+        src = ROOT / "Assets" / "Textures" / S / set_ / f"{set_}_diff.png"
+        # (named ..._diff so the engine reads it as a colour texture: a plain _grey name made it a one-channel red one)
+        Image.open(src).convert("L").convert("RGB").save(src.with_name(f"{set_}_{out}_diff.png"))
+    scanned("PlatformConcrete", "concrete_tiles", (1.05, 1.03, 1.0))
+    mw.material("PlatformFace", "concrete_basecolor.png", (0.55, 0.53, 0.5), rough=0.9, normal="concrete_normal.png")
+    mw.material("PlatformCoping", "concrete_basecolor.png", (0.92, 0.9, 0.86), rough=0.8, normal="concrete_normal.png")
+    scanned("PlatformYellow", "dashed_anti_skid_tiles", (1.0, 0.78, 0.18), rough=0.8,
+            diff=f"{S}/dashed_anti_skid_tiles/dashed_anti_skid_tiles_grey_diff.png")
+    scanned("PlatformPavers", "brick_pavement_02", (1.15, 0.85, 0.75))
+    scanned("ShelterRoof", "box_profile_metal_sheet", (0.42, 0.48, 0.45), rough=0.5,
+            extra={"general.doubleSided": True, "metallic.factor": 0.6},
+            diff=f"{S}/box_profile_metal_sheet/box_profile_metal_sheet_grey_diff.png")
+    mw.material("ShelterSteel", "metal_basecolor.png", (0.10, 0.22, 0.17), rough=0.45, metal=0.6, normal="metal_normal.png")
+    mw.material("StationGlass", None, (0.05, 0.06, 0.065), rough=0.03, metal=0.0,
+                extra={"opacity.mode": "Blended", "opacity.factor": 0.2, "opacity.alphaSource": "None",
+                       "opacity.alphaAffectsSpecular": 1.0, "general.doubleSided": True})
 
 
 if __name__ == "__main__":
     st = stations()
+    place_buildings(st)
     write_header(st)
-    print(f"{len(st)} stations:", ", ".join(s["name"] for s in st))
+    print(f"{len(st)} stations, {sum(s['building'] for s in st)} with buildings:",
+          ", ".join(f"{s['name']}{'' if s['building'] or s['kind'] == STREET else ' (no room)'}" for s in st))
     if "--data" not in sys.argv:
         materials()
+        name_boards(st)
         platforms()
         shelter()
-        depot()
+        import make_station_buildings as sb
+        sb.materials()
+        sb.building("StationHouse", 26.0, 11.0, 6.0, 0.25, 2)
+        sb.building("StationHouseHigh", 26.0, 11.0, EDGE + 4.2, HIGH_Z, 2)
+        sb.building("UnionStation", 48.0, 18.0, 6.0, 0.25, 3, hall=22.0)
+        sb.building("UnionStationHigh", 48.0, 18.0, EDGE + 4.2, HIGH_Z, 3, hall=22.0)

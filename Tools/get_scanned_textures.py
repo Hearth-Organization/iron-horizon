@@ -30,6 +30,18 @@ SETS = {
     # bark
     "pine_bark": "pine bark (lodgepole, ponderosa)",
     "jolcham_oak_bark_01": "oak bark",
+    # stations (Dec 5, the owner: "Make the Stations look real")
+    "large_red_bricks": "station walls (red brick)",
+    "roof_slates_03": "station roofs (slate)",
+    "brick_pavement_02": "town station platforms (brick pavers)",
+    "concrete_tiles": "city platforms (concrete slabs)",
+    "dashed_anti_skid_tiles": "platform edge warning strip",
+    "box_profile_metal_sheet": "platform canopy roofs",
+    "dark_wooden_planks": "station floors (wood)",
+    "plaster_grey_04": "station inside walls and ceilings (plaster)",
+    "marble_tiles": "union station hall floor",
+    "castle_wall_slates": "station base course (stone)",
+    "brown_planks_05": "station doors, counters, benches (wood)",
 }
 MAPS = {"Diffuse": "diff", "nor_gl": "nor", "Rough": "rough", "Displacement": "disp", "AO": "ao"}
 

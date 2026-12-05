@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.85,
+            0.87,
+            0.9,
+            1.0
+        ],
+        "roughness.factor": 0.85,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/roof_slates_03/roof_slates_03_diff.png",
+        "normal.textureMap": "../Textures/Scanned/roof_slates_03/roof_slates_03_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/roof_slates_03/roof_slates_03_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/roof_slates_03/roof_slates_03_ao.png",
+        "general.doubleSided": true
+    }
+}

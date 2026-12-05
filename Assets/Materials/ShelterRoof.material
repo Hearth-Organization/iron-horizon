@@ -3,13 +3,17 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.3,
-            0.31,
-            0.32,
+            0.42,
+            0.48,
+            0.45,
             1.0
         ],
-        "roughness.factor": 0.6,
-        "metallic.factor": 0.3,
+        "roughness.factor": 0.5,
+        "metallic.factor": 0.6,
+        "baseColor.textureMap": "../Textures/Scanned/box_profile_metal_sheet/box_profile_metal_sheet_grey_diff.png",
+        "normal.textureMap": "../Textures/Scanned/box_profile_metal_sheet/box_profile_metal_sheet_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/box_profile_metal_sheet/box_profile_metal_sheet_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/box_profile_metal_sheet/box_profile_metal_sheet_ao.png",
         "general.doubleSided": true
     }
 }

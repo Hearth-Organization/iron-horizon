@@ -1351,50 +1351,79 @@ namespace IronHorizon
             if (back) f = -f;
             return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position));
         };
+        static const char* const houseParts[] = {"Stone", "StoneTrim", "Trim", "Brick", "Plaster", "WindowPaint", "GlassClear", "Wood",
+                                                 "Iron", "FloorWood", "Ceiling", "Light", "Slate", "Marble"};
         for (int i = 0; i < SD::Count; ++i)
         {
             const SD::Station& st = SD::Stations[i];
             const Sim::TrackSpline* line = st.line < 0 ? &m_track->Main()
                                          : (st.line < int(m_transit.size()) ? m_transit[st.line].track.get() : nullptr);
             if (!line) continue;
+            const double L = line->Length();
+            auto wrap = [&](double s) { return line->Closed() ? std::fmod(s + L, L) : s; };
             // on the right going along: the frame turned round (its left is then the track's right), laid from the far end
             const bool back = st.side < 0;
-            const int pieces = AZStd::max(1, int(std::round(st.length / 10.0)));
+            const bool street = st.kind == 2;
+            const bool high = !street && st.line >= 0;      // the city lines' platforms are high, the main's towns low
+            const bool union_ = st.building && (st.kind == 3 || AZStd::string(st.name).find("Union Station") != AZStd::string::npos);
+            const bool big = union_ && st.building == 1;
+            const float halfBuilding = st.building ? (big ? 24.0f : 13.0f) + 1.0f : 0.0f;
+            const int pieces = AZStd::max(street ? 1 : 2, int(std::round(st.length / 10.0)));
             const double first = st.along - pieces * 5.0;
             for (int k = 0; k < pieces; ++k)
             {
                 const double s = back ? first + (k + 1) * 10.0 : first + k * 10.0;
-                const AZ::Transform tm = frameOn(*line, line->Closed() ? std::fmod(s + line->Length(), line->Length()) : s, back);
-                if (st.kind == 1)
+                const AZ::Transform tm = frameOn(*line, wrap(s), back);
+                if (high)
                 {
                     m_trackQueue.push_back({model("PlatformSlab"), mat("PlatformConcrete"), tm});
+                    m_trackQueue.push_back({model("PlatformFace"), mat("PlatformFace"), tm});
                     m_trackQueue.push_back({model("PlatformEdge"), mat("PlatformYellow"), tm});
-                    if (k % 2 == 0 && k + 1 < pieces)
+                    m_trackQueue.push_back({model("PlatformCoping"), mat("PlatformCoping"), tm});
+                    // the canopy, except where the building's own awning covers the platform
+                    const double mid = first + k * 10.0 + 5.0 - st.along;
+                    if (std::fabs(mid) > halfBuilding)
                     {
-                        // a shelter over every other length, along the platform's middle
                         m_trackQueue.push_back({model("ShelterFrame"), mat("ShelterSteel"), tm});
+                        m_trackQueue.push_back({model("ShelterWood"), mat("StationWood"), tm});
                         m_trackQueue.push_back({model("ShelterRoof"), mat("ShelterRoof"), tm});
+                        m_trackQueue.push_back({model("ShelterLight"), mat("StationLight"), tm});
                     }
                 }
                 else
                 {
-                    m_trackQueue.push_back({model("LowSlab"), mat("PlatformConcrete"), tm});
+                    m_trackQueue.push_back({model("LowSlab"), mat("PlatformPavers"), tm});
+                    m_trackQueue.push_back({model("LowCurb"), mat("PlatformCoping"), tm});
+                    m_trackQueue.push_back({model("LowEdge"), mat("PlatformYellow"), tm});
                 }
             }
-            const AZ::Transform mid = frameOn(*line, line->Closed() ? std::fmod(st.along + line->Length(), line->Length()) : st.along, back);
-            if (st.kind == 2)
+            const AZ::Transform mid = frameOn(*line, wrap(st.along), back);
+            const AZStd::string board = AZStd::string::format("StationName_%s", st.board);
+            if (street)
             {
                 const AZ::Transform at = mid * AZ::Transform::CreateTranslation(AZ::Vector3(-4.0f, 0.0f, 0.0f));
                 m_trackQueue.push_back({model("StopShelter"), mat("ShelterSteel"), at});
                 m_trackQueue.push_back({model("StopShelterGlass"), mat("StationGlass"), at});
+                const AZ::Transform sign = mid * AZ::Transform::CreateTranslation(AZ::Vector3(3.1f, 0.0f, 0.0f));
+                m_trackQueue.push_back({model("NameBoardStop"), mat(board.c_str()), sign});
+                m_trackQueue.push_back({model("NameBoardStopBack"), mat("ShelterSteel"), sign});
+                continue;
             }
-            else if (st.kind == 0 || st.kind == 3)
+            if (st.building)
             {
-                m_trackQueue.push_back({model("DepotBase"), mat("PlatformConcrete"), mid});
-                m_trackQueue.push_back({model("DepotWalls"), mat("DepotSiding"), mid});
-                m_trackQueue.push_back({model("DepotTrim"), mat("DepotTrim"), mid});
-                m_trackQueue.push_back({model("DepotWindows"), mat("StationGlass"), mid});
-                m_trackQueue.push_back({model("DepotRoof"), mat("DepotRoof"), mid});
+                // the station building (Tools/make_station_buildings.py): a two-story house, or the union station
+                const AZStd::string base = AZStd::string::format("%s%s", big ? "UnionStation" : "StationHouse", high ? "High" : "");
+                for (const char* part : houseParts)
+                {
+                    if (!big && AZStd::string(part) == "Marble") continue;
+                    const AZStd::string m = AZStd::string::format("Station%s", part);
+                    m_trackQueue.push_back({model((base + part).c_str()), mat(m.c_str()), mid});
+                }
+                // its name board on the awning's fascia, facing the track
+                const float floor = high ? 1.22f : 0.25f;
+                const AZ::Transform sign = mid * AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, floor + 3.0f));
+                m_trackQueue.push_back({model("NameBoardHouse"), mat(board.c_str()), sign});
+                m_trackQueue.push_back({model("NameBoardHouseBack"), mat("StationTrim"), sign});
             }
         }
     }

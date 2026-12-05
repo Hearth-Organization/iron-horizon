@@ -3,13 +3,17 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.1,
-            0.13,
-            0.14,
+            0.05,
+            0.06,
+            0.065,
             1.0
         ],
-        "roughness.factor": 0.05,
-        "metallic.factor": 0.1,
+        "roughness.factor": 0.03,
+        "metallic.factor": 0.0,
+        "opacity.mode": "Blended",
+        "opacity.factor": 0.2,
+        "opacity.alphaSource": "None",
+        "opacity.alphaAffectsSpecular": 1.0,
         "general.doubleSided": true
     }
 }

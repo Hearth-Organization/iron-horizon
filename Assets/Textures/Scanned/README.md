@@ -15,3 +15,14 @@ Photo-scanned PBR sets from Poly Haven (https://polyhaven.com), CC0 (public doma
 - `gravel_stones`: track ballast. 2.0 m across. By Amal Kumar, Poly Haven, CC0.
 - `pine_bark`: pine bark (lodgepole, ponderosa). 2.0 m across. By Dimitrios Savva, Poly Haven, CC0.
 - `jolcham_oak_bark_01`: oak bark. 2.0 m across. By Charlotte Baglioni, Poly Haven, CC0.
+- `large_red_bricks`: station walls (red brick). 2.0 m across. By Rob Tuytel, Poly Haven, CC0.
+- `roof_slates_03`: station roofs (slate). 3.0 m across. By Rob Tuytel, Poly Haven, CC0.
+- `brick_pavement_02`: town station platforms (brick pavers). 2.0 m across. By Charlotte Baglioni, Poly Haven, CC0.
+- `concrete_tiles`: city platforms (concrete slabs). 1.9 m across. By Dimitrios Savva, Poly Haven, CC0.
+- `dashed_anti_skid_tiles`: platform edge warning strip. 1.8 m across. By Amal Kumar, Poly Haven, CC0.
+- `box_profile_metal_sheet`: platform canopy roofs. 2.0 m across. By Amal Kumar, Poly Haven, CC0.
+- `dark_wooden_planks`: station floors (wood). 2.0 m across. By Amal Kumar, Poly Haven, CC0.
+- `plaster_grey_04`: station inside walls and ceilings (plaster). 1.5 m across. By Rob Tuytel, Poly Haven, CC0.
+- `marble_tiles`: union station hall floor. 2.0 m across. By Charlotte Baglioni, Poly Haven, CC0.
+- `castle_wall_slates`: station base course (stone). 2.5 m across. By Rob Tuytel, Poly Haven, CC0.
+- `brown_planks_05`: station doors, counters, benches (wood). 1.0 m across. By Rob Tuytel, Poly Haven, CC0.

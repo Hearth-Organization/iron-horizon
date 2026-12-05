@@ -3,16 +3,16 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.7,
-            0.68,
-            0.64,
+            1.05,
+            1.03,
+            1.0,
             1.0
         ],
-        "roughness.factor": 0.9,
+        "roughness.factor": 0.85,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/concrete_basecolor.png",
-        "normal.textureMap": "../Textures/concrete_normal.png",
-        "uv.tileU": 0.5,
-        "uv.tileV": 0.5
+        "baseColor.textureMap": "../Textures/Scanned/concrete_tiles/concrete_tiles_diff.png",
+        "normal.textureMap": "../Textures/Scanned/concrete_tiles/concrete_tiles_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/concrete_tiles/concrete_tiles_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/concrete_tiles/concrete_tiles_ao.png"
     }
 }
