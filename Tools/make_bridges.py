@@ -265,6 +265,261 @@ def materials():
     mw.material("BridgeGalvanised", "metal_basecolor.png", (0.55, 0.56, 0.57), rough=0.45, metal=0.8)
 
 
+# ---------------------------------------------------------------- more styles (Dec 5, the owner: "for the bridges have
+# MANY diffrent styles"; "the feet all most be touching the ground, well actully in the gound"). Every support is
+# built from its top down (z = 0 its top) and stretched or picked by height, so its foot always goes into the ground.
+
+GIRDER_BOT = TIE_TOP - TIE_D - 8 * FT          # a deck girder's bearings
+BENT_HEIGHTS = (8, 15, 25, 35, 50, 70)         # steel viaduct bents, m from the girders' bearings to the footings
+TIMBER_HEIGHTS = (4, 8, 12, 16, 22)            # timber trestle bents, m from the cap to the mudsills
+TIMBER_SPAN = 14 * FT
+ARCH_SPAN = 60 * FT
+ARCH_SPRING = -9.0                             # the arch's springing line under the rail top
+BOX_SPAN = 100 * FT
+THROUGH_SPAN = 60 * FT
+DECK_TRUSS = 120 * FT
+
+
+def steel_bent(H):
+    """A steel viaduct bent: two battered columns (1 in 6), X bracing in panels about 7 m tall, struts at each panel,
+    a cap girder under the deck girders and a concrete pedestal at each foot. z = 0 its top, the feet at -H."""
+    m = kit.Mesh(1.0)
+    w0 = 39 * IN
+    panels = max(1, int(round(H / 7.0)))
+    m.box(-0.35, 0.35, -w0 - 0.5, w0 + 0.5, -0.9, 0.0)                     # cap
+    w = lambda z: w0 + (-z) / 6.0
+    for side in (-1, 1):
+        beam(m, (0, side * w0, -0.9), (0, side * w(-H + 1.2), -H + 1.2), 0.5, 0.5)
+        m.box(-0.8, 0.8, side * w(-H + 1.2) - 0.8, side * w(-H + 1.2) + 0.8, -H, -H + 1.2)   # pedestal, into the ground
+    for k in range(panels):
+        za = -0.9 - (H - 2.1) * k / panels
+        zb = -0.9 - (H - 2.1) * (k + 1) / panels
+        beam(m, (0, -w(za), za), (0, w(zb), zb), 0.16, 0.22)
+        beam(m, (0, w(za), za), (0, -w(zb), zb), 0.16, 0.22)
+        beam(m, (0, -w(zb), zb), (0, w(zb), zb), 0.25, 0.3)
+    m.save("Bridges", f"SteelBent{H}")
+
+
+def timber_bent(H):
+    """A timber trestle bent: five 12 in piles (the outer two battered), a 12 by 14 in cap, sway braces crossing each
+    story of about 5 m and a sash between them; the piles run on down into the ground. z = 0 the cap's top."""
+    m = kit.Mesh(1.0)
+    m.box(-0.18, 0.18, -2.3, 2.3, -0.36, 0.0)                             # cap
+    ys = (-1.95, -0.9, 0.0, 0.9, 1.95)
+    foot = lambda y: y * (1 + (H / 10.0) * (0.12 if abs(y) > 1.5 else 0.0))
+    for y in ys:
+        m.tube([(0, y, -0.36), (0, foot(y), -H - 2.0)], 0.155, segs=8)
+    stories = max(1, int(round(H / 5.0)))
+    for k in range(stories):
+        za = -0.6 - (H - 0.6) * k / stories
+        zb = -0.6 - (H - 0.6) * (k + 1) / stories
+        fa = lambda y: y + (foot(y) - y) * (-za) / (H + 2.0)
+        fb = lambda y: y + (foot(y) - y) * (-zb) / (H + 2.0)
+        for x in (-0.2, 0.2):
+            beam(m, (x, fa(-1.95), za), (x, fb(1.95), zb), 0.08, 0.25)
+            beam(m, (x, fa(1.95), za), (x, fb(-1.95), zb), 0.08, 0.25)
+            beam(m, (x, fb(-1.95) - 0.2, zb), (x, fb(1.95) + 0.2, zb), 0.08, 0.25)   # girts
+    m.save("Bridges", f"TimberBent{H}")
+
+
+def timber_deck():
+    """One 14 ft trestle span: three 8 by 16 in stringers under each rail, the bridge ties and guard timbers on top."""
+    m = kit.Mesh(1.0)
+    top = TIE_TOP - TIE_D
+    for yc in (-28.25 * IN, 28.25 * IN):
+        for dy in (-0.25, 0.0, 0.25):
+            m.box(0.0, TIMBER_SPAN, yc + dy - 0.1, yc + dy + 0.1, top - 16 * IN, top)
+    m.save("Bridges", "TimberStringers14")
+    bridge_deck(TIMBER_SPAN, None, "TimberTies14")
+    handrail(TIMBER_SPAN, "Handrail14", top)
+
+
+def arch_span():
+    """A 60 ft concrete arch between two pier faces 10 ft thick: the ring, spandrel walls up to the deck, a parapet
+    each side, fill and the bridge ties on top; z = 0 the rail top, the springing line at ARCH_SPRING. Built of strips
+    so every face is a box's (solid, faces out)."""
+    m = kit.Mesh(1.5)
+    L = ARCH_SPAN
+    pier = 1.5                                   # half the pier at each end belongs to this span
+    a0, a1 = pier, L - pier
+    half = (a1 - a0) / 2
+    rise = 6.2
+    R = (half ** 2 + rise ** 2) / (2 * rise)
+    cx, cz = (a0 + a1) / 2, ARCH_SPRING + rise - R
+    W = 2.55
+    ring = 0.9
+    deck = TIE_TOP - TIE_D - 0.05
+    soffit = lambda x: cz + math.sqrt(max(R * R - (x - cx) ** 2, 0.0))
+    n = 40
+    for k in range(n):                                                    # the ring: a barrel of segments
+        xa = a0 + (a1 - a0) * k / n
+        xb = a0 + (a1 - a0) * (k + 1) / n
+        za, zb = soffit(xa), soffit(xb)
+        beam(m, (xa, 0, za + ring / 2), (xb, 0, zb + ring / 2), 2 * W, ring)
+    x = 0.0
+    step = 0.5
+    while x < L - 1e-6:                                                   # spandrel walls and fill, in strips
+        xb = min(L, x + step)
+        xm = (x + xb) / 2
+        z0 = ARCH_SPRING if (xm < a0 or xm > a1) else soffit(xm) + ring * 0.9
+        m.box(x, xb, -W, W, z0, deck)
+        x = xb
+    for side in (-1, 1):                                                  # parapets and their coping
+        y0, y1 = (W - 0.35, W) if side > 0 else (-W, -W + 0.35)
+        m.box(0.0, L, y0, y1, deck, 1.0)
+        y0, y1 = (W - 0.45, W + 0.1) if side > 0 else (-W - 0.1, -W + 0.45)
+        m.box(0.0, L, y0, y1, 1.0, 1.15)
+    m.save("Bridges", "ArchSpan60")
+    bridge_deck(L, None, "ArchTies60")
+
+
+def concrete_block(name, along, across):
+    """A plain concrete shaft 1 m tall (z 0 to -1), stretched to the ground by the game."""
+    m = kit.Mesh(2.0)
+    m.box(-along / 2, along / 2, -across / 2, across / 2, -1.0, 0.0)
+    m.save("Bridges", name)
+
+
+def footing(name, along, across, depth=1.5):
+    """A spread footing, its top at z = 0, set at the ground."""
+    m = kit.Mesh(2.0)
+    m.box(-along / 2, along / 2, -across / 2, across / 2, -depth, 0.0)
+    m.save("Bridges", name)
+
+
+def box_girder():
+    """A 100 ft precast concrete box girder for the city lines: a trapezoid box 8 ft deep under a 19 ft deck slab,
+    parapet walls with a cable trough, the ties laid on the slab (direct fixation would come later)."""
+    m = kit.Mesh(2.0)
+    L = BOX_SPAN
+    top = TIE_TOP - TIE_D
+    slab = 0.3
+    d = 8 * FT
+    m.box(0.0, L, -2.9, 2.9, top - slab, top)                             # deck slab
+    bot = top - d
+    for k in range(10):                                                   # the box: webs sloping in, bottom flange
+        za = top - slab - (d - slab - 0.25) * k / 10
+        zb = top - slab - (d - slab - 0.25) * (k + 1) / 10
+        wa = 2.0 - 0.6 * k / 10
+        wb = 2.0 - 0.6 * (k + 1) / 10
+        for side in (-1, 1):
+            y0, y1 = sorted((side * (wa + wb) / 2 - 0.2, side * (wa + wb) / 2 + 0.2))
+            m.box(0.0, L, y0, y1, zb, za)
+    m.box(0.0, L, -1.45, 1.45, bot, bot + 0.25)                           # bottom flange
+    for side in (-1, 1):                                                  # parapets
+        y0, y1 = sorted((side * 2.9, side * 2.65))
+        m.box(0.0, L, y0, y1, top, top + 1.1)
+    m.save("Bridges", "BoxGirder100")
+    bridge_deck(L, None, "BoxTies100")
+    return bot
+
+
+def round_column():
+    """A round concrete column 6 ft across, 1 m tall (z 0 to -1), and its hammerhead cap (z 0 to -1.4, 20 ft wide)."""
+    m = kit.Mesh(2.0)
+    m.tube([(0, 0, 0.0), (0, 0, -1.0)], 0.92, segs=20)
+    m.save("Bridges", "ConcreteColumn")
+    c = kit.Mesh(2.0)
+    for k in range(6):
+        za, zb = -1.4 * k / 6, -1.4 * (k + 1) / 6
+        w = 3.1 - 2.0 * (k / 6) ** 1.5
+        c.box(-0.9, 0.9, -w, w, zb, za)
+    c.save("Bridges", "ColumnCap")
+
+
+def through_girder():
+    """A 60 ft through plate girder: two 7 ft girders outside the track with stiffeners and knee braces, floor beams
+    and stringers under the ties, so the rails sit low (over rivers and roads with little room under)."""
+    m = kit.Mesh(1.0)
+    L = THROUGH_SPAN
+    deck = TIE_TOP - TIE_D
+    fb = deck - 0.9
+    Y = 7.5 * FT
+    top = fb + 7 * FT
+    for y in (-Y, Y):
+        m.box(0.0, L, y - 0.012, y + 0.012, fb, top)                      # web
+        m.box(0.0, L, y - 0.25, y + 0.25, top - 0.04, top)                # top flange
+        m.box(0.0, L, y - 0.25, y + 0.25, fb, fb + 0.04)                  # bottom flange
+        x = 0.3
+        while x < L:
+            sgn = -1 if y < 0 else 1
+            y0, y1 = sorted((y - sgn * 0.012, y - sgn * 0.17))
+            m.box(x - 0.05, x + 0.05, y0, y1, fb, top)                    # stiffeners inside
+            beam(m, (x, y - sgn * 0.1, top - 0.6), (x, y - sgn * 0.9, fb + 0.2), 0.08, 0.12)   # knee braces
+            x += 6 * FT
+        for x0 in (0.0, L - 0.6):
+            m.box(x0, x0 + 0.6, y - 0.35, y + 0.35, fb - 0.2, fb)          # shoes
+    x = 0.4
+    while x < L:
+        m.box(x - 0.15, x + 0.15, -Y, Y, fb, fb + 0.55)                   # floor beams
+        x += 10 * FT
+    for yc in (-39 * IN, 39 * IN):
+        m.box(0.0, L, yc - 0.15, yc + 0.15, fb + 0.55, deck)              # stringers
+    m.save("Bridges", "ThroughGirder60")
+    bridge_deck(L, None, "ThroughTies60")
+    return fb - 0.2
+
+
+def deck_truss():
+    """A 120 ft Warren deck truss 22 ft deep under the deck: chords, diagonals and posts, sway frames and laterals,
+    the ties on stringers along the top chords."""
+    m = kit.Mesh(1.0)
+    L = DECK_TRUSS
+    panels = 6
+    P = L / panels
+    deck = TIE_TOP - TIE_D
+    topz = deck - 0.6
+    H = 22 * FT
+    bot = topz - H
+    Y = 6.0 * FT
+    for y in (-Y, Y):
+        beam(m, (0, y, topz), (L, y, topz), 0.5, 0.6)
+        beam(m, (0, y, bot), (L, y, bot), 0.45, 0.55)
+        for k in range(panels):
+            xa, xb = k * P, (k + 1) * P
+            if k % 2 == 0:
+                beam(m, (xa, y, topz), (xb, y, bot), 0.4, 0.4)
+            else:
+                beam(m, (xa, y, bot), (xb, y, topz), 0.4, 0.4)
+        for k in range(panels + 1):
+            beam(m, (k * P, y, topz), (k * P, y, bot), 0.3, 0.3)
+        for x0 in (0.0, L - 0.8):
+            m.box(x0, x0 + 0.8, y - 0.5, y + 0.5, bot - 0.5, bot)
+    for k in range(panels + 1):
+        x = k * P
+        beam(m, (x, -Y, topz), (x, Y, topz), 0.3, 0.4)
+        beam(m, (x, -Y, bot), (x, Y, bot), 0.3, 0.4)
+        beam(m, (x, -Y, topz), (x, Y, bot), 0.15, 0.2)
+        beam(m, (x, Y, topz), (x, -Y, bot), 0.15, 0.2)
+    for k in range(panels):
+        for z in (topz, bot):
+            beam(m, (k * P, -Y, z), ((k + 1) * P, Y, z), 0.12, 0.12)
+            beam(m, (k * P, Y, z), ((k + 1) * P, -Y, z), 0.12, 0.12)
+    for yc in (-39 * IN, 39 * IN):
+        m.box(0.0, L, yc - 0.15, yc + 0.15, topz + 0.3, deck)
+    m.save("Bridges", "DeckTruss120")
+    bridge_deck(L, None, "DeckTrussTies120")
+    handrail(L, "Handrail120", deck)
+    return bot - 0.5
+
+
+def styles():
+    for H in BENT_HEIGHTS:
+        steel_bent(H)
+    for H in TIMBER_HEIGHTS:
+        timber_bent(H)
+    timber_deck()
+    arch_span()
+    concrete_block("ArchPier", 3.0, 5.4)
+    footing("ArchFooting", 4.4, 6.8)
+    box_girder()
+    round_column()
+    footing("ColumnFooting", 4.0, 4.0)
+    through_girder()
+    deck_truss()
+    footing("PierFooting", 4.4, 8.4)
+
+
 # ---------------------------------------------------------------- where the line needs bridges
 
 STEP = 20.0
@@ -383,3 +638,4 @@ if __name__ == "__main__":
         steel_tower(gb)
         pier()
         abutment()
+        styles()

@@ -39,6 +39,7 @@ set(FILES
     Source/Sim/Detector.cpp
     Source/Sim/CrossingData.h
     Source/Sim/BridgeData.h
+    Source/Sim/BridgeStyles.h
     Source/Sim/Ground.cpp
     Source/Sim/Ground.h
     Source/Sim/Industry.cpp

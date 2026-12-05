@@ -9,6 +9,7 @@
 #include "../Sim/CrossingData.h"
 #include "../Sim/Detector.h"
 #include "../Sim/BridgeData.h"
+#include "../Sim/BridgeStyles.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -535,6 +536,13 @@ namespace IronHorizon
             m_easySpeed = 0;
             BuildTrain(at);
             if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+            if (m_ai && m_railway && m_aiMove >= 0)
+            {
+                // the other train goes half the loop away, so a jump never lands you on top of it
+                const double L = m_track->Length();
+                BuildAiTrain(AZ::GetClamp(std::fmod(at + 0.5 * L, L), 600.0, L - 600.0));
+                m_railway->SetTrain(m_aiMove, m_ai.get());
+            }
             m_linesideAt = -1;
         }
         else if (name == "ih_lights") { c.headlight = value != 0; }
@@ -1316,7 +1324,9 @@ namespace IronHorizon
             addTurnout(-2 - k, sp.number, sp.side > 0,
                        sp.parent < 0 ? frameAt(sp.from, false) : frameOn(m_track->SpurTrack(sp.parent), sp.from, false));
         }
-        // bumping posts a few feet short of each end of the main line, facing the trains coming at them
+        // bumping posts a few feet short of each end of the main line, facing the trains coming at them (only when the
+        // main has ends: on the loop its two ends are one place in the middle of the line, Dec 5)
+        if (!main.Closed())
         for (const bool east : {false, true})
         {
             const AZ::Transform tm = frameAt(east ? main.Length() - 4.0 : 4.0, !east);
@@ -1670,24 +1680,29 @@ namespace IronHorizon
 
     void TestLineComponent::LayBridges()
     {
-        // Each bridge (Tools/make_bridges.py): its spans one after another along the line, each set on the chord from
-        // its start to its end; a pier where two spans meet, its shaft stretched down to the ground (or the river's bed)
-        // under it; an abutment at each end facing the span.
+        // Every bridge in its own style (Tools/make_bridge_styles.py, Sim/BridgeStyles.h; Dec 5, the owner: "MANY
+        // diffrent styles"): deck girders on concrete piers, the main's through trusses, steel viaducts, timber trestles,
+        // concrete arches, concrete box girders on columns for the city lines, through plate girders, deck trusses. Spans
+        // set end to end on the chords of the line; at each joint the style's support, stood on the lowest ground under
+        // its footprint (from the height map, as the engine draws it) and sunk into it: "the feet all most be touching
+        // the ground, well actully in the gound". An abutment at each end, with a pier under its seat where the ground
+        // falls away below its wall.
         namespace BD = Sim::BridgeData;
-        const Sim::TrackSpline& main = m_track->Main();
+        namespace BS = Sim::BridgeStyles;
+        constexpr float In = 0.0254f, Ft = 0.3048f;
+        constexpr float TieTop = -(7.3125f * In) - 0.016f, TieBottom = TieTop - 12.0f * In;
+        constexpr float Embed = 1.5f;                     // feet and footings this far into the ground
         auto model = [](const char* name)
         {
             AZStd::string l(name);
             AZStd::to_lower(l.begin(), l.end());
             return AZStd::string::format("assets/models/bridges/%s/%s.fbx.azmodel", l.c_str(), l.c_str());
         };
-        auto chord = [&main](double a, double b)
-        {
-            const AZ::Vector3 pa = V(main.At(a).position), pb = V(main.At(b).position);
-            const AZ::Vector3 f = (pb - pa).GetNormalized();
-            return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), pa);   // pitched with the grade, level across
-        };
-        auto groundAt = [](const AZ::Vector3& p, float fallback)
+        const char* steel = "assets/materials/bridgesteel.azmaterial";
+        const char* ties = "assets/materials/bridgeties.azmaterial";
+        const char* concrete = "assets/materials/bridgeconcrete.azmaterial";
+        const char* rail = "assets/materials/bridgegalvanised.azmaterial";
+        auto terrainAt = [](const AZ::Vector3& p, float fallback)
         {
             bool exists = false;
             float h = fallback;
@@ -1695,96 +1710,189 @@ namespace IronHorizon
                 p.GetX(), p.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
             return exists ? h : fallback;
         };
-        int spans = 0, piers = 0;
+        auto styleOf = [](int line, int index) -> const BS::Bridge*
+        {
+            for (int i = 0; i < BS::BridgeCount; ++i)
+                if (BS::Bridges[i].line == line && BS::Bridges[i].index == index) return &BS::Bridges[i];
+            return nullptr;
+        };
+        int spans = 0, supports = 0;
+        int counts[8] = {};
+
+        const auto lay = [&](const Sim::TrackSpline& t, double from, double to, const BS::Bridge* sb, const BD::Bridge* mainData)
+        {
+            from = AZ::GetClamp(from, 0.0, t.Length());
+            to = AZ::GetClamp(to, 0.0, t.Length());
+            const int style = sb ? sb->style : BS::Girder;
+            ++counts[AZ::GetClamp(style, 0, 7)];
+            const auto at = [&t](double d) { return V(t.At(AZ::GetClamp(d, 0.0, t.Length())).position); };
+            const auto level = [&t](double d)
+            {
+                AZ::Vector3 f = V(t.At(AZ::GetClamp(d, 0.0, t.Length())).forward);
+                f.SetZ(0);
+                return f.GetNormalized();
+            };
+            // the lowest ground under the support at d: the baked profile (both samples round d), never above what
+            // the terrain itself says there; without either, far down (a support too long only goes deeper in)
+            const auto groundAt = [&](double d)
+            {
+                const AZ::Vector3 p = at(d);
+                float g = p.GetZ() - 80.0f;
+                bool have = false;
+                if (sb && sb->count > 0)
+                {
+                    const double u = (d - sb->from) / BS::Step;
+                    const int i0 = AZ::GetClamp(int(std::floor(u)), 0, sb->count - 1);
+                    const int i1 = AZ::GetClamp(i0 + 1, 0, sb->count - 1);
+                    g = AZ::GetMin(BS::Ground[sb->first + i0], BS::Ground[sb->first + i1]);
+                    have = true;
+                }
+                const float h = terrainAt(p, have ? g : p.GetZ() - 80.0f);
+                return AZ::GetMin(g, h);
+            };
+            const auto upright = [](const AZ::Vector3& f, const AZ::Vector3& pos)
+            { return AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), pos); };
+            // a concrete pier: cap at `top` (its seat), the shaft down into the ground, a spread footing at the ground
+            const auto concretePier = [&](const AZ::Vector3& f, const AZ::Vector3& base, float top, float g)
+            {
+                const AZ::Vector3 c(base.GetX(), base.GetY(), top - 1.0f);
+                m_trackQueue.push_back({model("ConcretePierCap"), concrete, upright(f, c)});
+                m_trackQueue.push_back({model("ConcretePier"), concrete, upright(f, c), AZ::Vector3(1.0f, 1.0f, AZ::GetMax(0.5f, top - 1.0f - (g - Embed)))});
+                m_trackQueue.push_back({model("PierFooting"), concrete, upright(f, AZ::Vector3(base.GetX(), base.GetY(), g + 0.2f))});
+            };
+            const auto support = [&](double d)
+            {
+                const AZ::Vector3 p = at(d), f = level(d);
+                const float g = groundAt(d);
+                ++supports;
+                switch (style)
+                {
+                case BS::Steel:
+                {
+                    static const int heights[] = {8, 15, 25, 35, 50, 70};
+                    const float top = p.GetZ() + TieBottom - 8.0f * Ft;
+                    const float need = top - (g - 1.0f);
+                    if (need <= 0.3f) return;
+                    int h = heights[5];
+                    for (int k : heights) if (k >= need) { h = k; break; }
+                    const AZStd::string name = AZStd::string::format("SteelBent%d", h);
+                    m_trackQueue.push_back({model(name.c_str()), steel, upright(f, AZ::Vector3(p.GetX(), p.GetY(), top)), AZ::Vector3(1.0f, 1.0f, need / float(h))});
+                    return;
+                }
+                case BS::Timber:
+                {
+                    static const int heights[] = {4, 8, 12, 16, 22};
+                    const float top = p.GetZ() + TieBottom - 16.0f * In;
+                    const float need = top - g;               // the piles run 2 m (scaled) on below this, into the ground
+                    if (need <= 0.2f) return;
+                    int h = heights[4];
+                    for (int k : heights) if (k >= need) { h = k; break; }
+                    const AZStd::string name = AZStd::string::format("TimberBent%d", h);
+                    m_trackQueue.push_back({model(name.c_str()), ties, upright(f, AZ::Vector3(p.GetX(), p.GetY(), top)), AZ::Vector3(1.0f, 1.0f, AZ::GetMax(need, 1.0f) / float(h))});
+                    return;
+                }
+                case BS::Arch:
+                {
+                    const float top = p.GetZ() - 9.0f;
+                    if (top - g < 0.3f) return;               // the springing's in the ground: the walls carry on down into it
+                    m_trackQueue.push_back({model("ArchPier"), concrete, upright(f, AZ::Vector3(p.GetX(), p.GetY(), top)), AZ::Vector3(1.0f, 1.0f, top - (g - Embed))});
+                    m_trackQueue.push_back({model("ArchFooting"), concrete, upright(f, AZ::Vector3(p.GetX(), p.GetY(), g + 0.2f))});
+                    return;
+                }
+                case BS::Box:
+                {
+                    const float top = p.GetZ() + TieBottom - 8.0f * Ft;
+                    m_trackQueue.push_back({model("ColumnCap"), concrete, upright(f, AZ::Vector3(p.GetX(), p.GetY(), top))});
+                    const float col = top - 1.4f;
+                    if (col - g > 0.1f)
+                        m_trackQueue.push_back({model("ConcreteColumn"), concrete, upright(f, AZ::Vector3(p.GetX(), p.GetY(), col)), AZ::Vector3(1.0f, 1.0f, col - (g - Embed))});
+                    m_trackQueue.push_back({model("ColumnFooting"), concrete, upright(f, AZ::Vector3(p.GetX(), p.GetY(), g + 0.2f))});
+                    return;
+                }
+                case BS::Through: concretePier(f, p, p.GetZ() + TieBottom - 1.1f, g); return;
+                case BS::DeckTruss: concretePier(f, p, p.GetZ() + TieBottom - 0.6f - 22.0f * Ft - 0.5f, g); return;
+                default: concretePier(f, p, p.GetZ() - 3.1f, g); return;
+                }
+            };
+            const auto span = [&](double a, double b, const char* deck, const char* deckMat, const char* tie, const char* hand, float length)
+            {
+                const AZ::Vector3 pa = at(a), pb = at(b);
+                const AZ::Transform tm = upright((pb - pa).GetNormalized(), pa);
+                const AZ::Vector3 stretch(float((b - a) / length), 1.0f, 1.0f);
+                m_trackQueue.push_back({model(deck), deckMat, tm, stretch});
+                if (tie) m_trackQueue.push_back({model(tie), ties, tm, stretch});
+                if (hand) m_trackQueue.push_back({model(hand), rail, tm, stretch});
+                ++spans;
+            };
+            if (style == BS::Truss && mainData)
+            {
+                // the main's own layout: 80 ft girders with a 160 ft through truss over the deepest part
+                for (int k = 0; k < mainData->spans; ++k)
+                {
+                    const BD::Span& sp = BD::Spans[mainData->firstSpan + k];
+                    const bool truss = sp.kind == 1;
+                    span(sp.from, sp.from + sp.length, truss ? "ThroughTruss160" : "DeckGirder80", steel,
+                         truss ? "ThroughTrussTies160" : "DeckGirderTies80", truss ? "Handrail160" : "Handrail80", float(sp.length));
+                }
+                for (int k = 0; k < mainData->piers; ++k) support(BD::Piers[mainData->firstPier + k].at);
+            }
+            else
+            {
+                struct Kind { const char* deck; const char* mat; const char* tie; const char* hand; float length; };
+                Kind kind{"DeckGirder80", steel, "DeckGirderTies80", "Handrail80", 80.0f * Ft};
+                switch (style)
+                {
+                case BS::Timber: kind = {"TimberStringers14", ties, "TimberTies14", "Handrail14", 14.0f * Ft}; break;
+                case BS::Arch: kind = {"ArchSpan60", concrete, "ArchTies60", nullptr, 60.0f * Ft}; break;
+                case BS::Box: kind = {"BoxGirder100", concrete, "BoxTies100", nullptr, 100.0f * Ft}; break;
+                case BS::Through: kind = {"ThroughGirder60", steel, "ThroughTies60", nullptr, 60.0f * Ft}; break;
+                case BS::DeckTruss: kind = {"DeckTruss120", steel, "DeckTrussTies120", "Handrail120", 120.0f * Ft}; break;
+                default: break;
+                }
+                const int n = AZ::GetMax(1, int(std::lround((to - from) / kind.length)));
+                const double step = (to - from) / n;
+                for (int k = 0; k < n; ++k)
+                {
+                    const double a = from + k * step;
+                    span(a, a + step, kind.deck, kind.mat, kind.tie, kind.hand, kind.length);
+                    if (k > 0) support(a);
+                }
+            }
+            for (const bool end : {false, true})
+            {
+                const double d = end ? to : from;
+                AZ::Vector3 f = level(d);
+                if (end) f = -f;
+                const AZ::Vector3 p = at(d);
+                m_trackQueue.push_back({model("Abutment"), concrete, upright(f, p)});
+                // its breast wall reaches 10 m under the rail: below that, a pier down to the ground under the seat
+                const float g = groundAt(d + (end ? -1.0 : 1.0));
+                if (p.GetZ() - 10.0f - g > 0.3f)
+                    concretePier(f, p + f * 1.0f, p.GetZ() - 9.0f, g);
+            }
+        };
+
+        const Sim::TrackSpline& main = m_track->Main();
         for (int bi = 0; bi < BD::BridgeCount; ++bi)
         {
             const BD::Bridge& b = BD::Bridges[bi];
             if (b.from <= 0 || b.to >= main.Length()) continue;
-            for (int k = 0; k < b.spans; ++k)
-            {
-                const BD::Span& sp = BD::Spans[b.firstSpan + k];
-                const AZ::Transform tm = chord(sp.from, sp.from + sp.length);
-                const bool truss = sp.kind == 1;
-                m_trackQueue.push_back({model(truss ? "ThroughTruss160" : "DeckGirder80"), "assets/materials/bridgesteel.azmaterial", tm});
-                m_trackQueue.push_back({model(truss ? "ThroughTrussTies160" : "DeckGirderTies80"), "assets/materials/bridgeties.azmaterial", tm});
-                m_trackQueue.push_back({model(truss ? "Handrail160" : "Handrail80"), "assets/materials/bridgegalvanised.azmaterial", tm});
-                ++spans;
-            }
-            for (int k = 0; k < b.piers; ++k)
-            {
-                const BD::Pier& pr = BD::Piers[b.firstPier + k];
-                const Sim::TrackPoint p = main.At(pr.at);
-                AZ::Vector3 f = V(p.forward);
-                f.SetZ(0);
-                f.Normalize();
-                const AZ::Vector3 top = V(p.position) + AZ::Vector3(0, 0, -3.1f);       // the bearings' seat
-                const float ground = groundAt(top, float(pr.ground));
-                const AZ::Transform cap = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()),
-                    top - AZ::Vector3(0, 0, 1.0f));
-                m_trackQueue.push_back({model("ConcretePierCap"), "assets/materials/bridgeconcrete.azmaterial", cap});
-                const float height = AZ::GetMax(0.5f, top.GetZ() - 1.0f - ground + 1.0f);   // a metre into the ground
-                m_trackQueue.push_back({model("ConcretePier"), "assets/materials/bridgeconcrete.azmaterial", cap, AZ::Vector3(1.0f, 1.0f, height)});
-                ++piers;
-            }
-            for (const bool end : {false, true})
-            {
-                const Sim::TrackPoint p = main.At(end ? b.to : b.from);
-                AZ::Vector3 f = V(p.forward);
-                f.SetZ(0);
-                f.Normalize();
-                if (end) f = -f;
-                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position));
-                m_trackQueue.push_back({model("Abutment"), "assets/materials/bridgeconcrete.azmaterial", tm});
-            }
+            lay(main, b.from, b.to, styleOf(-1, bi), &b);
         }
-        // the spurs' and transit lines' bridges (Dec 5: over the river and the lake's edge, the transit flyovers over
-        // other tracks, and wherever the rails stand over 30 ft above the valley, which the floods run under): 80 ft deck
-        // girders end to end (the last one shorter, if the gap is), a pier where two meet, an abutment at each end
-        const auto bridgeOn = [&](const Sim::TrackSpline& t, double from, double to)
-        {
-            from = AZ::GetClamp(from, 0.0, t.Length()); to = AZ::GetClamp(to, 0.0, t.Length());
-            const double girder = 80.0 * 0.3048;
-            const int n = AZ::GetMax(1, int(std::ceil((to - from) / girder - 0.15)));
-            const double step = (to - from) / n;
-            const auto at = [&t](double d) { return V(t.At(AZ::GetClamp(d, 0.0, t.Length())).position); };
-            for (int k = 0; k < n; ++k)
-            {
-                const double a = from + k * step, b = a + step;
-                const AZ::Vector3 pa = at(a), pb = at(b);
-                const AZ::Vector3 f = (pb - pa).GetNormalized();
-                const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), pa);
-                const AZ::Vector3 stretch(float(step / girder), 1.0f, 1.0f);
-                m_trackQueue.push_back({model("DeckGirder80"), "assets/materials/bridgesteel.azmaterial", tm, stretch});
-                m_trackQueue.push_back({model("DeckGirderTies80"), "assets/materials/bridgeties.azmaterial", tm, stretch});
-                m_trackQueue.push_back({model("Handrail80"), "assets/materials/bridgegalvanised.azmaterial", tm, stretch});
-                ++spans;
-                if (k == 0) continue;
-                AZ::Vector3 h = f; h.SetZ(0); h.Normalize();
-                const AZ::Vector3 top = pa + AZ::Vector3(0, 0, -3.1f);
-                const float ground = groundAt(top, top.GetZ() - 6.0f);
-                const AZ::Transform cap = AZ::Transform::CreateFromQuaternionAndTranslation(Frame(h, AZ::Vector3::CreateAxisZ()), top - AZ::Vector3(0, 0, 1.0f));
-                m_trackQueue.push_back({model("ConcretePierCap"), "assets/materials/bridgeconcrete.azmaterial", cap});
-                m_trackQueue.push_back({model("ConcretePier"), "assets/materials/bridgeconcrete.azmaterial", cap,
-                                        AZ::Vector3(1.0f, 1.0f, AZ::GetMax(0.5f, top.GetZ() - ground))});
-                ++piers;
-            }
-            for (const bool end : {false, true})
-            {
-                const Sim::TrackPoint p = t.At(end ? to : from);
-                AZ::Vector3 f = V(p.forward);
-                f.SetZ(0);
-                f.Normalize();
-                if (end) f = -f;
-                m_trackQueue.push_back({model("Abutment"), "assets/materials/bridgeconcrete.azmaterial",
-                                        AZ::Transform::CreateFromQuaternionAndTranslation(Frame(f, AZ::Vector3::CreateAxisZ()), V(p.position))});
-            }
-        };
         int others = 0;
         for (int i = 0; i < m_track->SpurCount(); ++i)
-            for (const auto& [a, b] : m_track->Spur(i).bridges) { bridgeOn(m_track->SpurTrack(i), a, b); ++others; }
-        for (const TransitLine& tr : m_transit)
-            for (const auto& [a, b] : tr.spec.bridges) { bridgeOn(*tr.track, a, b); ++others; }
-        AZ_Printf("IronHorizon", "Bridges: %d on the main, %d on the spurs and transit lines, %d spans, %d piers", BD::BridgeCount, others, spans, piers);
+        {
+            int j = 0;
+            for (const auto& [a, b] : m_track->Spur(i).bridges) { lay(m_track->SpurTrack(i), a, b, styleOf(i, j++), nullptr); ++others; }
+        }
+        for (int k = 0; k < int(m_transit.size()); ++k)
+        {
+            int j = 0;
+            for (const auto& [a, b] : m_transit[k].spec.bridges) { lay(*m_transit[k].track, a, b, styleOf(1000 + k, j++), nullptr); ++others; }
+        }
+        AZ_Printf("IronHorizon", "Bridges: %d on the main, %d on the spurs and transit lines, %d spans, %d supports; "
+            "girder %d, truss %d, steel %d, timber %d, arch %d, box %d, through %d, deck truss %d",
+            BD::BridgeCount, others, spans, supports, counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6], counts[7]);
     }
 
     void TestLineComponent::LayTerminal()
@@ -2753,10 +2861,14 @@ namespace IronHorizon
     void TestLineComponent::BuildAiTrain(double headAt)
     {
         DestroyConsist(m_aiCars);
-        // its own route: the line lined into the summit siding, run westward
-        m_aiRoute = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
-        m_aiRoute->Line(0, true);
-        m_aiTrack = AZStd::make_unique<Sim::ReversedTrack>(*m_aiRoute);
+        // its own route: the line lined into the summit siding, run westward (kept when the train is rebuilt, since the
+        // railway holds on to it)
+        if (!m_aiRoute)
+        {
+            m_aiRoute = AZStd::make_unique<Sim::TrackNetwork>(Sim::TestLinePoints(), Sim::TestLineSidings());
+            m_aiRoute->Line(0, true);
+            m_aiTrack = AZStd::make_unique<Sim::ReversedTrack>(*m_aiRoute);
+        }
         m_ai = AZStd::make_unique<Sim::Train>(*m_aiTrack);
         m_ai->AddLocomotive(Sim::SixAxleDiesel(), Sim::SixAxleDieselPower());
         for (int i = 0; i < 20; ++i)
