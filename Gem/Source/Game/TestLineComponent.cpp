@@ -3757,7 +3757,8 @@ namespace IronHorizon
                 if (m_railway->HeadPlace(m_playerMove).siding < 0) limit = AZ::GetMin(limit, Sim::AllowedMph(m_zones, head, rear, dir) / Mph);
             }
             // water over the line (Dec 4; railroads' rule): through water near the rail head at 5 mph at most; water over
-            // it, stop short and wait for it to go down
+            // it, stop short and wait for it to go down. The autopilot's rule only (Dec 5, the owner): the player driving
+            // the train himself can always plough through, whatever the signals show
             if (m_forest)
             {
                 const double dir = m_train->Speed() < -0.1 ? -1.0 : 1.0;
