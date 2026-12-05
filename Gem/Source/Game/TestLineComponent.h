@@ -215,6 +215,7 @@ namespace IronHorizon
             bool loop = false;
         };
         AZStd::vector<AZStd::unique_ptr<Shuttle>> m_shuttles;
+        int m_watch = -1;                      // the shuttle the camera follows (V key, ih_watch), -1: your own train
         void BuildShuttles();
         void StepShuttles(double dt);
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
@@ -242,7 +243,7 @@ namespace IronHorizon
         void EmitSpray(const Sim::Train& train, const Sim::Track& track, float dt);
         AZ::Vector3 m_lastEye = AZ::Vector3::CreateZero();   // sunny, cloudy, fog, rain, storm, snow (ih_weather)
         Sim::EasyDriver m_easy;
-        bool m_easyMode = false;
+        bool m_easyMode = true;     // starts with the easy controls and the new HUD (Dec 5)
         int m_engines = 2;   // diesels at the head, in multiple (the owner, Dec 4: double the power)
         double m_easySpeed = 0;     // m/s the easy lever asks for
         double m_easyBrake = 0;

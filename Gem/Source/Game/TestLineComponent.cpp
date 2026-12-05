@@ -151,6 +151,7 @@ namespace IronHorizon
         void Cam(const AZ::ConsoleCommandContainer& a) { Run("ih_cam", a); }
         void Throw(const AZ::ConsoleCommandContainer& a) { Run("ih_throw", a); }
         void TableCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_table", a); }
+        void WatchCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_watch", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
         void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
@@ -240,6 +241,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
+        AZ_CONSOLEFREEFUNC("ih_watch", WatchCmd, AZ::ConsoleFunctorFlags::Null, "ih_watch [n]: the camera follows the other train n (the V key), or your own (-1 / no number)");
         AZ_CONSOLEFREEFUNC("ih_table", TableCmd, AZ::ConsoleFunctorFlags::Null, "ih_table [stop]: turn the turntable you're on (the Y key): to the next empty stall, or stop n (0: the lead)");
         AZ_CONSOLEFREEFUNC("ih_cam", Cam, AZ::ConsoleFunctorFlags::Null,
             "ih_cam <x> <y> <z> <look x> <look y> <look z>: a camera fixed at a world point looking at another; ih_cam off");
@@ -566,6 +568,11 @@ namespace IronHorizon
         {
             ThrowNextSwitch();
             AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
+        }
+        else if (name == "ih_watch")
+        {
+            m_watch = args.empty() ? -1 : AZ::GetClamp(int(value), -1, int(m_shuttles.size()) - 1);
+            AZ_Printf("IronHorizon", "ih_watch: %s", m_watch >= 0 ? m_shuttles[m_watch]->name.c_str() : "your train");
         }
         else if (name == "ih_cam")
         {
@@ -3468,6 +3475,15 @@ namespace IronHorizon
         if (id == Key::AlphanumericB && began) { c.bell = !c.bell; return true; }
         if (id == Key::AlphanumericT && began) { ThrowNextSwitch(); return true; }
         if (id == Key::AlphanumericY && began) { TurnTable(-1); return true; }   // turn the turntable you're on
+        if (id == Key::AlphanumericV && began)
+        {
+            // watch the other trains in turn: each shuttle, then your own again
+            m_watch = m_watch + 1 >= int(m_shuttles.size()) ? -1 : m_watch + 1;
+            m_message = m_watch >= 0 ? AZStd::string::format("Watching: %s (V for the next)", m_shuttles[m_watch]->name.c_str())
+                                     : AZStd::string("Watching your own train");
+            m_messageUntil = m_time + 4;
+            return true;
+        }
         if (id == Key::NavigationPageUp && began) { m_keep = AZ::GetMin(m_keep + 1, int(m_train->Cars().size()) - 1); return true; }
         if (id == Key::NavigationPageDown && began) { m_keep = AZ::GetMax(m_keep - 1, 0); return true; }
         if (id == Key::AlphanumericU && began) { UncoupleHere(); return true; }
@@ -4143,6 +4159,20 @@ namespace IronHorizon
             }
             view = AZ::Transform::CreateLookAt(eye, target);
         }
+        if (m_watch >= 0 && m_watch < int(m_shuttles.size()) && m_shuttles[m_watch]->train && m_shuttles[m_watch]->track)
+        {
+            // watching one of the other trains (Dec 5, the owner: "so i can watch the train on them"): from behind and
+            // above its lead car, the way it's going
+            const Shuttle& sh = *m_shuttles[m_watch];
+            const double head = sh.dir >= 0 ? sh.train->HeadPosition() : sh.train->TailPosition();
+            const Sim::TrackPoint tp = sh.track->At(head);
+            AZ::Vector3 f = V(tp.forward) * float(sh.dir >= 0 ? 1 : -1);
+            f.SetZ(0);
+            f.NormalizeSafe();
+            const AZ::Vector3 side = AZ::Vector3::CreateAxisZ().Cross(f).GetNormalizedSafe();
+            const AZ::Vector3 at = V(tp.position) + AZ::Vector3(0, 0, 2.0f);
+            view = AZ::Transform::CreateLookAt(at - f * 38.0f + side * 14.0f + AZ::Vector3(0, 0, 12.0f), at + f * 25.0f);
+        }
         if (m_camFixed)
         {
             view = AZ::Transform::CreateLookAt(m_camEye, m_camAt);
@@ -4766,7 +4796,7 @@ namespace IronHorizon
 
         const AZ::Color white(0.95f, 0.95f, 0.92f, 1.0f), dim(0.66f, 0.69f, 0.72f, 1.0f), faint(0.45f, 0.48f, 0.52f, 1.0f);
         const AZ::Color amber(1.0f, 0.72f, 0.25f, 1.0f), red(1.0f, 0.33f, 0.28f, 1.0f), green(0.45f, 1.0f, 0.6f, 1.0f), yellow(1.0f, 0.85f, 0.3f, 1.0f);
-        const AZ::Color panel(0.03f, 0.04f, 0.05f, 0.72f), inset(0.0f, 0.0f, 0.0f, 0.45f), track(0.16f, 0.17f, 0.19f, 0.95f), handle(0.86f, 0.87f, 0.88f, 1.0f);
+        const AZ::Color handle(0.86f, 0.87f, 0.88f, 1.0f);
         const AZ::Color fillGo(0.32f, 0.78f, 0.45f, 1.0f), fillBrake(0.92f, 0.36f, 0.26f, 1.0f), fillDyn(0.95f, 0.66f, 0.2f, 1.0f), fillBlue(0.35f, 0.62f, 0.95f, 1.0f);
 
         const Sim::SteamEngine* boiler = m_train->Steam();
@@ -4805,8 +4835,8 @@ namespace IronHorizon
         // ---- Easy (DCC) mode: the approved T4 layout (Dec 3, hearth-workspace iron-horizon/mockups/2026-12-03-driver-hud/t4-dcc-radar.jpg):
         // the speed controller ring at the bottom right with back / stop / forward beside it, the round map at the bottom left,
         // the speed limit, signal and junction in a column at the top right, the job card at the top left, the driver
-        // commands along the bottom.
-        if (m_easyMode)
+        // commands along the bottom. The only layout now (Dec 5, the owner: "get rid of [the old UI] and use the new
+        // ui"); with full controls (F1) the ring shows the throttle and a control card sits beside it.
         {
             const AZ::Color grey(0.227f, 0.243f, 0.267f, 0.84f), greyDark(0.133f, 0.145f, 0.161f, 0.9f), edge(0.47f, 0.494f, 0.525f, 1.0f);
             const AZ::Color black(0.047f, 0.047f, 0.047f, 1.0f), signWhite(0.96f, 0.96f, 0.94f, 1.0f), ringGreen(0.31f, 0.78f, 0.43f, 1.0f);
@@ -4865,6 +4895,16 @@ namespace IronHorizon
                                                         : "Leaves on the line: the rail is slick (sand helps)";
                         waterColour = amber;
                     }
+                }
+                // the train the camera follows (V): its line, speed and what it's doing
+                if (waterText.empty() && m_watch >= 0 && m_watch < int(m_shuttles.size()))
+                {
+                    const Shuttle& sh = *m_shuttles[m_watch];
+                    const double front = sh.dir > 0 ? sh.train->HeadPosition() : sh.train->TailPosition();
+                    waterText = AZStd::string::format("Watching: %s, %.0f mph, %s (V next, ih_watch -1 back to yours)", sh.name.c_str(),
+                        std::fabs(sh.train->Speed()) * Mph, sh.dwell > 0.0 ? AZStd::string::format("at a stop, leaves in %.0f s", sh.dwell).c_str()
+                        : AZStd::string::format("%.2f of %.2f mi", front / MetresPerMile, sh.track->Length() / MetresPerMile).c_str());
+                    waterColour = green;
                 }
                 const bool message = m_time < m_messageUntil || !waterText.empty();
                 const AZStd::string facts = AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.0f tons, %zu cars", here.grade * 100,
@@ -4991,7 +5031,9 @@ namespace IronHorizon
                 const float R = 135, dcx = W - 215, dcy = 1080 - 240;
                 const float a0 = 3.14159265f * 0.75f, sweep = 3.14159265f * 1.5f;
                 const float set = float(std::fabs(m_easySpeed) * Mph);
-                const float t = AZStd::clamp(set / topMph, 0.0f, 1.0f);
+                // with full controls the ring is the throttle (the regulator on a steamer) instead of the speed asked for
+                const float power = boiler ? float(c.steam.regulator) : float(c.throttle) / 8.0f;
+                const float t = m_easyMode ? AZStd::clamp(set / topMph, 0.0f, 1.0f) : AZStd::clamp(power, 0.0f, 1.0f);
                 disc(dcx, dcy, R + 18, grey);
                 arc(dcx, dcy, R + 3, R + 13, 0, 6.2831853f, edge);
                 arc(dcx, dcy, R - 18, R + 2, a0, a0 + sweep, greyDark);
@@ -5001,13 +5043,20 @@ namespace IronHorizon
                 disc(dcx, dcy, R - 34, greyDark);
                 text(dcx, dcy - 30, 56, white, Align::Center, AZStd::string::format("%.0f", mph));
                 text(dcx, dcy + 22, 16, dim, Align::Center, "MPH");
-                text(dcx, dcy + 54, 16, amber, Align::Center, AZStd::string::format("set %.0f", set));
+                text(dcx, dcy + 54, 16, amber, Align::Center, m_easyMode ? AZStd::string::format("set %.0f", set)
+                    : (boiler ? AZStd::string::format("regulator %.0f%%", c.steam.regulator * 100) : AZStd::string::format("notch %d", c.throttle)));
                 m_dialCentre = AZ::Vector2(dcx, dcy);
                 m_dialRadius = R;
                 // back / stop / forward
                 // the direction buttons, named (the owner asked what the arrows were)
                 const char* labels[3] = {"REVERSE", "STOP", "FORWARD"};
-                const bool lit[3] = {m_easyBack && set > 0.5f, set <= 0.5f, !m_easyBack && set > 0.5f};
+                bool lit[3] = {m_easyBack && set > 0.5f, set <= 0.5f, !m_easyBack && set > 0.5f};
+                if (!m_easyMode)
+                {
+                    // full controls: the reverser (the cut-off on a steamer)
+                    const double dir = boiler ? c.steam.cutoff : (c.reverser == Sim::Reverser::Forward ? 1.0 : (c.reverser == Sim::Reverser::Reverse ? -1.0 : 0.0));
+                    lit[0] = dir < -0.02; lit[1] = std::fabs(dir) <= 0.02; lit[2] = dir > 0.02;
+                }
                 for (int i = 0; i < 3; ++i)
                 {
                     // in a row under the ring (the owner, Dec 3)
@@ -5017,6 +5066,59 @@ namespace IronHorizon
                     text(bx + bw * 0.5f, by + bh * 0.5f, 15, white, Align::Center, labels[i]);
                     m_hudButtons.push_back({bx, by, bw, bh, 100 + i});
                 }
+            }
+            // full controls (F1): the levers and the brake and engine gauges on a card beside the ring, in the same look
+            if (!m_easyMode)
+            {
+                struct Row { const char* name; float t; AZ::Color fill; AZStd::string reading; };
+                AZStd::vector<Row> rows;
+                if (boiler)
+                {
+                    rows.push_back({"Regulator", float(c.steam.regulator), fillGo, AZStd::string::format("%.0f%%", c.steam.regulator * 100)});
+                    rows.push_back({"Cut-off", float(std::fabs(c.steam.cutoff)), fillBlue, AZStd::string::format("%s %.0f%%", c.steam.cutoff > 0.02 ? "F" : (c.steam.cutoff < -0.02 ? "R" : "-"), std::fabs(c.steam.cutoff) * 100)});
+                    rows.push_back({"Air brake", float(c.trainBrake), fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100)});
+                    rows.push_back({"Engine brake", float(c.independentBrake), fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100)});
+                    const float maxPsi = float(boiler->Spec().maxPressure);
+                    rows.push_back({"Boiler", float(boiler->BoilerPressure() / maxPsi), boiler->SafetyValves() ? amber : fillBlue, AZStd::string::format("%.0f psi", boiler->BoilerPressure())});
+                    rows.push_back({"Water glass", float(boiler->WaterGlass() / 100), boiler->LowWater() || boiler->Dead() ? red : fillBlue, AZStd::string::format("%.0f%%", boiler->WaterGlass())});
+                    rows.push_back({"Fire", float(boiler->FireHeat()), fillDyn, AZStd::string::format("%.0f%%", boiler->FireHeat() * 100)});
+                }
+                else
+                {
+                    rows.push_back({"Throttle", float(c.throttle) / 8.0f, fillGo, AZStd::string::format("notch %d", c.throttle)});
+                    rows.push_back({"Dynamic brake", float(c.dynamicBrake), fillDyn, AZStd::string::format("%.0f%%", c.dynamicBrake * 100)});
+                    rows.push_back({"Air brake", float(c.trainBrake), fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100)});
+                    rows.push_back({"Independent", float(c.independentBrake), fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100)});
+                    rows.push_back({"Load", float(m_train->Amps() / 1300.0), m_train->Slipping() ? red : fillGo, AZStd::string::format("%.0f A", m_train->Amps())});
+                }
+                rows.push_back({"Brake pipe", float(lead.brakePipe / 110.0), fillGo, AZStd::string::format("%.0f psi", lead.brakePipe)});
+                rows.push_back({"Brake cylinder", float(lead.cylinder / 75.0), fillBrake, AZStd::string::format("%.0f psi", lead.cylinder)});
+                rows.push_back({"Main reservoir", float(m_train->MainReservoir() / 150.0), dim, AZStd::string::format("%.0f psi", m_train->MainReservoir())});
+                const float cw = 380, ch = 26 + 30 * rows.size() + 62;
+                const float cx0 = W - 215 - 135 - 18 - 16 - cw, cy0 = 1080 - 84 - ch;
+                card(cx0, cy0, cw, ch, grey, 12);
+                float y = cy0 + 24;
+                for (const Row& r : rows)
+                {
+                    text(cx0 + 18, y + 6, 15, dim, Align::Left, r.name);
+                    card(cx0 + 150, y, 130, 12, greyDark, 4);
+                    rect(cx0 + 150, y, 130 * AZStd::clamp(r.t, 0.0f, 1.0f), 12, r.fill);
+                    text(cx0 + cw - 18, y + 6, 15, white, Align::Right, r.reading);
+                    y += 30;
+                }
+                // the lamps, and the keys for these controls
+                struct Lamp { const char* name; bool on; AZ::Color colour; };
+                const Lamp lamps[] = {{boiler ? "WHISTLE" : "HORN", c.horn, amber}, {"BELL", c.bell, amber}, {"LIGHT", c.headlight, yellow},
+                                      {"SAND", c.sand || m_train->Sanding(), amber}, {"SLIP", m_train->Slipping(), red}, {"EMERG.", c.emergency, red}};
+                float lx = cx0 + 14;
+                for (const Lamp& l : lamps)
+                {
+                    card(lx, y, 54, 22, l.on ? AZ::Color(l.colour.GetR() * 0.55f, l.colour.GetG() * 0.55f, l.colour.GetB() * 0.55f, 0.95f) : greyDark, 6);
+                    text(lx + 27, y + 11, 10, l.on ? white : faint, Align::Center, l.name);
+                    lx += 59;
+                }
+                text(cx0 + 18, y + 42, 11, faint, Align::Left, boiler ? "W/S regulator  A/D cut-off  [ ] air  ; ' engine  R/F fire  I injector  G fireman"
+                                                                     : "W/S throttle  A/D reverser  , . dynamic  [ ] air  ; ' independent  F1 easy");
             }
             // the driver commands
             {
@@ -5040,216 +5142,5 @@ namespace IronHorizon
             return;
         }
 
-        // ---- bottom right: speedometer and levers ----
-        const bool easy = m_easyMode;
-        struct Lever { const char* name; float value; float lo, hi; AZ::Color fill; AZStd::string reading; int notches; bool centred; };
-        AZStd::vector<Lever> levers;
-        const char* dirName = c.reverser == Sim::Reverser::Forward ? "F" : (c.reverser == Sim::Reverser::Reverse ? "R" : "N");
-        const float dirValue = c.reverser == Sim::Reverser::Forward ? 1.0f : (c.reverser == Sim::Reverser::Reverse ? -1.0f : 0.0f);
-        if (easy)
-        {
-            levers.push_back({"SPEED", float(std::fabs(m_easySpeed) * Mph), 0.0f, topMph, fillGo, AZStd::string::format("%.0f", m_easySpeed * Mph), 0, false});
-            levers.push_back({"DIRECTION", dirValue, -1.0f, 1.0f, fillBlue, dirName, 2, true});
-            levers.push_back({"BRAKE", float(m_easyBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", m_easyBrake * 100), 0, false});
-        }
-        else if (boiler)
-        {
-            levers.push_back({"REGULATOR", float(c.steam.regulator), 0.0f, 1.0f, fillGo, AZStd::string::format("%.0f%%", c.steam.regulator * 100), 0, false});
-            levers.push_back({"CUT-OFF", float(c.steam.cutoff), -1.0f, 1.0f, fillBlue, AZStd::string::format("%s%.0f", c.steam.cutoff > 0.02 ? "F" : (c.steam.cutoff < -0.02 ? "R" : ""), std::fabs(c.steam.cutoff) * 100), 0, true});
-            levers.push_back({"AIR BRAKE", float(c.trainBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100), 0, false});
-            levers.push_back({"ENGINE BRAKE", float(c.independentBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100), 0, false});
-        }
-        else
-        {
-            levers.push_back({"THROTTLE", float(c.throttle), 0.0f, 8.0f, fillGo, AZStd::string::format("%d", c.throttle), 8, false});
-            levers.push_back({"REVERSER", dirValue, -1.0f, 1.0f, fillBlue, dirName, 2, true});
-            levers.push_back({"DYN. BRAKE", float(c.dynamicBrake), 0.0f, 1.0f, fillDyn, AZStd::string::format("%.0f%%", c.dynamicBrake * 100), 0, false});
-            levers.push_back({"AIR BRAKE", float(c.trainBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.trainBrake * 100), 0, false});
-            levers.push_back({"INDEP.", float(c.independentBrake), 0.0f, 1.0f, fillBrake, AZStd::string::format("%.0f%%", c.independentBrake * 100), 0, false});
-        }
-        const float leverW = 90.0f, dialR = 118.0f;
-        const float pw = 24 + dialR * 2 + 30 + leverW * levers.size() + 16, ph = 300;
-        const float px = W - 24 - pw, py = 1080 - 24 - ph;
-        card(px, py, pw, ph, panel, 14);
-
-        // speedometer: 0 at the lower left, top speed at the lower right (270 degrees)
-        const float dcx = px + 24 + dialR, dcy = py + 24 + dialR + 6;
-        const float a0 = 3.14159265f * 0.75f, sweep = 3.14159265f * 1.5f;
-        auto angle = [&](float v) { return a0 + sweep * AZStd::clamp(v / topMph, 0.0f, 1.0f); };
-        disc(dcx, dcy, dialR, inset);
-        arc(dcx, dcy, dialR - 8, dialR - 2, a0, a0 + sweep, track);
-        arc(dcx, dcy, dialR - 8, dialR - 2, a0, angle(mph), mph > topMph * 0.95f ? red : fillGo);
-        for (int v = 0; v <= int(topMph); v += 5)
-        {
-            const float a = angle(float(v)), major = (v % 10) == 0 ? 1.0f : 0.0f;
-            const float r0 = dialR - 14 - major * 8, r1 = dialR - 10;
-            bar(dcx + r0 * std::cos(a), dcy + r0 * std::sin(a), dcx + r1 * std::cos(a), dcy + r1 * std::sin(a), major ? 3.0f : 1.5f, major ? white : dim);
-            if (major && (v % 20) == 0)
-            {
-                const float rt = dialR - 38;
-                text(dcx + rt * std::cos(a), dcy + rt * std::sin(a), 17, dim, Align::Center, AZStd::string::format("%d", v));
-            }
-        }
-        if (easy)
-        {
-            // the speed asked for, a marker on the rim (as on a model railway's controller)
-            const float a = angle(float(m_easySpeed * Mph));
-            bar(dcx + (dialR - 2) * std::cos(a), dcy + (dialR - 2) * std::sin(a), dcx + (dialR + 10) * std::cos(a), dcy + (dialR + 10) * std::sin(a), 6.0f, amber);
-        }
-        {
-            const float a = angle(mph);
-            bar(dcx - 14 * std::cos(a), dcy - 14 * std::sin(a), dcx + (dialR - 18) * std::cos(a), dcy + (dialR - 18) * std::sin(a), 4.0f, red);
-            disc(dcx, dcy, 9, handle);
-        }
-        text(dcx, dcy + 48, 42, white, Align::Center, AZStd::string::format("%.0f", mph));
-        text(dcx, dcy + 82, 16, dim, Align::Center, "MPH");
-        text(dcx, dcy - 44, 15, easy ? amber : dim, Align::Center, easy ? "EASY" : (boiler ? "STEAM" : "DIESEL"));
-
-        // levers: a slot, the part used filled in, the handle, the name above and the reading below
-        const float lx0 = px + 24 + dialR * 2 + 30, top = py + 50, bottom = py + ph - 62;
-        for (size_t i = 0; i < levers.size(); ++i)
-        {
-            const Lever& l = levers[i];
-            const float cx = lx0 + leverW * (i + 0.5f);
-            text(cx, py + 26, 14, dim, Align::Center, l.name);
-            rect(cx - 5, top, 10, bottom - top, track);
-            const float t = AZStd::clamp((l.value - l.lo) / (l.hi - l.lo), 0.0f, 1.0f);
-            const float hy = bottom - t * (bottom - top);
-            if (l.centred)
-            {
-                const float mid = (top + bottom) * 0.5f;
-                rect(cx - 5, AZStd::min(mid, hy), 10, std::fabs(mid - hy), l.fill);
-                rect(cx - 14, mid - 1, 28, 2, dim);
-            }
-            else
-            {
-                rect(cx - 5, hy, 10, bottom - hy, l.fill);
-            }
-            for (int n = 0; n <= l.notches; ++n)
-            {
-                if (l.notches == 0) break;
-                const float ny = bottom - (bottom - top) * n / l.notches;
-                rect(cx + 9, ny - 1, 8, 2, faint);
-            }
-            rect(cx - 24, hy - 8, 48, 16, handle);
-            rect(cx - 24, hy - 1, 48, 2, AZ::Color(0.3f, 0.3f, 0.32f, 1.0f));
-            text(cx, bottom + 30, 22, white, Align::Center, l.reading);
-        }
-
-        // lamps along the top of the panel
-        struct Lamp { const char* name; bool on; AZ::Color colour; };
-        const Lamp lamps[] = {{boiler ? "WHISTLE" : "HORN", c.horn, amber}, {"BELL", c.bell, amber}, {"LIGHT", c.headlight, yellow},
-                              {"SAND", c.sand || m_train->Sanding(), amber}, {"SLIP", m_train->Slipping(), red}, {"EMERG.", c.emergency, red}};
-        float lampX = px;
-        for (const Lamp& lamp : lamps)
-        {
-            card(lampX, py - 40, 92, 30, lamp.on ? AZ::Color(lamp.colour.GetR() * 0.5f, lamp.colour.GetG() * 0.5f, lamp.colour.GetB() * 0.5f, 0.9f) : panel, 8);
-            text(lampX + 46, py - 25, 14, lamp.on ? white : faint, Align::Center, lamp.name);
-            lampX += 98;
-        }
-
-        // ---- top left: the road ahead ----
-        {
-            float y = 40;
-            const float x = 24, cw = 470;
-            AZStd::vector<AZStd::pair<AZStd::string, AZ::Color>> rows;
-            if (const int sw = NextSwitch(); sw != -1)
-            {
-                const double ahead = SwitchFrom(sw) - m_train->HeadPosition();
-                rows.push_back({AZStd::string::format("Switch: %s, %s%s", SwitchName(sw), SwitchLined(sw) ? (sw >= 0 ? "to the siding" : "to the spur") : "main line",
-                    ahead > 0 ? AZStd::string::format(", %.1f mi  (T)", ahead / MetresPerMile).c_str() : " (on it)"), dim});
-            }
-            if (m_ai)
-            {
-                const Sim::TrackNetwork::Place them = m_railway->HeadPlace(m_aiMove), us = m_railway->HeadPlace(m_playerMove);
-                rows.push_back({AZStd::string::format("Freight: %.1f mi %s, %.0f mph%s", std::fabs(them.main - us.main) / MetresPerMile,
-                    them.main > us.main ? "ahead" : "behind", std::fabs(m_ai->Speed()) * Mph,
-                    them.siding >= 0 ? " (in the siding)" : ""), dim});
-            }
-            for (const Work& job : m_work)
-            {
-                rows.push_back({AZStd::string::format("%s %s", job.done ? "Done:" : "Job:", job.text.c_str()), job.done ? green : amber});
-            }
-            if (m_time < m_messageUntil) rows.push_back({m_message, amber});
-            const float ch = 96 + 28 * rows.size();
-            card(x, 24, cw, ch, panel, 12);
-            // the signal ahead: a lamp in its colour
-            AZ::Color lampColour = faint;
-            AZStd::string signal = "No signal ahead";
-            if (const Sim::Railway::Ahead ahead = m_railway->SignalsAhead(m_playerMove); ahead.valid)
-            {
-                const Sim::Aspect a = ahead.aspect;
-                lampColour = a == Sim::Aspect::Clear ? green : (a == Sim::Aspect::Approach ? yellow : red);
-                signal = AZStd::string::format("%s  %.2f mi", a == Sim::Aspect::Clear ? "CLEAR" : (a == Sim::Aspect::Approach ? "APPROACH" : "STOP"), ahead.distance / MetresPerMile);
-            }
-            disc(x + 34, y + 12, 16, AZ::Color(0.0f, 0.0f, 0.0f, 0.8f));
-            disc(x + 34, y + 12, 11, lampColour);
-            text(x + 62, y + 12, 24, lampColour, Align::Left, signal);
-            y += 40;
-            text(x + 20, y + 10, 19, white, Align::Left, AZStd::string::format("Grade %+.1f%%   Milepost %.2f   %.1f mi driven", here.grade * 100,
-                m_train->HeadPosition() / MetresPerMile, m_odometer / MetresPerMile));
-            y += 34;
-            for (const auto& [row, colour] : rows)
-            {
-                text(x + 20, y + 10, 18, colour, Align::Left, row);
-                y += 28;
-            }
-        }
-
-        // ---- top right: the engine's gauges ----
-        {
-            const float cw = 400, x = W - 24 - cw;
-            AZStd::vector<AZStd::tuple<AZStd::string, float, AZ::Color, AZStd::string>> gauges;   // name, 0-1, colour, reading
-            if (boiler)
-            {
-                const float maxPsi = float(boiler->Spec().maxPressure);
-                gauges.push_back({"Boiler", float(boiler->BoilerPressure() / maxPsi), boiler->SafetyValves() ? amber : fillBlue, AZStd::string::format("%.0f psi", boiler->BoilerPressure())});
-                gauges.push_back({"Steam chest", float(boiler->SteamChest() / maxPsi), fillBlue, AZStd::string::format("%.0f psi", boiler->SteamChest())});
-                gauges.push_back({"Water glass", float(boiler->WaterGlass() / 100), boiler->LowWater() || boiler->Dead() ? red : fillBlue, AZStd::string::format("%.0f%%", boiler->WaterGlass())});
-                gauges.push_back({"Fire", float(boiler->FireHeat()), fillDyn, AZStd::string::format("%.0f%%", boiler->FireHeat() * 100)});
-            }
-            else
-            {
-                gauges.push_back({"Load", float(m_train->Amps() / 1300.0), m_train->Slipping() ? red : fillGo, AZStd::string::format("%.0f A", m_train->Amps())});
-            }
-            gauges.push_back({"Brake pipe", float(lead.brakePipe / 110.0), fillGo, AZStd::string::format("%.0f psi", lead.brakePipe)});
-            gauges.push_back({"Brake cylinder", float(lead.cylinder / 75.0), fillBrake, AZStd::string::format("%.0f psi", lead.cylinder)});
-            gauges.push_back({"Equalizing", float(m_train->EqualizingReservoir() / 110.0), dim, AZStd::string::format("%.0f psi", m_train->EqualizingReservoir())});
-            gauges.push_back({"Main reservoir", float(m_train->MainReservoir() / 150.0), dim, AZStd::string::format("%.0f psi", m_train->MainReservoir())});
-            const float ch = 30 + 34 * gauges.size() + (boiler ? 34 : 0) + 34;
-            card(x, 24, cw, ch, panel, 12);
-            float y = 44;
-            for (const auto& [name, t, colour, reading] : gauges)
-            {
-                text(x + 18, y + 6, 16, dim, Align::Left, name);
-                rect(x + 150, y, 150, 12, track);
-                rect(x + 150, y, 150 * AZStd::clamp(t, 0.0f, 1.0f), 12, colour);
-                text(x + cw - 18, y + 6, 16, white, Align::Right, reading);
-                y += 34;
-            }
-            if (boiler)
-            {
-                const auto& st = c.steam;
-                text(x + 18, y + 6, 16, dim, Align::Left, AZStd::string::format("Tender %.0f gal, %.1f t coal%s%s", boiler->TenderWater() / 3.785,
-                    boiler->TenderCoal() / 907.2, st.autoFireman ? ", fireman firing" : ", you fire", st.cylinderCocks ? ", cocks open" : ""));
-                y += 34;
-            }
-            text(x + 18, y + 6, 16, dim, Align::Left, AZStd::string::format("%.0f tons, %zu cars", m_train->TotalMass() / 907.2, m_train->Cars().size()));
-        }
-
-        // ---- bottom left: the keys, small ----
-        {
-            AZStd::string keys1, keys2;
-            if (easy) keys1 = "W/S speed   [ ] brake   A/D direction   F1 full controls   F2 change engine";
-            else if (boiler) keys1 = "W/S regulator   A/D cut-off   [ ] train brake   ; ' engine brake   R/F fire   I injector   G fireman   O cocks";
-            else keys1 = "W/S throttle   A/D reverser   , . dynamic   [ ] train brake   ; ' independent";
-            keys2 = AZStd::string::format("Space %s   B bell   H light   X sand   T switch   Y turntable   PgUp/PgDn U uncouple (car %d)   Backspace emergency   Tab camera   RMB look   %s",
-                boiler ? "whistle" : "horn", m_keep, easy ? "" : "F1 easy");
-            card(24, 1080 - 24 - 62, 980, 62, panel, 10);
-            text(40, 1080 - 24 - 44, 15, dim, Align::Left, keys1);
-            text(40, 1080 - 24 - 20, 15, dim, Align::Left, keys2);
-        }
-
-        flush(0.8f);   // the engine's font runs wide
     }
 }
