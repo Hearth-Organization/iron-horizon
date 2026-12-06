@@ -37,6 +37,8 @@ set(FILES
     Source/Sim/Turnout.cpp
     Source/Sim/Detector.h
     Source/Sim/Detector.cpp
+    Source/Sim/Economy.h
+    Source/Sim/Economy.cpp
     Source/Sim/CrossingData.h
     Source/Sim/BridgeData.h
     Source/Sim/BridgeStyles.h

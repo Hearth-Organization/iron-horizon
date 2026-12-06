@@ -13,6 +13,7 @@
 #include "Sim/LinePlan.h"
 #include "Sim/Turnout.h"
 #include "Sim/Detector.h"
+#include "Sim/Economy.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1103,6 +1104,155 @@ int main()
         // the test line's 80 m siding turnouts: about what a No. 10 needs to reach 14 ft centres
         const double reach = FoulingPointFt(t10, 14.0);
         Check(reach * 0.3048 > 55.0 && reach * 0.3048 < 90.0, "a No. 10 reaches 14 ft centres in about 80 m, as the test line's sidings do", reach * 0.3048);
+    }
+
+
+    // ----------------------------------------------------------------------------- towns and industry (Dec 6)
+    {
+        // a world with two towns 10 miles apart, each with a station; a farm and a food plant on their sidings
+        auto build = [](bool linked, bool fed) {
+            World w;
+            const int a = AddStation(w, "Hollis", 0, 0);
+            const int b = AddStation(w, "Pinecrest", 16093, 0);
+            SeedTown(w, "Hollis", a, 0.0, 2);
+            SeedTown(w, "Pinecrest", b, 0.0, 2);
+            if (linked) { w.linked[size_t(a)][size_t(b)] = 1; w.linked[size_t(b)][size_t(a)] = 1; }
+            (void)fed;
+            return w;
+        };
+        World w = build(false, false);
+        Check(w.towns.size() == 2 && w.roads.size() > 8 && w.lots.size() > 40, "a seeded town lays a street grid with lots", double(w.lots.size()));
+        int built = 0, shops = 0, homes = 0;
+        for (const Lot& l : w.lots)
+        {
+            built += l.level > 0;
+            shops += l.zone == Zone::Commercial;
+            homes += l.zone == Zone::Residential;
+        }
+        Check(built > 10 && shops > 0 && homes > shops, "it starts built up, with homes and a main street of shops", double(built));
+        Tick(w);
+        Check(w.towns[0].population > 50 && w.towns[0].population < 2000, "a size-2 town starts with a few hundred people", double(w.towns[0].population));
+
+        // industry: a farm makes grain and livestock, a food plant makes food only once it gets both
+        {
+            World f;
+            const int s1 = AddStation(f, "Farm siding", 0, 0);
+            const int s2 = AddStation(f, "Plant siding", 32186, 0);   // 20 miles
+            const int farm = AddPlant(f, IndustryKind::Farm, "Kessler Farms", 0, 0, s1);
+            const int mill = AddPlant(f, IndustryKind::FoodPlant, "Valley Foods", 32186, 0, s2);
+            for (int i = 0; i < 1440; ++i) Tick(f);   // an hour of real time
+            const double grain = f.plants[size_t(farm)].stock[size_t(Cargo::Grain)];
+            Check(grain > 190 && grain < 300, "a farm grows about 210 tons of grain an hour (a bit more as it grows)", grain);
+            Check(f.plants[size_t(mill)].stock[size_t(Cargo::Food)] == 0.0, "a food plant with nothing coming in makes nothing");
+            const double g = Collect(f, s1, Cargo::Grain, 100.0);
+            const double l = Collect(f, s1, Cargo::Livestock, 43.0);
+            Check(std::fabs(g - 100.0) < 1e-6 && l > 40.0, "cars load what the farm has on hand", g + l);
+            const double pay = Deliver(f, s2, Cargo::Grain, g, 0, 0, 1.0);
+            Deliver(f, s2, Cargo::Livestock, l, 0, 0, 1.0);
+            Check(pay > 100.0 && pay < 140.0, "100 tons of grain 20 miles on time pays about $120", pay);
+            const double late = Deliver(f, s2, Cargo::Grain, 0.0, 0, 0, 1.0);
+            Check(late == 0.0, "an empty delivery pays nothing");
+            for (int i = 0; i < 200; ++i) Tick(f);
+            Check(f.plants[size_t(mill)].stock[size_t(Cargo::Food)] > 25.0, "with both delivered the food plant makes food",
+                  f.plants[size_t(mill)].stock[size_t(Cargo::Food)]);
+            Check(Deliver(f, s2, Cargo::Coal, 50, 0, 0, 1.0) == 0.0, "nobody at the food plant takes coal: no pay");
+            // a load that takes too long pays less (livestock: fresh 4 hours)
+            World f2 = f;
+            const double quick = Deliver(f, s2, Cargo::Livestock, 10, 0, 0, 2.0);
+            const double slow = Deliver(f2, s2, Cargo::Livestock, 10, 0, 0, 10.0);
+            Check(slow < quick * 0.6, "livestock 10 hours on the way pays much less than in 2", slow / quick);
+            // a farm nobody serves piles up and shrinks; one whose grain is carried away grows
+            World idle = f, busy = f;
+            idle.plants[size_t(farm)].level = 2;
+            busy.plants[size_t(farm)].level = 2;
+            for (int i = 0; i < 1440 * 14; ++i)    // 14 hours: the idle farm's piles fill in about 6
+            {
+                Tick(idle);
+                Tick(busy);
+                Collect(busy, s1, Cargo::Grain, 1e9);
+                Collect(busy, s1, Cargo::Livestock, 1e9);
+            }
+            Check(idle.plants[size_t(farm)].level == 1, "a farm nobody serves shrinks", idle.plants[size_t(farm)].level);
+            Check(busy.plants[size_t(farm)].level >= 3, "a farm whose output is carried away grows", busy.plants[size_t(farm)].level);
+        }
+
+        // towns: one served well and fed grows; one with no trains stalls
+        {
+            World served = build(true, true), lonely = build(false, false);
+            const int a = 0, b = 1;
+            Tick(served); Tick(lonely);
+            const int start = served.towns[0].population;
+            double hours = 0;
+            for (int day = 0; day < 1800; ++day)   // 75 minutes of real time
+            {
+                hours += served.secondsPerDay / 3600.0;
+                // a train each way every 15 minutes, with food, goods, fuel, lumber and concrete
+                if (day % 360 == 0)
+                {
+                    for (int s : {a, b})
+                    {
+                        Stopped(served, s);
+                        for (Cargo c : {Cargo::Food, Cargo::Goods, Cargo::Fuel, Cargo::Lumber, Cargo::Concrete})
+                            Deliver(served, s, c, 120.0, 30000, 0, 1.0);
+                    }
+                }
+                Tick(served);
+                Tick(lonely);
+            }
+            const int grown = served.towns[0].population, stalled = lonely.towns[0].population;
+            Check(served.towns[0].Served() > 0.5, "four trains an hour is good service", served.towns[0].Served());
+            Check(grown > start * 1.5, "a served, supplied town grows", double(grown) / start);
+            Check(grown > stalled * 1.3, "it outgrows a town with no trains", double(grown) / std::max(1, stalled));
+            int big = 0;
+            for (const Lot& l : served.lots) big += l.town == 0 && l.level >= 3;
+            Check(big > 5, "its buildings level up to 3 and more near the station", big);
+            Check(served.towns[0].ring >= 3 || served.towns[1].ring >= 3, "a growing town lays new streets by itself",
+                  served.towns[0].ring);
+            // riders: none between unlinked towns, plenty between linked ones
+            Check(lonely.stations[0].waiting[size_t(Cargo::Passengers)] == 0.0, "no riders where no train links the towns");
+            Check(served.stations[0].ridersTo[1] > 5.0, "riders wait for the linked town", served.stations[0].ridersTo[1]);
+            std::vector<int> aboard;
+            const int got = Board(served, a, {b}, 40, aboard);
+            Check(got > 0 && got <= 40 && aboard[0] == got, "a train boards riders up to its seats", got);
+            const double before = served.money;
+            const double fare = Fare(served, a, b, got, 0.5);
+            Check(fare > 0 && std::fabs(served.money - before - fare) < 1e-6, "fares go to the company", fare);
+        }
+
+        // the player: a road lays lots, zoning paints them, they build when there's demand, bulldozing clears
+        {
+            World p = build(true, true);
+            const size_t before = p.lots.size();
+            const int r = AddRoad(p, {{{-300.0, 900.0}}, {{300.0, 900.0}}});
+            Check(r >= 0 && p.roads[size_t(r)].built && p.lots.size() >= before + 60, "a player road gets lots along both sides",
+                  double(p.lots.size() - before));
+            Check(p.roads[size_t(r)].town == 0, "the road joins the nearest town");
+            const int z = ZoneArea(p, 0, 900, 400, Zone::Residential);
+            Check(z >= 60, "zoning paints the road's lots", z);
+            p.towns[0].demand[size_t(Zone::Residential)] = 1.0;
+            for (int i = 0; i < 400; ++i)
+            {
+                p.towns[0].stock = {500, 500, 500, 500, 500};
+                Tick(p);
+                p.towns[0].demand[size_t(Zone::Residential)] = std::max(p.towns[0].demand[size_t(Zone::Residential)], 0.5);
+            }
+            int up = 0;
+            for (size_t i = before; i < p.lots.size(); ++i) up += p.lots[i].level > 0;
+            Check(up > 10, "zoned lots build when the town wants homes", up);
+            const int cleared = Bulldoze(p, 0, 900, 50, false);
+            Check(cleared > 0, "bulldozing clears buildings", cleared);
+            const int roads = Bulldoze(p, 300, 900, 5, true);
+            Check(roads == 1 && p.roads[size_t(r)].points.empty(), "bulldozing a road's end removes it");
+        }
+
+        // the same seed grows the same towns
+        {
+            World x = build(true, true), y = build(true, true);
+            for (int i = 0; i < 300; ++i) { Stopped(x, 0); Stopped(y, 0); Tick(x); Tick(y); }
+            bool same = x.lots.size() == y.lots.size();
+            for (size_t i = 0; same && i < x.lots.size(); ++i) same = x.lots[i].level == y.lots[i].level;
+            Check(same, "the same seed grows the same town");
+        }
     }
 
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);
