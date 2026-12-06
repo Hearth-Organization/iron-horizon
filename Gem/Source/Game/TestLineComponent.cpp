@@ -4759,6 +4759,27 @@ namespace IronHorizon
                 const double d = next < -1.0e8 ? 1.0e17 : std::fabs(next - m_train->HeadPosition());
                 if (d < best) { best = d; m_commandSite = int(i); }
             }
+            // not at an industry: at a town's depot, its team track takes what the town needs (food, goods, fuel,
+            // lumber, concrete), unloaded into trucks a car at a time
+            if (m_commandSite < 0 && m_towns)
+            {
+                const Sim::World& w = m_towns->World();
+                const AZ::Vector3 head = OnTrack(m_train->HeadPosition(), 0.0).GetTranslation();
+                float nearest = 600.0f;
+                m_commandTown = -1;
+                for (size_t i = 0; i < w.stations.size(); ++i)
+                {
+                    const Sim::Station& st = w.stations[i];
+                    if (st.town < 0) continue;
+                    const float d = AZ::Vector2(float(st.x) - head.GetX(), float(st.y) - head.GetY()).GetLength();
+                    if (d < nearest) { nearest = d; m_commandTown = int(i); }
+                }
+                bool any = false;
+                if (m_commandTown >= 0)
+                    for (const auto& car : m_train->Cars())
+                        any = any || (car.spec.cargo >= 0 && car.spec.loadMass > 1.0 && Sim::Accepts(w, m_commandTown, Sim::Cargo(car.spec.cargo)));
+                if (any) { m_commandSite = -2; m_commandPay = 0; m_commandTime = 0; return; }
+            }
             if (m_commandSite < 0)
             {
                 AZStd::string where;
@@ -4767,7 +4788,7 @@ namespace IronHorizon
                     if (where.find(site.sim.name.c_str()) != AZStd::string::npos) continue;
                     where += AZStd::string::format("%s%s (%s)", where.empty() ? "" : ", ", site.sim.name.c_str(), m_track->Siding(site.siding).name);
                 }
-                Say(AZStd::string::format("Load: pull onto an industry's track first: %s", where.c_str()));
+                Say(AZStd::string::format("Load: pull onto an industry's track (%s), or stop at a town's depot with what it needs", where.c_str()));
                 m_driverCommand = -1;
             }
         }
@@ -4873,6 +4894,37 @@ namespace IronHorizon
             return stopHere(0.3);
         case 5:   // Load / unload: spot each car in turn under the chute (or over the pit) and wait while it's worked
         {
+            if (m_commandSite == -2 && m_towns && m_commandTown >= 0)
+            {
+                // a town's team track: stop, then trucks take a car's load every two minutes
+                Sim::World& w = m_towns->World();
+                const Sim::Station& st = w.stations[size_t(m_commandTown)];
+                if (!stopped) { m_driverStatus = AZStd::string::format("Stopping at %s to unload", st.name.c_str()); m_commandTime = 0; return stopHere(0.5); }
+                auto& cars = m_train->Cars();
+                int next = -1;
+                for (size_t i = 0; i < cars.size() && next < 0; ++i)
+                    if (cars[i].spec.cargo >= 0 && cars[i].spec.loadMass > 1.0 && Sim::Accepts(w, m_commandTown, Sim::Cargo(cars[i].spec.cargo))) next = int(i);
+                if (next < 0)
+                {
+                    finish(AZStd::string::format("Unloaded at %s: %d %s, paid $$%.0f", st.name.c_str(), m_commandWorked,
+                        m_commandWorked == 1 ? "car" : "cars", m_commandPay), 0.0);
+                    return stopHere(0.5);
+                }
+                auto& car = cars[size_t(next)].spec;
+                AZStd::string what = Sim::Info(Sim::Cargo(car.cargo)).name;
+                AZStd::to_lower(what.begin(), what.end());
+                m_driverStatus = AZStd::string::format("Unloading %s into trucks at %s (%.0f s)", what.c_str(), st.name.c_str(), AZ::GetMax(0.0, 120.0 - m_commandTime));
+                if (m_commandTime >= 120.0)
+                {
+                    m_commandPay += Sim::Deliver(w, m_commandTown, Sim::Cargo(car.cargo), car.loadMass / 907.2, car.loadedX, car.loadedY,
+                                                 AZ::GetMax(0.0, m_time - car.loadedAt) / 3600.0);
+                    car.loadMass = 0;
+                    car.cargo = -1;
+                    ++m_commandWorked;
+                    m_commandTime = 0;
+                }
+                return stopHere(0.5);
+            }
             if (m_commandSite < 0 || m_commandSite >= int(m_industries.size())) { finish("Load: no industry here", 0.0); return stopHere(0.5); }
             IndustrySite& site = m_industries[size_t(m_commandSite)];
             const double next = Sim::NextSpot(site.sim, *m_train);
@@ -5096,7 +5148,7 @@ namespace IronHorizon
             {"Timber Ridge siding", 0.65, "Timber Ridge sawmill", K::Sawmill, C::Lumber, true, 120.0, 45.0f, 62.0f,
              {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"millshed", siding, 36.0f, true},
               {"lumberstacks", "lumberwood", 57.0f, true}, {"teepeeburner", siding, 62.0f, true}}},
-            {"Granite Gap siding", 0.45, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 52.0f,
+            {"Granite Gap siding", 0.93, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 52.0f,
              {{"coaltipple", steel, 0.0f, false}, {"minehead", steel, 57.0f, true}, {"minehouse", siding, 76.0f, true},
               {"coalpile", "coalpile", 40.0f, true}}},
             {"Fourmile siding", 0.5, "Fourmile power plant", K::PowerPlant, C::Coal, false, 300.0, 70.0f, 72.0f,
@@ -5185,6 +5237,7 @@ namespace IronHorizon
         for (size_t i = 0; i < m_industries.size(); ++i)
         {
             IndustrySite& site = m_industries[i];
+            if (m_forest) for (const AZ::Vector3& c : site.clear) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());   // the forest's up by now
             for (size_t j = 0; j < i; ++j)
                 if (m_industries[j].plantName == site.plantName) { site.plant = m_industries[j].plant; site.station = m_industries[j].station; }
             if (site.plant >= 0) continue;

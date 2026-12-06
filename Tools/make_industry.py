@@ -231,7 +231,7 @@ def materials():
         mw.material(name, f"{t}_diff.png", color, rough=rough, metal=metal, normal=f"{t}_nor.png", tile=tile,
                     extra={"roughness.textureMap": f"../Textures/{t}_rough.png"})
     scanned("IndustrySiding", "corrugated_iron_02", (0.78, 0.76, 0.72), rough=0.6, metal=0.5)
-    scanned("IndustryBrick", "brick_wall_02", (0.95, 0.92, 0.9))
+    scanned("IndustryBrick", "large_red_bricks", (0.92, 0.86, 0.82), tile=0.5)
     scanned("SiloConcrete", "concrete_wall_004", (0.9, 0.88, 0.84))
     scanned("LogBark", "pine_bark", (0.9, 0.86, 0.8), tile=0.5)
     scanned("LumberWood", "brown_planks_05", (1.0, 0.86, 0.66), rough=0.85)

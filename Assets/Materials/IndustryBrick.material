@@ -3,15 +3,17 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.95,
             0.92,
-            0.9,
+            0.86,
+            0.82,
             1.0
         ],
         "roughness.factor": 0.9,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/Scanned/brick_wall_02/brick_wall_02_diff.png",
-        "normal.textureMap": "../Textures/Scanned/brick_wall_02/brick_wall_02_nor.png",
-        "roughness.textureMap": "../Textures/Scanned/brick_wall_02/brick_wall_02_rough.png"
+        "baseColor.textureMap": "../Textures/Scanned/large_red_bricks/large_red_bricks_diff.png",
+        "normal.textureMap": "../Textures/Scanned/large_red_bricks/large_red_bricks_nor.png",
+        "uv.tileU": 0.5,
+        "uv.tileV": 0.5,
+        "roughness.textureMap": "../Textures/Scanned/large_red_bricks/large_red_bricks_rough.png"
     }
 }

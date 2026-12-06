@@ -158,7 +158,9 @@ namespace IronHorizon
         };
         void LinkIndustries();
         AZStd::vector<IndustrySite> m_industries;
-        int m_commandSite = -1, m_commandWorked = 0;
+        int m_commandSite = -1, m_commandWorked = 0;   // m_commandSite -2: unloading at a town's team track
+        int m_commandTown = -1;                        // the economy station whose town is being unloaded to
+        double m_commandPay = 0;
         double IndustrySpot(const IndustrySite& site) const;   // the chute or pit, m along the train's route
         void BuildIndustries();
         Sim::AutoDriver m_playerDriver;    // the autopilot for the player's train (keeps the speed limits and signals)
