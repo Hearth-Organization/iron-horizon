@@ -222,10 +222,11 @@ def plan(main, terrain_line_off):
     # at the foot of the valley and runs straight on north into the city, instead of looping back round over the yard
     spur("Lakeport branch", None, M(49650, 0), [(-9705, 5050), (-9640, 5600), (-9470, 6020), union, (-9200, 6520)],
          rmin=300, grade=0.02)
-    spur("Lakeport docks", "Lakeport branch", (-9480, 6000), [(-8800, 6230), (-8000, 6450), (-7650, 6800), (-7300, 7130),
-         (-7150, 7050), (-7050, 6950)], rmin=180, grade=0.02)
     spur("Lakeport Belt Railway", "Lakeport branch", (-9660, 5450), [(-10100, 6050), (-11000, 6500), (-11500, 7300),
          (-11200, 8200), (-10200, 8700), (-8800, 8800), (-7600, 8550), (-6900, 8050), (-6950, 7400)], rmin=250, grade=0.02)
+    # the docks (Dec 5, onto the map plan): off the Belt Railway's south end along the harbor, as the plan has it
+    spur("Lakeport docks", "Lakeport Belt Railway", (-6935, 7700), [(-7300, 7250), (-7150, 7050), (-7050, 6950)],
+         rmin=180, grade=0.02)
     spur("Paper mill spur", None, M(49450, 0), [(-9480, 4640), (-9300, 4760)], kind="industry", rmin=150, grade=0.03)
     spur("Cement plant spur", None, M(1450, 0), [M(1650, 45), M(1900, 45)], kind="industry", rmin=150, level=True)
     spur("Power plant spur", None, M(2950, 0), [(-4520, 6190), (-4380, 6330)] + _loop((-4250, 6400), 150, 110, 0.5, start_deg=200),

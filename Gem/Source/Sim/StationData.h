@@ -20,7 +20,7 @@ namespace IronHorizon::Sim::StationData
         {"Redrock Union Station", 8, 120.0, 1, 3, 120, 1, "RedrockUnionStation"},
         {"Union Station (Circle Line)", 0, 5206.0, 1, 1, 100, 1, "UnionStationCircleLine"},
         {"Riverside (Circle Line)", 0, 6230.4, 1, 1, 100, 1, "RiversideCircleLine"},
-        {"Lakefront (Circle Line)", 0, 7272.1, 1, 1, 100, 1, "LakefrontCircleLine"},
+        {"Lakefront (Circle Line)", 0, 7312.1, -1, 1, 100, 1, "LakefrontCircleLine"},
         {"Harbor (Circle Line)", 0, 154.8, 1, 1, 100, 1, "HarborCircleLine"},
         {"Civic Center (Circle Line)", 0, 917.8, 1, 1, 100, 1, "CivicCenterCircleLine"},
         {"North Hill (Circle Line)", 0, 2117.9, 1, 1, 100, 1, "NorthHillCircleLine"},

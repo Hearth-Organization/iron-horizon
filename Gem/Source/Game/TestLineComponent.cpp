@@ -3123,7 +3123,9 @@ namespace IronHorizon
 
     void TestLineComponent::StepShuttles(double dt)
     {
-        constexpr double Decel = 0.6;    // m/s² a transit train stops with (a freight's is set by the brakes it has)
+        // m/s² a transit train plans its stop with: under what its brakes give, since air brakes take a moment to
+        // apply (Dec 5: at 0.6 the trains ran past their platforms and crept back to them for a minute)
+        constexpr double Decel = 0.4;
         for (auto& shp : m_shuttles)
         {
             Shuttle& sh = *shp;
@@ -3132,10 +3134,12 @@ namespace IronHorizon
             const double v = tr.Speed();
             const double front = sh.dir > 0 ? tr.HeadPosition() : tr.TailPosition();
             double target = sh.limit;
+            double brake = 0.0;
             if (sh.dwell > 0.0)
             {
                 sh.dwell -= dt;
                 target = 0.0;
+                brake = 1.0;                     // held standing at the platform (on a grade too)
                 if (sh.dwell <= 0.0)
                 {
                     sh.nextStop = NextStop(sh, front);
@@ -3152,6 +3156,7 @@ namespace IronHorizon
                 }
                 const double left = (stopAt - front) * sh.dir;
                 target = AZ::GetMin(target, std::sqrt(2.0 * Decel * AZ::GetMax(0.0, left - 3.0)));
+                if (left < 1.0 && std::fabs(v) > 0.3) brake = 1.0;     // at or past the mark: stop now
                 if (left < 6.0 && std::fabs(v) < 0.3)
                 {
                     const bool atEnd = !sh.loop && (sh.dir > 0 ? front > L - 40.0 : front < 40.0);
@@ -3160,7 +3165,7 @@ namespace IronHorizon
                     sh.nextStop = atEnd ? NextStop(sh, sh.dir > 0 ? tr.HeadPosition() : tr.TailPosition()) : front;
                 }
             }
-            const Sim::Controls c = sh.driver.Drive(tr, target * sh.dir, target <= 0.05 ? 0.6 : 0.0, dt);
+            const Sim::Controls c = sh.driver.Drive(tr, target * sh.dir, AZ::GetMax(brake, target <= 0.05 ? 0.6 : 0.0), dt);
             tr.Step(dt, c, m_weather);
             if (sh.loop)
             {
@@ -5104,9 +5109,10 @@ namespace IronHorizon
                 {
                     const Shuttle& sh = *m_shuttles[m_watch];
                     const double front = sh.dir > 0 ? sh.train->HeadPosition() : sh.train->TailPosition();
-                    waterText = AZStd::string::format("Watching: %s, %.0f mph, %s (V next, ih_watch -1 back to yours)", sh.name.c_str(),
+                    waterText = AZStd::string::format("Watching: %s, %.0f mph, %s, next stop %.2f mi (V next, ih_watch -1 back to yours)", sh.name.c_str(),
                         std::fabs(sh.train->Speed()) * Mph, sh.dwell > 0.0 ? AZStd::string::format("at a stop, leaves in %.0f s", sh.dwell).c_str()
-                        : AZStd::string::format("%.2f of %.2f mi", front / MetresPerMile, sh.track->Length() / MetresPerMile).c_str());
+                        : AZStd::string::format("%.2f of %.2f mi", front / MetresPerMile, sh.track->Length() / MetresPerMile).c_str(),
+                        sh.nextStop / MetresPerMile);
                     waterColour = green;
                 }
                 const bool message = m_time < m_messageUntil || !waterText.empty();
