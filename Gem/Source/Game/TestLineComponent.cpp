@@ -2223,6 +2223,7 @@ namespace IronHorizon
                 m_trackQueue.push_back({model("StallRoof"), "assets/materials/terminalroof.azmaterial", tm});
                 m_trackQueue.push_back({model("StallWindows"), "assets/materials/terminalglass.azmaterial", tm});
                 m_trackQueue.push_back({model("StallDoors"), "assets/materials/terminaldoors.azmaterial", tm});
+                m_trackQueue.push_back({model("StallDoorIron"), "assets/materials/turntablesteel.azmaterial", tm});
                 m_trackQueue.push_back({model("StallFloor"), "assets/materials/terminalconcrete.azmaterial", tm});
                 if (k == 6) m_trackQueue.push_back({model("StallEndWall"), "assets/materials/terminalbrick.azmaterial", tm});
                 lay(at(a, ttR + 0.1f), at(a, 84.0f), street);   // to the back wall (174 ft stalls, Dec 5)

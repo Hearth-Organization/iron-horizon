@@ -10,7 +10,8 @@ few roundhouses filled with each locomotive"). Our own plain designs of the clas
                                stall's -angle side), the pilasters between the doors, the back wall with its windows
   Terminal/StallEndWall        the last radial wall that closes a roundhouse's fan
   Terminal/StallRoof           the stall's roof (tar and gravel), its clerestory and the smoke jack over the engine
-  Terminal/StallDoors          the two timber doors, swung open
+  Terminal/StallDoors          the two timber doors, swung open: boards, ledges and braces
+  Terminal/StallDoorIron       their strap hinges, pintles, bolts, handles and drop bars
   Terminal/StallWindows        the back wall's and clerestory's glass (steel sash)
   Terminal/StallFloor          the concrete floor and the inspection pit between the rails
 Stall frame: x outward along the stall's middle from the turntable's centre, y to the stall's left, z up, z = 0 the
@@ -197,12 +198,44 @@ def stall():
         win.quad(A, B, (B[0], B[1], B[2] + 1.1), (A[0], A[1], A[2] + 1.1))
         win.quad((A[0], A[1], A[2] + 1.1), (B[0], B[1], B[2] + 1.1), B, A)
     win.save("Terminal", "StallWindows")
-    d = kit.Mesh(1.0)
+    d, iron = kit.Mesh(1.0), kit.Mesh(1.0)
     hw = R_IN * math.tan(h) - 0.45
+    x0, x1, z0, z1 = R_IN - 0.2 - hw, R_IN - 0.2, -0.75, 5.1
+    rng = np.random.default_rng(7)
     for side in (-1, 1):                                                           # leaves swung open against the walls
-        y = side * (hw + 0.05)
-        d.box(R_IN - 0.2 - hw, R_IN - 0.2, y - 0.05 if side > 0 else y - 0.03, y + 0.03 if side > 0 else y + 0.05, -0.75, 5.1)
+        y = side * (hw + 0.05)                     # the leaf's middle; +side is its outer (hinge-strap) face
+        t = 0.05                                   # 2 in boards
+        # vertical tongue-and-groove boards, about 6 in wide with a hairline gap, each a touch proud or sunk
+        n = max(1, round((x1 - x0) / 0.155))
+        bw = (x1 - x0) / n
+        for k in range(n):
+            e = rng.uniform(-0.004, 0.004)
+            d.box(x0 + k * bw + 0.004, x0 + (k + 1) * bw - 0.004, y - t / 2 + e, y + t / 2 + e, z0 + rng.uniform(0, 0.02), z1)
+        # ledges and the brace on the inside face (towards the stall track): three rails, braces rising to the hinges
+        yi0, yi1 = (y - side * t / 2, y - side * (t / 2 + 0.045))
+        ya, yb = min(yi0, yi1), max(yi0, yi1)
+        rails = (z0 + 0.35, (z0 + z1) / 2, z1 - 0.35)
+        for zr in rails:
+            d.box(x0 + 0.05, x1 - 0.05, ya, yb, zr - 0.11, zr + 0.11)
+        ym = (ya + yb) / 2
+        for za, zb in ((rails[0], rails[1]), (rails[1], rails[2])):          # braces lean up towards the hinge edge
+            beam(d, (x0 + 0.25, ym, za + 0.12), (x1 - 0.25, ym, zb - 0.12), 0.045, 0.2)
+        # three strap hinges on the outer face, from the hinge edge most of the way across, plus a pull handle
+        yo = y + side * t / 2
+        ya, yb = sorted((yo, yo + side * 0.012))
+        for zr in rails:
+            iron.box(x0 + 0.45 * (x1 - x0), x1 + 0.03, ya, yb, zr - 0.04, zr + 0.04)
+            iron.box(x1 - 0.02, x1 + 0.06, ya - 0.03, yb + 0.03, zr - 0.12, zr + 0.12)   # the pintle on the post
+            for bx in (x1 - 0.15, x1 - 0.6, x1 - 1.1):                                 # bolt heads
+                iron.box(bx - 0.012, bx + 0.012, min(ya, yb) - 0.006, max(ya, yb) + 0.006, zr - 0.012, zr + 0.012)
+        ya, yb = sorted((yo, yo + side * 0.08))
+        iron.box(x0 + 0.12, x0 + 0.15, ya, yb, 0.9, 1.5)
+        # a drop bar on the inside to hold the doors shut in winter
+        yi = y - side * (t / 2 + 0.045)
+        ya, yb = sorted((yi, yi - side * 0.03))
+        iron.box(x0 + 0.08, x0 + 0.12, ya, yb, -0.6, 0.6)
     d.save("Terminal", "StallDoors")
+    iron.save("Terminal", "StallDoorIron")
     f = kit.Mesh(2.0)
     f.quad(polar(R_IN - 0.5, -h, -0.74), polar(R_OUT, -h, -0.74), polar(R_OUT, h, -0.74), polar(R_IN - 0.5, h, -0.74))
     f.save("Terminal", "StallFloor")
@@ -235,7 +268,12 @@ def materials():
     mw.material("TerminalConcrete", "concrete_basecolor.png", (0.62, 0.60, 0.57), rough=0.9, normal="concrete_normal.png", tile=0.5)
     mw.material("TerminalRoof", "gravel_basecolor.png", (0.22, 0.21, 0.20), rough=0.95, tile=0.25)
     mw.material("TerminalGlass", None, (0.08, 0.10, 0.11), rough=0.08, metal=0.1)
-    mw.material("TerminalDoors", "wood_basecolor.png", (0.32, 0.12, 0.08), rough=0.8)
+    # the doors: real scanned boards (brown_planks_05) under worn boxcar-red paint (Dec 5)
+    g = "Scanned/brown_planks_05/brown_planks_05"
+    mw.material("TerminalDoors", f"{g}_diff.png", (0.72, 0.21, 0.13), rough=0.8, normal=f"{g}_nor.png",
+                extra={"roughness.textureMap": f"../Textures/{g}_rough.png",
+                       "occlusion.diffuseTextureMap": f"../Textures/{g}_ao.png", "general.doubleSided": True,
+                       "uv.rotateDegrees": 90.0})          # the scan's grain runs across: turn it to run up the boards
     mw.material("TurntableSteel", "metal_basecolor.png", (0.08, 0.08, 0.085), rough=0.6, metal=0.6)
 
 

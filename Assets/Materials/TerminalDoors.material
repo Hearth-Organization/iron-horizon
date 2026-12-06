@@ -3,13 +3,18 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.32,
-            0.12,
-            0.08,
+            0.72,
+            0.21,
+            0.13,
             1.0
         ],
         "roughness.factor": 0.8,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/wood_basecolor.png"
+        "baseColor.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_diff.png",
+        "normal.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_ao.png",
+        "general.doubleSided": true,
+        "uv.rotateDegrees": 90.0
     }
 }
