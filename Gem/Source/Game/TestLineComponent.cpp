@@ -615,17 +615,32 @@ namespace IronHorizon
                         float(t.x), float(t.y), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
                     // over the town, looking down at main street from the edge of town
                     const float c0 = std::cos(float(t.angle)), s0 = std::sin(float(t.angle));
-                    const float back = float(t.ring) * 120.0f + 160.0f;
+                    // the town's own side of the track (a mountainside town may have only one), and its depth that way
+                    const float side = t.left >= t.right ? 1.0f : -1.0f;
+                    const float deep = 40.0f + float(AZStd::max(1, AZStd::min(t.ring, side > 0 ? t.left : t.right))) * 120.0f;
+                    auto groundAt = [&](float x, float y, float fallback)
+                    {
+                        float h = fallback;
+                        bool ok = false;
+                        AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                            x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &ok);
+                        return ok ? h : fallback;
+                    };
+                    // from across the track, up high, looking over the town to its far edge
+                    const float ex = float(t.x) + s0 * side * 220.0f, ey = float(t.y) - c0 * side * 220.0f;
+                    const float lx = float(t.x) - s0 * side * deep * 0.5f, ly = float(t.y) + c0 * side * deep * 0.5f;
                     m_camFixed = true;
-                    m_camEye = AZ::Vector3(float(t.x) + s0 * back, float(t.y) - c0 * back, z + 120.0f);
-                    m_camAt = AZ::Vector3(float(t.x), float(t.y), z);
+                    m_camEye = AZ::Vector3(ex, ey, AZStd::max(groundAt(ex, ey, z), z) + 110.0f);
+                    m_camAt = AZ::Vector3(lx, ly, groundAt(lx, ly, z));
                     if (args.size() > 1)
                     {
                         // down on a street: along Front Street (side 1 or -1), or up Main Street (2)
+                        // 1: along Front Street on the town's side; -1: the other side's; 2: up the cross street by the depot
                         const int how = std::atoi(args[1].c_str());
+                        const float sv = how == -1 ? -side : side;
                         auto at = [&](float u, float v) { return AZ::Vector3(float(t.x) + c0 * u - s0 * v, float(t.y) + s0 * u + c0 * v, 0.0f); };
-                        AZ::Vector3 e = how == 2 ? at(60.0f, 45.0f) : at(-90.0f, 40.0f * float(how));   // the cross street by the depot
-                        AZ::Vector3 l = how == 2 ? at(60.0f, 300.0f) : at(90.0f, 40.0f * float(how) + 20.0f * float(how));
+                        AZ::Vector3 e = how == 2 ? at(60.0f, 45.0f * side) : at(-90.0f, 40.0f * sv);
+                        AZ::Vector3 l = how == 2 ? at(60.0f, 300.0f * side) : at(90.0f, 60.0f * sv);
                         float ze = z, zl = z;
                         AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(ze, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
                             e.GetX(), e.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);

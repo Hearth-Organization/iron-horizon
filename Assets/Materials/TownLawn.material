@@ -3,18 +3,18 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.85,
-            1.0,
-            0.75,
+            0.62,
+            0.95,
+            0.42,
             1.0
         ],
         "roughness.factor": 0.95,
         "metallic.factor": 0.0,
-        "baseColor.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_diff.png",
-        "normal.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_nor.png",
+        "baseColor.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_diff.png",
+        "normal.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_nor.png",
         "uv.tileU": 12.0,
         "uv.tileV": 12.0,
-        "roughness.textureMap": "../Textures/Scanned/sparse_grass/sparse_grass_rough.png",
-        "occlusion.diffuseTextureMap": "../Textures/Scanned/sparse_grass/sparse_grass_ao.png"
+        "roughness.textureMap": "../Textures/Scanned/leafy_grass/leafy_grass_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/leafy_grass/leafy_grass_ao.png"
     }
 }

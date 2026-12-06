@@ -592,7 +592,8 @@ def materials():
     scanned("TownSidewalk", "concrete_pavement", (1.05, 1.05, 1.02), rough=0.9)
     # lawns: the scanned meadow, mown greener; tiled at its real size across the scaled yard (the yard's UVs run 0..1,
     # so the game's lots, about 50 x 100 ft, get ~8 x 15 repeats)
-    scanned("TownLawn", "sparse_grass", (0.85, 1.0, 0.75), rough=0.95, tile=12.0)
+    # (Dec 6: the sparse meadow scan read as bare soil from above; the leafy one, greener, reads as a mown lawn)
+    scanned("TownLawn", "leafy_grass", (0.62, 0.95, 0.42), rough=0.95, tile=12.0)
 
 
 def streets():
