@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.15,
+            1.12,
+            1.05,
+            1.0
+        ],
+        "roughness.factor": 0.85,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_diff.png",
+        "normal.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_ao.png",
+        "general.doubleSided": true
+    }
+}

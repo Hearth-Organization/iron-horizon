@@ -1,0 +1,18 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.05,
+            1.05,
+            1.02,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/concrete_pavement/concrete_pavement_diff.png",
+        "normal.textureMap": "../Textures/Scanned/concrete_pavement/concrete_pavement_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/concrete_pavement/concrete_pavement_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/concrete_pavement/concrete_pavement_ao.png"
+    }
+}

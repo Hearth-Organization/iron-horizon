@@ -1,0 +1,63 @@
+#pragma once
+// Iron Horizon: the town buildings' models, written by Tools/make_town_buildings.py. Do not edit.
+// A part's material: a name, or "@<kind>" for the walls, which the game picks per lot from WallKinds.
+#include "Sim/Economy.h"
+
+namespace IronHorizon
+{
+    struct TownPart { const char* model; const char* material; };
+    struct TownBuilding { const char* id; Sim::Zone zone; int level; int parts; TownPart part[14]; };
+    struct WallKind { const char* kind; int count; const char* material[8]; };
+
+    inline constexpr WallKind WallKinds[] = {
+        {"siding", 7, {"TownSidingWhite", "TownSidingCream", "TownSidingYellow", "TownSidingBlue", "TownSidingGreen", "TownSidingRed", "TownSidingGrey"}},
+        {"brick", 2, {"StationBrick", "TownBrick2"}},
+        {"block", 1, {"TownBlock"}},
+        {"iron", 1, {"TownIron"}},
+        {"stone", 1, {"StationStone"}},
+        {"concrete", 1, {"TownConcrete"}},
+    };
+
+    inline constexpr TownBuilding TownBuildings[] = {
+        {"R1a", Sim::Zone::Residential, 1, 8, {{"R1aWalls", "@siding"}, {"R1aGlass", "TownGlass"}, {"R1aTrim", "TownTrim"}, {"R1aShutter", "StationTrim"}, {"R1aWood", "StationWood"}, {"R1aMetal", "StationIron"}, {"R1aBase", "StationStoneTrim"}, {"R1aRoof", "TownShingle"}}},
+        {"R1b", Sim::Zone::Residential, 1, 8, {{"R1bWalls", "@siding"}, {"R1bGlass", "TownGlass"}, {"R1bTrim", "TownTrim"}, {"R1bShutter", "StationTrim"}, {"R1bWood", "StationWood"}, {"R1bMetal", "StationIron"}, {"R1bBase", "StationStoneTrim"}, {"R1bRoof", "TownShingle"}}},
+        {"R2a", Sim::Zone::Residential, 2, 8, {{"R2aWalls", "@siding"}, {"R2aGlass", "TownGlass"}, {"R2aTrim", "TownTrim"}, {"R2aShutter", "StationTrim"}, {"R2aWood", "StationWood"}, {"R2aMetal", "StationIron"}, {"R2aBase", "StationStoneTrim"}, {"R2aRoof", "TownShingle"}}},
+        {"R2b", Sim::Zone::Residential, 2, 8, {{"R2bWalls", "@siding"}, {"R2bGlass", "TownGlass"}, {"R2bTrim", "TownTrim"}, {"R2bShutter", "StationTrim"}, {"R2bWood", "StationWood"}, {"R2bMetal", "StationIron"}, {"R2bBase", "StationStoneTrim"}, {"R2bRoof", "TownShingle"}}},
+        {"R3a", Sim::Zone::Residential, 3, 8, {{"R3aWalls", "@siding"}, {"R3aGlass", "TownGlass"}, {"R3aTrim", "TownTrim"}, {"R3aShutter", "StationTrim"}, {"R3aWood", "StationWood"}, {"R3aMetal", "StationIron"}, {"R3aBase", "StationStoneTrim"}, {"R3aRoof", "TownShingle"}}},
+        {"R3b", Sim::Zone::Residential, 3, 8, {{"R3bWalls", "@siding"}, {"R3bGlass", "TownGlass"}, {"R3bTrim", "TownTrim"}, {"R3bShutter", "StationTrim"}, {"R3bWood", "StationWood"}, {"R3bMetal", "StationIron"}, {"R3bBase", "StationStoneTrim"}, {"R3bRoof", "StationSlate"}}},
+        {"R4a", Sim::Zone::Residential, 4, 7, {{"R4aWalls", "@brick"}, {"R4aGlass", "TownGlass"}, {"R4aTrim", "TownTrim"}, {"R4aBase", "StationStoneTrim"}, {"R4aWood", "StationWood"}, {"R4aMetal", "StationIron"}, {"R4aRoof", "TerminalRoof"}}},
+        {"R4b", Sim::Zone::Residential, 4, 8, {{"R4bWalls", "@siding"}, {"R4bGlass", "TownGlass"}, {"R4bTrim", "TownTrim"}, {"R4bShutter", "StationTrim"}, {"R4bWood", "StationWood"}, {"R4bMetal", "StationIron"}, {"R4bBase", "StationStoneTrim"}, {"R4bRoof", "TownShingle"}}},
+        {"R5a", Sim::Zone::Residential, 5, 7, {{"R5aWalls", "@brick"}, {"R5aGlass", "TownGlass"}, {"R5aTrim", "TownTrim"}, {"R5aBase", "StationStoneTrim"}, {"R5aWood", "StationWood"}, {"R5aMetal", "StationIron"}, {"R5aRoof", "TerminalRoof"}}},
+        {"R5b", Sim::Zone::Residential, 5, 7, {{"R5bWalls", "@brick"}, {"R5bGlass", "TownGlass"}, {"R5bTrim", "TownTrim"}, {"R5bBase", "StationStoneTrim"}, {"R5bWood", "StationWood"}, {"R5bMetal", "StationIron"}, {"R5bRoof", "TerminalRoof"}}},
+        {"C1a", Sim::Zone::Commercial, 1, 11, {{"C1aWalls", "@siding"}, {"C1aGlass", "TownGlass"}, {"C1aTrim", "TownTrim"}, {"C1aWood", "StationWood"}, {"C1aShopGlass", "TownShopGlass"}, {"C1aMetal", "StationIron"}, {"C1aBase", "StationStoneTrim"}, {"C1aInside", "StationPlaster"}, {"C1aGoods", "TownGoods"}, {"C1aLight", "StationLight"}, {"C1aRoof", "TownShingle"}}},
+        {"C1b", Sim::Zone::Commercial, 1, 11, {{"C1bWalls", "@brick"}, {"C1bGlass", "TownGlass"}, {"C1bTrim", "TownTrim"}, {"C1bWood", "StationWood"}, {"C1bShopGlass", "TownShopGlass"}, {"C1bMetal", "StationIron"}, {"C1bBase", "StationStoneTrim"}, {"C1bInside", "StationPlaster"}, {"C1bGoods", "TownGoods"}, {"C1bLight", "StationLight"}, {"C1bRoof", "TerminalRoof"}}},
+        {"C2a", Sim::Zone::Commercial, 2, 12, {{"C2aWalls", "@brick"}, {"C2aGlass", "TownGlass"}, {"C2aTrim", "TownTrim"}, {"C2aWood", "StationWood"}, {"C2aShopGlass", "TownShopGlass"}, {"C2aMetal", "StationIron"}, {"C2aBase", "StationStoneTrim"}, {"C2aInside", "StationPlaster"}, {"C2aGoods", "TownGoods"}, {"C2aLight", "StationLight"}, {"C2aRoof", "TerminalRoof"}, {"C2aAwning", "TownAwning"}}},
+        {"C2b", Sim::Zone::Commercial, 2, 12, {{"C2bWalls", "@siding"}, {"C2bGlass", "TownGlass"}, {"C2bTrim", "TownTrim"}, {"C2bWood", "StationWood"}, {"C2bShopGlass", "TownShopGlass"}, {"C2bMetal", "StationIron"}, {"C2bBase", "StationStoneTrim"}, {"C2bInside", "StationPlaster"}, {"C2bGoods", "TownGoods"}, {"C2bLight", "StationLight"}, {"C2bRoof", "TerminalRoof"}, {"C2bAwning", "TownAwning"}}},
+        {"C3a", Sim::Zone::Commercial, 3, 12, {{"C3aWalls", "@brick"}, {"C3aGlass", "TownGlass"}, {"C3aTrim", "TownTrim"}, {"C3aWood", "StationWood"}, {"C3aShopGlass", "TownShopGlass"}, {"C3aMetal", "StationIron"}, {"C3aBase", "StationStoneTrim"}, {"C3aInside", "StationPlaster"}, {"C3aGoods", "TownGoods"}, {"C3aLight", "StationLight"}, {"C3aRoof", "TerminalRoof"}, {"C3aAwning", "TownAwning"}}},
+        {"C3b", Sim::Zone::Commercial, 3, 11, {{"C3bWalls", "@brick"}, {"C3bGlass", "TownGlass"}, {"C3bTrim", "TownTrim"}, {"C3bWood", "StationWood"}, {"C3bShopGlass", "TownShopGlass"}, {"C3bMetal", "StationIron"}, {"C3bBase", "StationStoneTrim"}, {"C3bInside", "StationPlaster"}, {"C3bGoods", "TownGoods"}, {"C3bLight", "StationLight"}, {"C3bRoof", "TerminalRoof"}}},
+        {"C4a", Sim::Zone::Commercial, 4, 12, {{"C4aWalls", "@brick"}, {"C4aGlass", "TownGlass"}, {"C4aTrim", "TownTrim"}, {"C4aWood", "StationWood"}, {"C4aShopGlass", "TownShopGlass"}, {"C4aMetal", "StationIron"}, {"C4aBase", "StationStoneTrim"}, {"C4aInside", "StationPlaster"}, {"C4aGoods", "TownGoods"}, {"C4aLight", "StationLight"}, {"C4aRoof", "TerminalRoof"}, {"C4aAwning", "TownAwning"}}},
+        {"C4b", Sim::Zone::Commercial, 4, 11, {{"C4bWalls", "@brick"}, {"C4bGlass", "TownGlass"}, {"C4bTrim", "TownTrim"}, {"C4bWood", "StationWood"}, {"C4bShopGlass", "TownShopGlass"}, {"C4bMetal", "StationIron"}, {"C4bBase", "StationStoneTrim"}, {"C4bInside", "StationPlaster"}, {"C4bGoods", "TownGoods"}, {"C4bLight", "StationLight"}, {"C4bRoof", "TerminalRoof"}}},
+        {"C5a", Sim::Zone::Commercial, 5, 12, {{"C5aWalls", "@brick"}, {"C5aGlass", "TownGlass"}, {"C5aTrim", "TownTrim"}, {"C5aWood", "StationWood"}, {"C5aShopGlass", "TownShopGlass"}, {"C5aMetal", "StationIron"}, {"C5aBase", "StationStoneTrim"}, {"C5aInside", "StationPlaster"}, {"C5aGoods", "TownGoods"}, {"C5aLight", "StationLight"}, {"C5aRoof", "TerminalRoof"}, {"C5aAwning", "TownAwning"}}},
+        {"C5b", Sim::Zone::Commercial, 5, 12, {{"C5bWalls", "@brick"}, {"C5bGlass", "TownGlass"}, {"C5bTrim", "TownTrim"}, {"C5bWood", "StationWood"}, {"C5bShopGlass", "TownShopGlass"}, {"C5bMetal", "StationIron"}, {"C5bBase", "StationStoneTrim"}, {"C5bInside", "StationPlaster"}, {"C5bGoods", "TownGoods"}, {"C5bLight", "StationLight"}, {"C5bRoof", "TerminalRoof"}, {"C5bAwning", "TownAwning"}}},
+        {"I1a", Sim::Zone::Industrial, 1, 5, {{"I1aWalls", "@iron"}, {"I1aGlass", "TownGlass"}, {"I1aTrim", "TownTrim"}, {"I1aBase", "StationStoneTrim"}, {"I1aRoof", "TownIron"}}},
+        {"I1b", Sim::Zone::Industrial, 1, 5, {{"I1bWalls", "@block"}, {"I1bGlass", "TownGlass"}, {"I1bTrim", "TownTrim"}, {"I1bBase", "StationStoneTrim"}, {"I1bRoof", "TerminalRoof"}}},
+        {"I2a", Sim::Zone::Industrial, 2, 7, {{"I2aWalls", "@brick"}, {"I2aGlass", "TownGlass"}, {"I2aTrim", "TownTrim"}, {"I2aBase", "StationStoneTrim"}, {"I2aWood", "StationWood"}, {"I2aRoof", "TerminalRoof"}, {"I2aMetal", "StationIron"}}},
+        {"I2b", Sim::Zone::Industrial, 2, 7, {{"I2bWalls", "@iron"}, {"I2bGlass", "TownGlass"}, {"I2bTrim", "TownTrim"}, {"I2bBase", "StationStoneTrim"}, {"I2bWood", "StationWood"}, {"I2bRoof", "TownIron"}, {"I2bMetal", "StationIron"}}},
+        {"I3a", Sim::Zone::Industrial, 3, 7, {{"I3aWalls", "@brick"}, {"I3aGlass", "TownGlass"}, {"I3aTrim", "TownTrim"}, {"I3aBase", "StationStoneTrim"}, {"I3aWood", "StationWood"}, {"I3aRoof", "TownIron"}, {"I3aMetal", "StationIron"}}},
+        {"I3b", Sim::Zone::Industrial, 3, 7, {{"I3bWalls", "@block"}, {"I3bGlass", "TownGlass"}, {"I3bTrim", "TownTrim"}, {"I3bBase", "StationStoneTrim"}, {"I3bWood", "StationWood"}, {"I3bRoof", "TerminalRoof"}, {"I3bMetal", "StationIron"}}},
+        {"I4a", Sim::Zone::Industrial, 4, 7, {{"I4aWalls", "@brick"}, {"I4aGlass", "TownGlass"}, {"I4aTrim", "TownTrim"}, {"I4aBase", "StationStoneTrim"}, {"I4aWood", "StationWood"}, {"I4aRoof", "TerminalRoof"}, {"I4aMetal", "StationIron"}}},
+        {"I4b", Sim::Zone::Industrial, 4, 7, {{"I4bWalls", "@iron"}, {"I4bGlass", "TownGlass"}, {"I4bTrim", "TownTrim"}, {"I4bBase", "StationStoneTrim"}, {"I4bWood", "StationWood"}, {"I4bRoof", "TownIron"}, {"I4bMetal", "StationIron"}}},
+        {"I5a", Sim::Zone::Industrial, 5, 7, {{"I5aWalls", "@brick"}, {"I5aGlass", "TownGlass"}, {"I5aTrim", "TownTrim"}, {"I5aBase", "StationStoneTrim"}, {"I5aWood", "StationWood"}, {"I5aRoof", "TerminalRoof"}, {"I5aMetal", "StationIron"}}},
+        {"I5b", Sim::Zone::Industrial, 5, 7, {{"I5bWalls", "@brick"}, {"I5bGlass", "TownGlass"}, {"I5bTrim", "TownTrim"}, {"I5bBase", "StationStoneTrim"}, {"I5bWood", "StationWood"}, {"I5bRoof", "TerminalRoof"}, {"I5bMetal", "StationIron"}}},
+        {"O1a", Sim::Zone::Office, 1, 11, {{"O1aWalls", "@brick"}, {"O1aGlass", "TownGlass"}, {"O1aTrim", "TownTrim"}, {"O1aWood", "StationWood"}, {"O1aShopGlass", "TownShopGlass"}, {"O1aMetal", "StationIron"}, {"O1aBase", "StationStoneTrim"}, {"O1aInside", "StationPlaster"}, {"O1aGoods", "TownGoods"}, {"O1aLight", "StationLight"}, {"O1aRoof", "TerminalRoof"}}},
+        {"O1b", Sim::Zone::Office, 1, 8, {{"O1bWalls", "@siding"}, {"O1bGlass", "TownGlass"}, {"O1bTrim", "TownTrim"}, {"O1bShutter", "StationTrim"}, {"O1bWood", "StationWood"}, {"O1bMetal", "StationIron"}, {"O1bBase", "StationStoneTrim"}, {"O1bRoof", "TownShingle"}}},
+        {"O2a", Sim::Zone::Office, 2, 8, {{"O2aWalls", "@stone"}, {"O2aGlass", "TownGlass"}, {"O2aTrim", "TownTrim"}, {"O2aBase", "StationStoneTrim"}, {"O2aWood", "StationWood"}, {"O2aMetal", "StationIron"}, {"O2aStone", "StationStone"}, {"O2aRoof", "StationSlate"}}},
+        {"O2b", Sim::Zone::Office, 2, 11, {{"O2bWalls", "@brick"}, {"O2bGlass", "TownGlass"}, {"O2bTrim", "TownTrim"}, {"O2bWood", "StationWood"}, {"O2bShopGlass", "TownShopGlass"}, {"O2bMetal", "StationIron"}, {"O2bBase", "StationStoneTrim"}, {"O2bInside", "StationPlaster"}, {"O2bGoods", "TownGoods"}, {"O2bLight", "StationLight"}, {"O2bRoof", "TerminalRoof"}}},
+        {"O3a", Sim::Zone::Office, 3, 8, {{"O3aWalls", "@concrete"}, {"O3aGlass", "TownGlass"}, {"O3aTrim", "TownTrim"}, {"O3aBase", "StationStoneTrim"}, {"O3aWood", "StationWood"}, {"O3aMetal", "StationIron"}, {"O3aStone", "StationStone"}, {"O3aRoof", "TerminalRoof"}}},
+        {"O3b", Sim::Zone::Office, 3, 7, {{"O3bWalls", "@brick"}, {"O3bGlass", "TownGlass"}, {"O3bTrim", "TownTrim"}, {"O3bBase", "StationStoneTrim"}, {"O3bWood", "StationWood"}, {"O3bMetal", "StationIron"}, {"O3bRoof", "TerminalRoof"}}},
+        {"O4a", Sim::Zone::Office, 4, 8, {{"O4aWalls", "@concrete"}, {"O4aGlass", "TownGlass"}, {"O4aTrim", "TownTrim"}, {"O4aBase", "StationStoneTrim"}, {"O4aWood", "StationWood"}, {"O4aMetal", "StationIron"}, {"O4aStone", "StationStone"}, {"O4aRoof", "TerminalRoof"}}},
+        {"O4b", Sim::Zone::Office, 4, 7, {{"O4bWalls", "@brick"}, {"O4bGlass", "TownGlass"}, {"O4bTrim", "TownTrim"}, {"O4bBase", "StationStoneTrim"}, {"O4bWood", "StationWood"}, {"O4bMetal", "StationIron"}, {"O4bRoof", "TerminalRoof"}}},
+        {"O5a", Sim::Zone::Office, 5, 8, {{"O5aWalls", "@concrete"}, {"O5aGlass", "TownGlass"}, {"O5aTrim", "TownTrim"}, {"O5aBase", "StationStoneTrim"}, {"O5aWood", "StationWood"}, {"O5aMetal", "StationIron"}, {"O5aStone", "StationStone"}, {"O5aRoof", "TerminalRoof"}}},
+        {"O5b", Sim::Zone::Office, 5, 8, {{"O5bWalls", "@stone"}, {"O5bGlass", "TownGlass"}, {"O5bTrim", "TownTrim"}, {"O5bBase", "StationStoneTrim"}, {"O5bWood", "StationWood"}, {"O5bMetal", "StationIron"}, {"O5bStone", "StationStone"}, {"O5bRoof", "TerminalRoof"}}},
+    };
+}

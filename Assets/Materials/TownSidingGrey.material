@@ -1,0 +1,20 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.82,
+            0.84,
+            0.86,
+            1.0
+        ],
+        "roughness.factor": 0.7,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/distressed_painted_planks/distressed_painted_planks_diff.png",
+        "normal.textureMap": "../Textures/Scanned/distressed_painted_planks/distressed_painted_planks_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/distressed_painted_planks/distressed_painted_planks_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/distressed_painted_planks/distressed_painted_planks_ao.png",
+        "uv.rotateDegrees": 90.0,
+        "general.doubleSided": true
+    }
+}

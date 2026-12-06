@@ -42,6 +42,14 @@ SETS = {
     "marble_tiles": "union station hall floor",
     "castle_wall_slates": "station base course (stone)",
     "brown_planks_05": "station doors, counters, benches (wood)",
+    # towns (Dec 6): clapboard, shingles, streets and sidewalks, works and offices
+    "distressed_painted_planks": "painted clapboard siding on houses and stores (tinted per house)",
+    "grey_roof_01": "asphalt shingle roofs",
+    "asphalt_02": "town streets",
+    "concrete_pavement": "sidewalks",
+    "corrugated_iron_02": "workshops and warehouses",
+    "concrete_wall_004": "offices and factories",
+    "brick_wall_02": "a second brick for main-street blocks and apartments",
 }
 MAPS = {"Diffuse": "diff", "nor_gl": "nor", "Rough": "rough", "Displacement": "disp", "AO": "ao"}
 

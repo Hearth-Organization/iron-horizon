@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+        ],
+        "roughness.factor": 0.6,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/corrugated_iron_02/corrugated_iron_02_diff.png",
+        "normal.textureMap": "../Textures/Scanned/corrugated_iron_02/corrugated_iron_02_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/corrugated_iron_02/corrugated_iron_02_rough.png",
+        "occlusion.diffuseTextureMap": "../Textures/Scanned/corrugated_iron_02/corrugated_iron_02_ao.png",
+        "general.doubleSided": true
+    }
+}
