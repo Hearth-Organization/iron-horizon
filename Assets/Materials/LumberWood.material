@@ -1,0 +1,17 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            1.0,
+            0.86,
+            0.66,
+            1.0
+        ],
+        "roughness.factor": 0.85,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_diff.png",
+        "normal.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/brown_planks_05/brown_planks_05_rough.png"
+    }
+}

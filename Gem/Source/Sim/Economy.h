@@ -31,6 +31,12 @@ namespace IronHorizon::Sim
         const char* car;        // the kind of car that carries it: "hopper", "boxcar", "flatcar", "tank", "stock", ...
     };
     const CargoInfo& Info(Cargo c);
+    //! The kind of car a roster id is ("ih_chop54_2" a covered hopper, "ih_cbeam_gps" a centerbeam, ...; "" unknown).
+    const char* CarKindOfId(const std::string& id);
+    //! Whether a kind of car can carry a cargo (logs ride flatcars and gondolas, there being no log cars yet, ...).
+    bool Carries(const std::string& carKind, Cargo c);
+    //! What a car of this kind starting out loaded carries (Cargo::Count: nothing).
+    Cargo DefaultCargo(const std::string& carKind);
 
     // ------------------------------------------------------------------------------------------------------- industry
     enum class IndustryKind : uint8_t

@@ -23,11 +23,20 @@ namespace IronHorizon::Sim
         double stock = 0;           // kg on hand (in the pile, or in the plant's bins)
         double capacity = 0;        // kg the pile or bins hold
         double make = 0;            // kg/s the quarry crushes (shipping) or the plant uses (receiving)
+        // the economy's side (Dec 6): the cargo it ships or takes (Sim::Cargo; -1: any bulk load, the first chain), only
+        // into or out of cars that carry it (Sim::Carries); where it is (map m) and the game's clock (s), so a car
+        // loaded here remembers where and when
+        int cargo = -1;
+        double x = 0, y = 0, clock = 0;
     };
 
     //! What an industry did this step to the car under it: -1 none; otherwise the car, and whether it's now full
     //! (shipping) or empty (receiving)
-    struct Spotting { int car = -1; bool done = false; double moved = 0; };
+    struct Spotting
+    {
+        int car = -1; bool done = false; double moved = 0;
+        int cargo = -1; double fromX = 0, fromY = 0, loadedAt = 0;   // what was moved, and (unloading) where and when it was loaded
+    };
 
     //! Works one industry for dt seconds: makes or uses its product, and loads or empties the bulk car standing
     //! still with its middle within 1.5 m of the spot. `trackDistance(car)` says where a car's middle is on the

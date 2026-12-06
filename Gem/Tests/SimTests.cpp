@@ -841,6 +841,51 @@ int main()
         Check(plant.stock > 4.0e5 && plant.stock < 5.5e5, "and has the stone in its bins, less what it's used (t)", plant.stock / 907.2);
     }
 
+    // ---- Industries carry the economy's cargo in the right cars (Dec 6) ----
+    {
+        TrackSpline flat({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
+        Train train(flat);
+        train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        CarSpec hopper = CoveredHopper(false);
+        hopper.kind = CarKindOfId("ih_ohop1");
+        CarSpec flatcar = Boxcar(false);
+        flatcar.kind = CarKindOfId("ih_flat60_cbr");
+        train.AddCar(hopper);
+        train.AddCar(flatcar);
+        train.AddCar(flatcar);
+        train.PlaceAt(2000);
+        Industry camp{"Logging camp", "logs", true, 1500.0, 300.0, 2.0e5, 4.0e5, 0.0};
+        camp.cargo = int(Cargo::Logs);
+        camp.x = 100; camp.y = 200; camp.clock = 50;
+        int loaded = 0;
+        for (double next = NextSpot(camp, train); next > -1e8 && loaded < 10; next = NextSpot(camp, train))
+        {
+            train.PlaceAt(next);
+            ++loaded;
+            Spotting s;
+            for (int k = 0; k < 20000 && !s.done; ++k) s = Work(camp, train, 0.1);
+        }
+        Check(loaded == 2 && train.Cars()[1].spec.loadMass < 1.0, "logs go on the two flatcars, not in the hopper", loaded);
+        Check(train.Cars()[2].spec.cargo == int(Cargo::Logs) && train.Cars()[2].spec.loadedX == 100 && train.Cars()[2].spec.loadedAt == 50,
+              "a loaded car remembers its cargo and where and when it was loaded");
+        Industry stone{"Ready-mix plant", "stone", false, 1500.0, 300.0, 0.0, 1.0e6, 0.0};
+        stone.cargo = int(Cargo::Stone);
+        Check(NextSpot(stone, train) < -1e8, "a stone pit has nothing to take from cars of logs");
+        Industry mill{"Sawmill", "logs", false, 1500.0, 300.0, 0.0, 1.0e6, 0.0};
+        mill.cargo = int(Cargo::Logs);
+        double tons = 0, fromX = 0;
+        for (double next = NextSpot(mill, train); next > -1e8 && tons < 1e6; next = NextSpot(mill, train))
+        {
+            train.PlaceAt(next);
+            Spotting s;
+            for (int k = 0; k < 20000 && !s.done; ++k) { s = Work(mill, train, 0.1); tons += s.moved / 907.2; if (s.car >= 0) fromX = s.fromX; }
+        }
+        Check(std::fabs(tons - 2 * 85000 / 907.2) < 1.0 && fromX == 100, "the sawmill takes in both cars of logs and knows where they came from", tons);
+        Check(train.Cars()[2].spec.cargo == -1, "an emptied car is free for another load");
+        Check(Carries("centerbeam", Cargo::Lumber) && Carries("tank car", Cargo::Oil) && !Carries("tank car", Cargo::Coal) &&
+              DefaultCargo("covered hopper") == Cargo::Grain, "which cars carry what");
+    }
+
     // ---- Snow on the track (Dec 4) ----
     {
         // two diesels and 20 loaded cars at 30 mph into a stretch of snow from 1,500 m on

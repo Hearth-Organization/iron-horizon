@@ -145,7 +145,18 @@ namespace IronHorizon
         size_t m_commandCuts = 0;
         // the industries (Dec 4): a quarry on West yard track 2 loads hoppers, a ready-mix plant on the summit siding
         // empties them (Sim::Industry); Load spots the train car by car
-        struct IndustrySite { Sim::Industry sim; int siding = 0; double along = 0.5; AZ::Vector3 clear[2] = {}; };
+        // an industry's loadout or pit on its own track; several can belong to one plant (a sawmill takes logs at one and
+        // ships lumber from another). `plant` and `station` are its plant's in the towns' economy once that's built.
+        struct IndustrySite
+        {
+            Sim::Industry sim; int siding = 0; double along = 0.5; AZStd::vector<AZ::Vector3> clear;
+            int kind = -1;                  // Sim::IndustryKind
+            AZStd::string plantName;        // the plant it belongs to
+            AZ::Vector3 yard = AZ::Vector3::CreateZero();   // the plant's middle (its yard), on the ground
+            int plant = -1, station = -1;
+            double earned = 0;              // what deliveries here have paid ($)
+        };
+        void LinkIndustries();
         AZStd::vector<IndustrySite> m_industries;
         int m_commandSite = -1, m_commandWorked = 0;
         double IndustrySpot(const IndustrySite& site) const;   // the chute or pit, m along the train's route

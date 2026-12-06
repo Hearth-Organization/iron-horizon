@@ -33,6 +33,11 @@ namespace IronHorizon::Sim
         int axles = 4;
         double frontalDrag = 1.0;    // Cd x area, m² (the lead unit gets more)
         double brakeRatio = 0.09;    // brake shoe force at full service, as a share of gross rail load (US NBR)
+        // what it is and what's aboard (Dec 6, industries): the kind of car ("hopper", "boxcar", "tank car", ...; empty:
+        // any bulk car), the cargo in it (Sim::Cargo, -1 none), where it was loaded (map m) and when (game seconds)
+        std::string kind;
+        int cargo = -1;
+        double loadedX = 0, loadedY = 0, loadedAt = 0;
     };
 
     struct LocomotiveSpec

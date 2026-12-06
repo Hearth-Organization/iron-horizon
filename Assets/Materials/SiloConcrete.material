@@ -1,0 +1,17 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.9,
+            0.88,
+            0.84,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_diff.png",
+        "normal.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_nor.png",
+        "roughness.textureMap": "../Textures/Scanned/concrete_wall_004/concrete_wall_004_rough.png"
+    }
+}

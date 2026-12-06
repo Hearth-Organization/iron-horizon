@@ -1,0 +1,19 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.9,
+            0.86,
+            0.8,
+            1.0
+        ],
+        "roughness.factor": 0.9,
+        "metallic.factor": 0.0,
+        "baseColor.textureMap": "../Textures/Scanned/pine_bark/pine_bark_diff.png",
+        "normal.textureMap": "../Textures/Scanned/pine_bark/pine_bark_nor.png",
+        "uv.tileU": 0.5,
+        "uv.tileV": 0.5,
+        "roughness.textureMap": "../Textures/Scanned/pine_bark/pine_bark_rough.png"
+    }
+}

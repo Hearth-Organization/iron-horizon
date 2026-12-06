@@ -42,6 +42,51 @@ namespace IronHorizon::Sim
         return table[int(c)];
     }
 
+    const char* CarKindOfId(const std::string& id)
+    {
+        static const struct { const char* prefix; const char* kind; } table[] = {
+            {"ih_chop", "covered hopper"}, {"ih_ohop", "hopper"}, {"ih_hop", "hopper"}, {"ih_box", "boxcar"},
+            {"ih_cbeam", "centerbeam"}, {"ih_flat", "flatcar"}, {"ih_gon", "gondola"}, {"ih_tank", "tank car"},
+            {"ih_reefer", "reefer"}, {"ih_well", "well car"}, {"ih_rack", "autorack"}, {"ih_stock", "stock car"},
+        };
+        for (const auto& t : table)
+            if (id.compare(0, std::char_traits<char>::length(t.prefix), t.prefix) == 0) return t.kind;
+        return "";
+    }
+
+    bool Carries(const std::string& kind, Cargo c)
+    {
+        if (kind.empty() || c == Cargo::Count) return false;
+        if (kind == Info(c).car) return true;
+        using C = Cargo;
+        switch (c)
+        {
+        case C::Livestock: return kind == "boxcar";
+        case C::Food: return kind == "boxcar";
+        case C::Logs: return kind == "flatcar" || kind == "gondola";
+        case C::Lumber: return kind == "centerbeam" || kind == "boxcar";
+        case C::Coal: case C::IronOre: case C::Stone: return kind == "hopper" || kind == "gondola";
+        case C::Steel: return kind == "flatcar";
+        case C::Concrete: return kind == "covered hopper";
+        case C::Goods: return kind == "well car" || kind == "autorack";
+        case C::Machinery: return kind == "well car";
+        default: return false;
+        }
+    }
+
+    Cargo DefaultCargo(const std::string& kind)
+    {
+        using C = Cargo;
+        if (kind == "hopper") return C::Stone;
+        if (kind == "covered hopper") return C::Grain;
+        if (kind == "boxcar" || kind == "well car" || kind == "autorack") return C::Goods;
+        if (kind == "tank car") return C::Fuel;
+        if (kind == "gondola") return C::Steel;
+        if (kind == "flatcar" || kind == "centerbeam") return C::Lumber;
+        if (kind == "reefer") return C::Food;
+        return C::Count;
+    }
+
     const IndustryInfo& Info(IndustryKind k)
     {
         using C = Cargo;

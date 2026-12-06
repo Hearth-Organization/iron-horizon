@@ -157,6 +157,7 @@ namespace IronHorizon
         void TableCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_table", a); }
         void WatchCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_watch", a); }
         void TownCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_town", a); }
+        void IndustryCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_industry", a); }
         void RoadCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_road", a); }
         void ZoneCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_zone", a); }
         void DozeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_bulldoze", a); }
@@ -252,6 +253,7 @@ namespace IronHorizon
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
         AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
+        AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near]]: list the industries (what they have, make and need), or put the camera over site n");
         AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
         AZ_CONSOLEFREEFUNC("ih_zone", ZoneCmd, AZ::ConsoleFunctorFlags::Null, "ih_zone <x> <y> <radius m> <R|C|I|O|none>: zone the lots in a circle");
         AZ_CONSOLEFREEFUNC("ih_bulldoze", DozeCmd, AZ::ConsoleFunctorFlags::Null, "ih_bulldoze <x> <y> <radius m> [roads]: clear buildings (and streets)");
@@ -584,6 +586,46 @@ namespace IronHorizon
         {
             ThrowNextSwitch();
             AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
+        }
+        else if (name == "ih_industry")
+        {
+            if (!m_towns || m_industries.empty() || m_industries[0].plant < 0) { AZ_Printf("IronHorizon", "ih_industry: the industries aren't in the economy yet"); return; }
+            const Sim::World& w = m_towns->World();
+            if (args.empty())
+            {
+                for (size_t i = 0; i < m_industries.size(); ++i)
+                {
+                    const IndustrySite& site = m_industries[i];
+                    const Sim::Plant& p = w.plants[size_t(site.plant)];
+                    AZStd::string stock;
+                    for (int c = 0; c < Sim::CargoCount; ++c)
+                        if (p.stock[size_t(c)] > 0.5) stock += AZStd::string::format(" %s %.0f t", Sim::Info(Sim::Cargo(c)).name, p.stock[size_t(c)]);
+                    AZ_Printf("IronHorizon", "site %zu %s, %s %s on %s: level %d, shipped %.2f, supplied %.2f, earned $%.0f, has%s",
+                        i, site.plantName.c_str(), site.sim.ships ? "ships" : "takes", site.sim.product.c_str(), m_track->Siding(site.siding).name,
+                        p.level, p.shipped, p.supplied, site.earned, stock.empty() ? " nothing" : stock.c_str());
+                }
+                AZ_Printf("IronHorizon", "ih_industry: %zu sites, %zu plants, $%.0f earned", m_industries.size(), w.plants.size(), w.money);
+            }
+            else
+            {
+                // from the main line's far side, up high, looking over the site to its yard (or "near": down by the track)
+                const IndustrySite& site = m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))];
+                const Sim::SidingSpec& spec = m_track->Siding(site.siding);
+                const Sim::TrackPoint p = m_geometry->Main().At(spec.from + site.along * (spec.to - spec.from));
+                const AZ::Vector3 rail = V(p.position);
+                AZ::Vector3 out = site.yard - rail;
+                out.SetZ(0);
+                out.Normalize();
+                const AZ::Vector3 along = out.Cross(AZ::Vector3::CreateAxisZ());
+                const bool near_ = args.size() > 1;
+                m_camFixed = true;
+                // near: on the industry's own side, by the track, looking along it past the loadout to the yard
+                m_camEye = near_ ? rail + out * 14.0f + along * 60.0f + AZ::Vector3(0, 0, 10.0f)
+                                 : rail - out * 120.0f + along * 70.0f + AZ::Vector3(0, 0, 70.0f);
+                m_camAt = near_ ? rail + out * 30.0f - along * 10.0f : site.yard * 0.6f + rail * 0.4f;
+                if (near_) m_camAt.SetZ(AZ::GetMax(rail.GetZ(), site.yard.GetZ()) + 6.0f);
+                AZ_Printf("IronHorizon", "ih_industry %d %s (%s %s)", int(value), site.plantName.c_str(), site.sim.ships ? "ships" : "takes", site.sim.product.c_str());
+            }
         }
         else if (name == "ih_town" || name == "ih_road" || name == "ih_zone" || name == "ih_bulldoze" || name == "ih_grow" || name == "ih_deliver")
         {
@@ -2923,6 +2965,9 @@ namespace IronHorizon
             Sim::CarSpec spec = Content::CarSpecFor(it->second);
             spec.capacity = AZ::GetMax(0.0, 129700.0 - spec.emptyMass);
             spec.loadMass = loaded ? spec.capacity : 0.0;
+            spec.kind = Sim::CarKindOfId(id.c_str());
+            const Sim::Cargo aboard = Sim::DefaultCargo(spec.kind);
+            if (loaded && aboard != Sim::Cargo::Count) { spec.cargo = int(aboard); spec.loadedX = -5000.0; spec.loadedY = 0.0; }
             return spec;
         };
         for (int i = 0; i < cars; ++i)
@@ -3456,6 +3501,9 @@ namespace IronHorizon
             Sim::CarSpec c = Content::CarSpecFor(it->second);
             c.capacity = AZ::GetMax(0.0, 129700.0 - c.emptyMass);
             c.loadMass = loaded ? c.capacity : 0.0;
+            c.kind = Sim::CarKindOfId(id.c_str());
+            const Sim::Cargo aboard = Sim::DefaultCargo(c.kind);
+            if (loaded && aboard != Sim::Cargo::Count) { c.cargo = int(aboard); c.loadedX = -5000.0; c.loadedY = 0.0; }
             return c;
         };
         struct Stored { const char* track; int cars; int engines; bool siding; };
@@ -4103,7 +4151,29 @@ namespace IronHorizon
             {
                 IndustrySite& site = m_industries[i];
                 site.sim.spot = at.siding == site.siding ? IndustrySpot(site) : -1.0e9;
+                // the plant's pile (or room in its bins) is the economy's; the chute or pit only moves it
+                Sim::World* w = m_towns && site.plant >= 0 ? &m_towns->World() : nullptr;
+                const Sim::Cargo cargo = Sim::Cargo(site.sim.cargo);
+                site.sim.make = 0;
+                site.sim.clock = m_time;
+                if (w)
+                {
+                    Sim::Plant& plant = w->plants[size_t(site.plant)];
+                    if (site.sim.ships) site.sim.stock = site.sim.capacity = plant.stock[size_t(cargo)] * 907.2;
+                    else { site.sim.stock = 0; site.sim.capacity = AZ::GetMax(0.0, plant.Capacity() - plant.stock[size_t(cargo)]) * 907.2; }
+                }
+                else site.sim.stock = site.sim.capacity = 0;
                 const Sim::Spotting worked = Sim::Work(site.sim, *m_train, dt);
+                if (w && worked.moved > 0)
+                {
+                    if (site.sim.ships) Sim::Collect(*w, site.station, cargo, worked.moved / 907.2);
+                    else
+                    {
+                        const double pay = Sim::Deliver(*w, site.station, cargo, worked.moved / 907.2, worked.fromX, worked.fromY,
+                                                        AZ::GetMax(0.0, m_time - worked.loadedAt) / 3600.0);
+                        site.earned += pay;
+                    }
+                }
                 if (worked.car >= 0 && worked.done && int(i) == m_commandSite) ++m_commandWorked;
             }
         }
@@ -4680,13 +4750,23 @@ namespace IronHorizon
             m_commandSite = -1;
             m_commandWorked = 0;
             const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
+            // on this track, the site with a car to work (the nearest), else any (to say why there's nothing to do)
+            double best = 1.0e18;
             for (size_t i = 0; i < m_industries.size(); ++i)
-                if (at.siding == m_industries[i].siding) m_commandSite = int(i);
+            {
+                if (at.siding != m_industries[i].siding) continue;
+                const double next = Sim::NextSpot(m_industries[i].sim, *m_train);
+                const double d = next < -1.0e8 ? 1.0e17 : std::fabs(next - m_train->HeadPosition());
+                if (d < best) { best = d; m_commandSite = int(i); }
+            }
             if (m_commandSite < 0)
             {
                 AZStd::string where;
                 for (const IndustrySite& site : m_industries)
+                {
+                    if (where.find(site.sim.name.c_str()) != AZStd::string::npos) continue;
                     where += AZStd::string::format("%s%s (%s)", where.empty() ? "" : ", ", site.sim.name.c_str(), m_track->Siding(site.siding).name);
+                }
                 Say(AZStd::string::format("Load: pull onto an industry's track first: %s", where.c_str()));
                 m_driverCommand = -1;
             }
@@ -4796,22 +4876,44 @@ namespace IronHorizon
             if (m_commandSite < 0 || m_commandSite >= int(m_industries.size())) { finish("Load: no industry here", 0.0); return stopHere(0.5); }
             IndustrySite& site = m_industries[size_t(m_commandSite)];
             const double next = Sim::NextSpot(site.sim, *m_train);
-            const char* verb = site.sim.ships ? "Loading" : "Emptying";
+            const char* verb = site.sim.ships ? "Loading" : "Unloading";
+            AZStd::string product = site.sim.product.c_str();
+            AZStd::to_lower(product.begin(), product.end());
             if (next < -1.0e8)
             {
-                finish(AZStd::string::format("%s done at %s: %d %s", site.sim.ships ? "Loading" : "Unloading", site.sim.name.c_str(),
-                    m_commandWorked, m_commandWorked == 1 ? "hopper" : "hoppers"), 0.0);
+                // this site's done: another on the same track with work goes next (a sawmill: unload logs, load lumber)
+                for (size_t i = 0; i < m_industries.size(); ++i)
+                    if (int(i) != m_commandSite && m_industries[i].siding == site.siding && Sim::NextSpot(m_industries[i].sim, *m_train) > -1.0e8)
+                    {
+                        Say(AZStd::string::format("%s done: %d %s. Now %s %s", verb, m_commandWorked, m_commandWorked == 1 ? "car" : "cars",
+                            m_industries[i].sim.ships ? "loading" : "unloading", m_industries[i].sim.product.c_str()));
+                        m_commandSite = int(i);
+                        m_commandWorked = 0;
+                        return stopHere(0.5);
+                    }
+                finish(m_commandWorked == 0
+                    ? AZStd::string::format("Nothing to %s at %s: no %s here for %s", site.sim.ships ? "load" : "unload", site.sim.name.c_str(),
+                          site.sim.ships ? "empty cars that carry" : "cars of", product.c_str())
+                    : AZStd::string::format("%s done at %s: %d %s of %s", verb, site.sim.name.c_str(), m_commandWorked,
+                          m_commandWorked == 1 ? "car" : "cars", product.c_str()), 0.0);
                 return stopHere(0.5);
             }
             if (site.sim.ships && site.sim.stock < 1000.0)
             {
-                m_driverStatus = AZStd::string::format("Waiting for stone: %s's pile is empty", site.sim.name.c_str());
+                m_driverStatus = AZStd::string::format("Waiting for %s: %s has none ready", product.c_str(), site.sim.name.c_str());
+                return stopHere(0.4);
+            }
+            if (!site.sim.ships && site.sim.capacity < 1000.0)
+            {
+                m_driverStatus = AZStd::string::format("Waiting: %s's bins are full of %s", site.sim.name.c_str(), product.c_str());
                 return stopHere(0.4);
             }
             const double left = next - m_train->HeadPosition();
             if (std::fabs(left) < 0.4)
             {
-                m_driverStatus = AZStd::string::format("%s a hopper at %s (%.0f tons in the pile)", verb, site.sim.name.c_str(), site.sim.stock / 907.2);
+                m_driverStatus = site.sim.ships
+                    ? AZStd::string::format("Loading %s at %s (%.0f tons ready)", product.c_str(), site.sim.name.c_str(), site.sim.stock / 907.2)
+                    : AZStd::string::format("Unloading %s at %s", product.c_str(), site.sim.name.c_str());
                 return stopHere(0.5);
             }
             m_driverStatus = AZStd::string::format("Spotting the next car, %.0f ft", std::fabs(left) * 3.281);
@@ -4964,80 +5066,136 @@ namespace IronHorizon
 
     void TestLineComponent::BuildIndustries()
     {
-        // our own two: a granite quarry at the west end loading crushed stone, and a ready-mix concrete plant at the summit
-        // taking it in (real rates: Sim/Industry.h)
+        // The industries (Dec 4: a quarry and a concrete plant; Dec 6: the economy's chains, Sim/Economy). Each site is a
+        // loadout, a pit or a dock on a siding, with its plant's buildings out beyond it (Tools/make_industry.py). They
+        // join the towns' economy once that's built (LinkIndustries): stone, coal, logs, lumber, grain, food, concrete.
+        using K = Sim::IndustryKind;
+        using C = Sim::Cargo;
+        struct Part { const char* model; const char* material; float outward; bool onGround; };
+        struct Def
+        {
+            const char* siding; double along; const char* plant; K kind; C cargo; bool ships; double rate;
+            float yardOut, yardRadius;
+            Part parts[5];
+        };
+        static const char* const steel = "industrysteel", *conc = "industryconcrete", *silo = "siloconcrete",
+                                 *siding = "industrysiding", *brick = "industrybrick";
+        // rates (kg/s): a bulk chute fills a 110-ton car in ~4 minutes, a grain spout in ~5; a log loader or a dock's
+        // forklifts take ~12 minutes a car; a pit ~6
+        static const Def defs[] = {
+            {"Lakeport yard track 2", 0.55, "Granite quarry", K::Quarry, C::Stone, true, 458.0, 55.0f, 48.0f,
+             {{"quarryloadout", steel, 0.0f, false}, {"quarrypile", "quarrystone", 70.0f, true}, {"quarryhouse", conc, 43.0f, true}}},
+            {"Summit siding", 0.45, "Summit concrete plant", K::ConcretePlant, C::Stone, false, 300.0, 42.0f, 28.0f,
+             {{"plantshed", steel, 0.0f, false}, {"plantsilos", silo, 40.0f, true}}},
+            {"Summit siding", 0.8, "Summit concrete plant", K::ConcretePlant, C::Concrete, true, 120.0, 12.0f, 26.0f,
+             {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}}},
+            {"Pinecrest siding", 0.4, "Pinecrest logging camp", K::LoggingCamp, C::Logs, true, 120.0, 18.0f, 34.0f,
+             {{"logloader", steel, 0.0f, false}, {"logdeck", "logbark", 18.0f, true}}},
+            {"Timber Ridge siding", 0.3, "Timber Ridge sawmill", K::Sawmill, C::Logs, false, 120.0, 18.0f, 34.0f,
+             {{"logloader", steel, 0.0f, false}, {"logdeck", "logbark", 18.0f, true}}},
+            {"Timber Ridge siding", 0.65, "Timber Ridge sawmill", K::Sawmill, C::Lumber, true, 120.0, 45.0f, 62.0f,
+             {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"millshed", siding, 36.0f, true},
+              {"lumberstacks", "lumberwood", 57.0f, true}, {"teepeeburner", siding, 62.0f, true}}},
+            {"Granite Gap siding", 0.45, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 52.0f,
+             {{"coaltipple", steel, 0.0f, false}, {"minehead", steel, 57.0f, true}, {"minehouse", siding, 76.0f, true},
+              {"coalpile", "coalpile", 40.0f, true}}},
+            {"Fourmile siding", 0.5, "Fourmile power plant", K::PowerPlant, C::Coal, false, 300.0, 70.0f, 72.0f,
+             {{"plantshed", steel, 0.0f, false}, {"powercoalpile", "coalpile", 28.0f, true}, {"boilerhouse", brick, 64.0f, true},
+              {"plantstack", conc, 112.0f, true}}},
+            {"Foothills siding", 0.5, "Juniper Flats grain elevator", K::Farm, C::Grain, true, 380.0, 22.0f, 28.0f,
+             {{"grainspout", steel, 0.0f, false}, {"grainelevator", silo, 22.0f, true}}},
+            {"Lakeport yard track 1", 0.3, "Lakeport food plant", K::FoodPlant, C::Grain, false, 300.0, 50.0f, 30.0f,
+             {{"plantshed", steel, 0.0f, false}, {"foodsilos", silo, 64.0f, true}}},
+            {"Lakeport yard track 1", 0.62, "Lakeport food plant", K::FoodPlant, C::Food, true, 120.0, 39.0f, 44.0f,
+             {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"foodbuilding", brick, 39.0f, true}}},
+        };
+        auto groundAt = [](float x, float y, float fallback)
+        {
+            bool exists = false;
+            float h = fallback;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            return exists ? h : fallback;
+        };
         m_industries.clear();
-        for (int i = 0; i < m_track->SidingCount(); ++i)
+        for (const Def& d : defs)
         {
-            const AZStd::string name = m_track->Siding(i).name;
-            if (name == "Lakeport yard track 2")
-            {
-                IndustrySite quarry;
-                quarry.sim = Sim::Industry{"Granite quarry", "crushed stone", true, 0.0, 458.0, 2.0e6, 4.0e6, 83.0};
-                quarry.siding = i;
-                quarry.along = 0.55;
-                m_industries.push_back(quarry);
-            }
-            else if (name.find("Summit") == 0)
-            {
-                IndustrySite plant;
-                plant.sim = Sim::Industry{"Ready-mix plant", "crushed stone", false, 0.0, 300.0, 2.0e5, 1.5e6, 11.0};
-                plant.siding = i;
-                plant.along = 0.5;
-                m_industries.push_back(plant);
-            }
-        }
-        // their buildings (Tools/make_industry.py): the loadout or pit shed over the industry's track, the rest out beyond it
-        // on the side away from the main line, each part stood on the ground where it is
-        for (IndustrySite& site : m_industries)
-        {
-            const Sim::SidingSpec& spec = m_track->Siding(site.siding);
-            const double main = spec.from + site.along * (spec.to - spec.from);
+            int index = -1;
+            for (int i = 0; i < m_track->SidingCount(); ++i)
+                if (AZStd::string(m_track->Siding(i).name) == d.siding) index = i;
+            if (index < 0) continue;
+            IndustrySite site;
+            site.siding = index;
+            site.along = d.along;
+            site.kind = int(d.kind);
+            site.plantName = d.plant;
+            site.sim.name = d.plant;
+            site.sim.product = Sim::Info(d.cargo).name;
+            site.sim.ships = d.ships;
+            site.sim.rate = d.rate;
+            site.sim.cargo = int(d.cargo);
+            // where it is: the chute or pit over the industry track, the models' +y the outward side (away from the main)
+            const Sim::SidingSpec& spec = m_track->Siding(index);
+            const double main = spec.from + d.along * (spec.to - spec.from);
             const Sim::TrackPoint p = m_geometry->Main().At(main);
             AZ::Vector3 forward = V(p.forward);
             forward.SetZ(0);
             forward.Normalize();
             const AZ::Vector3 left = AZ::Vector3::CreateAxisZ().Cross(forward).GetNormalized();
             const AZ::Vector3 rail = V(p.position) + left * float(spec.offset);
-            // the models' +y is the outward side: away from the main
             const AZ::Vector3 out = spec.offset < 0 ? -left : left;
             const AZ::Vector3 along = out.Cross(AZ::Vector3::CreateAxisZ());   // so the model's +y (Z x along) is out
             const AZ::Quaternion turn = Frame(along, AZ::Vector3::CreateAxisZ());
-            struct Part { const char* model; const char* material; float outward; bool onGround; };
-            const bool quarry = site.sim.ships;
-            const Part parts[] = {
-                {quarry ? "assets/models/industry/quarryloadout/quarryloadout.fbx.azmodel" : "assets/models/industry/plantshed/plantshed.fbx.azmodel",
-                 "assets/materials/industrysteel.azmaterial", 0.0f, false},
-                {quarry ? "assets/models/industry/quarrypile/quarrypile.fbx.azmodel" : "assets/models/industry/plantsilos/plantsilos.fbx.azmodel",
-                 quarry ? "assets/materials/quarrystone.azmaterial" : "assets/materials/industryconcrete.azmaterial", quarry ? 70.0f : 40.0f, true},
-                {quarry ? "assets/models/industry/quarryhouse/quarryhouse.fbx.azmodel" : nullptr, "assets/materials/industryconcrete.azmaterial", 43.0f, true}};
-            // the site is cleared of trees: round the loadout or shed, and round the pile or the silos and batch house
-            const AZ::Vector3 yard = rail + out * (quarry ? 55.0f : 42.0f);
-            site.clear[0] = AZ::Vector3(rail.GetX(), rail.GetY(), 18.0f);
-            site.clear[1] = AZ::Vector3(yard.GetX(), yard.GetY(), quarry ? 48.0f : 26.0f);
+            const AZ::Vector3 yard = rail + out * d.yardOut;
+            site.yard = AZ::Vector3(yard.GetX(), yard.GetY(), groundAt(yard.GetX(), yard.GetY(), rail.GetZ()));
+            site.sim.x = yard.GetX();
+            site.sim.y = yard.GetY();
+            // the site is cleared of trees round the track part and round the yard
+            site.clear.push_back(AZ::Vector3(rail.GetX(), rail.GetY(), 20.0f));
+            site.clear.push_back(AZ::Vector3(yard.GetX(), yard.GetY(), d.yardRadius));
             if (m_forest) for (const AZ::Vector3& c : site.clear) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
-            for (const Part& part : parts)
+            for (const Part& part : d.parts)
             {
                 if (!part.model) continue;
                 float z = rail.GetZ();
                 if (part.onGround)
                 {
                     const AZ::Vector3 at = rail + out * part.outward;
-                    bool exists = false;
-                    float h = 0.0f;
-                    AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
-                        at.GetX(), at.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
-                    if (exists) z = h;
+                    z = groundAt(at.GetX(), at.GetY(), z);
                 }
-                if (AZ::Entity* e = Spawn(site.sim.name.c_str(), part.model, part.material))
+                const AZStd::string model = AZStd::string::format("assets/models/industry/%s/%s.fbx.azmodel", part.model, part.model);
+                const AZStd::string material = AZStd::string::format("assets/materials/%s.azmaterial", part.material);
+                if (AZ::Entity* e = Spawn(d.plant, model.c_str(), material.c_str()))
                 {
                     AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM,
                         AZ::Transform::CreateFromQuaternionAndTranslation(turn, AZ::Vector3(rail.GetX(), rail.GetY(), z)));
                     m_world.push_back(e);
                 }
             }
+            m_industries.push_back(site);
         }
-        AZ_Printf("IronHorizon", "Industries: %zu", m_industries.size());
+        AZ_Printf("IronHorizon", "Industries: %zu sites", m_industries.size());
+    }
+
+    void TestLineComponent::LinkIndustries()
+    {
+        // each plant joins the economy with its own station (its sidings), starting with half a pile of what it makes
+        if (!m_towns) return;
+        Sim::World& w = m_towns->World();
+        for (size_t i = 0; i < m_industries.size(); ++i)
+        {
+            IndustrySite& site = m_industries[i];
+            for (size_t j = 0; j < i; ++j)
+                if (m_industries[j].plantName == site.plantName) { site.plant = m_industries[j].plant; site.station = m_industries[j].station; }
+            if (site.plant >= 0) continue;
+            site.station = Sim::AddStation(w, site.plantName.c_str(), site.yard.GetX(), site.yard.GetY());
+            site.plant = Sim::AddPlant(w, Sim::IndustryKind(site.kind), site.plantName.c_str(), site.yard.GetX(), site.yard.GetY(), site.station,
+                                       site.kind == int(Sim::IndustryKind::CoalMine) || site.kind == int(Sim::IndustryKind::Quarry) ? 2 : 1);
+            Sim::Plant& plant = w.plants[size_t(site.plant)];
+            for (const Sim::Flow& f : Sim::Info(plant.kind).out)
+                if (f.cargo != Sim::Cargo::Count) plant.stock[size_t(f.cargo)] = plant.Capacity() * 0.5;
+        }
+        AZ_Printf("IronHorizon", "Industries: %zu plants in the economy", w.plants.size());
     }
 
 
@@ -5117,6 +5275,7 @@ namespace IronHorizon
         };
         m_towns->clearTrees = [this](float x, float y, float r) { if (m_forest) m_forest->AddClearing(x, y, r); };
         m_towns->Build(fp, places);
+        LinkIndustries();
     }
 
     void TestLineComponent::ShuttleAtStop(Shuttle& sh, double front)
@@ -5417,6 +5576,36 @@ namespace IronHorizon
                     for (size_t i = 0; i < s.size(); ++i) { if (i && (s.size() - i) % 3 == 0) out += ','; out += s[i]; }
                     return out; }(w.money).c_str());
                 text(cx + 20, cy + (ti >= 0 ? 186 : 18), 15, green, Align::Left, money);
+                // the industry card (Dec 6): the nearest plant within a third of a mile: what it has, makes and takes
+                int near_ = -1;
+                float bestDist = 550.0f;
+                for (size_t i = 0; i < m_industries.size(); ++i)
+                {
+                    const float d = (m_industries[i].yard - m_streamCamera).GetLength();
+                    if (m_industries[i].plant >= 0 && d < bestDist) { bestDist = d; near_ = int(i); }
+                }
+                if (near_ >= 0)
+                {
+                    const IndustrySite& site = m_industries[size_t(near_)];
+                    const Sim::Plant& p = w.plants[size_t(site.plant)];
+                    const Sim::IndustryInfo& info = Sim::Info(p.kind);
+                    const float iy = cy + (ti >= 0 ? 212.0f : 46.0f);
+                    card(cx, iy, cw, 110, grey, 10);
+                    text(cx + 20, iy + 22, 18, white, Align::Left, AZStd::string(site.plantName.c_str()));
+                    text(cx + 20, iy + 44, 14, dim, Align::Left, AZStd::string::format("%s, level %d   %d jobs", info.name, p.level, info.jobs * p.level));
+                    auto flows = [&](const std::array<Sim::Flow, 2>& fl)
+                    {
+                        AZStd::string out;
+                        for (const Sim::Flow& f : fl)
+                            if (f.cargo != Sim::Cargo::Count)
+                                out += AZStd::string::format("%s%s %.0f tons", out.empty() ? "" : ",  ", Sim::Info(f.cargo).name, p.stock[size_t(f.cargo)]);
+                        return out;
+                    };
+                    const AZStd::string makes = flows(info.out), takes = flows(info.in);
+                    text(cx + 20, iy + 68, 14, white, Align::Left, makes.empty() ? AZStd::string("Makes nothing to ship (it burns what it takes)") : "Ready to ship: " + makes);
+                    text(cx + 20, iy + 90, 14, dim, Align::Left, takes.empty() ? AZStd::string("Needs nothing brought in") : "Has in: " + takes +
+                        AZStd::string::format("   (%.0f%% supplied)", p.supplied * 100.0));
+                }
             }
             // the column: speed limit sign, signal head, junction
             {
