@@ -98,6 +98,7 @@ namespace IronHorizon
         struct LowClearing { float x0, y0, x1, y1, z; };
         AZStd::vector<LowClearing> m_lowClearings;
         AZStd::vector<bool> m_felled;             // trees inside a clearing
+        AZStd::vector<int> m_dirty;               // drawn cells a clearing changed: dropped, then drawn again without the felled trees
         void ApplyClearings();
         bool Step(int cell);   // true when the cell has finished changing
         AZStd::vector<int> m_busy;   // cells part-way through a change

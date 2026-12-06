@@ -155,6 +155,9 @@ namespace IronHorizon
             AZ::Vector3 yard = AZ::Vector3::CreateZero();   // the plant's middle (its yard), on the ground
             int plant = -1, station = -1;
             double earned = 0;              // what deliveries here have paid ($)
+            // parts stood on the ground (placed again once the terrain's height is known): entity, where it stands
+            struct Grounded { AZ::EntityId id; AZ::Transform tm; float x = 0, y = 0; };
+            AZStd::vector<Grounded> grounded;
         };
         void LinkIndustries();
         AZStd::vector<IndustrySite> m_industries;

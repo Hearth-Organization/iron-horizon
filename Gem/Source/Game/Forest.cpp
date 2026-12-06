@@ -336,6 +336,7 @@ namespace IronHorizon
                 const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
                 for (uint32_t t = m_offsets[cell]; t < m_offsets[cell + 1]; ++t)
                 {
+                    if (t < m_felled.size() && m_felled[t]) continue;   // in a clearing
                     const Tree& tree = m_trees[t];
                     const int kind = tree.kindVariant / 4;
                     if (kind >= ImpKinds || m_impSize[kind][0] <= 0) continue;   // shrubs, rocks, logs, ferns: too small to see out here
@@ -581,6 +582,7 @@ namespace IronHorizon
         for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
         {
             if (level == 2 && i % m_midThin != 0) continue;
+            if (i < m_felled.size() && m_felled[i]) continue;   // in a clearing
             const Tree& t = m_trees[i];
             const int kind = AZStd::min(t.kindVariant / 4, Kinds - 1), variant = AZStd::min(t.kindVariant % 4, Variants - 1);
             const bool hasCrown = m_foliage[kind][variant].GetId().IsValid();
@@ -940,7 +942,19 @@ namespace IronHorizon
                     }
                     // a cell already drawn is drawn again without them
                     auto it = m_cells.find(cell);
-                    if (it != m_cells.end() && it->second.ring > 0) m_catchUp = AZStd::max(m_catchUp, 1);
+                    // the merged middle-distance trees and the far pictures are made again without them too
+                    auto mid = m_mid.find(cell);
+                    if (mid != m_mid.end() && mid->second.level > 0) mid->second.level = -1;
+                    const int blocksX = (m_cellsX + ImpBlock - 1) / ImpBlock;
+                    auto imp = m_imp.find((cy / ImpBlock) * blocksX + cx / ImpBlock);
+                    if (imp != m_imp.end()) imp->second.skip = 0xFFFFFFFFu;
+                    if (it != m_cells.end() && it->second.ring > 0)
+                    {
+                        m_catchUp = AZStd::max(m_catchUp, 1);
+                        bool listed = false;
+                        for (int d : m_dirty) listed = listed || d == cell;
+                        if (!listed) m_dirty.push_back(cell);
+                    }
                 }
         }
     }
@@ -1204,6 +1218,20 @@ namespace IronHorizon
                     changes.push_back({d, cell, ring});
                 }
             }
+        }
+        // cells a clearing has changed since they were drawn: dropped now, drawn again next time round without the trees
+        for (size_t k = 0; k < m_dirty.size();)
+        {
+            auto it = m_cells.find(m_dirty[k]);
+            if (it == m_cells.end() || it->second.ring == 0) { m_dirty[k] = m_dirty.back(); m_dirty.pop_back(); continue; }
+            if (!it->second.busy)
+            {
+                changes.push_back({-1.0f, m_dirty[k], 0});
+                m_dirty[k] = m_dirty.back();
+                m_dirty.pop_back();
+                continue;
+            }
+            ++k;
         }
         // cells that have gone out of reach altogether
         for (auto& [cell, c] : m_cells)
@@ -1505,6 +1533,38 @@ namespace IronHorizon
                 m_gpuGrass ? "on" : "off", GpuGrassReady() ? "ready" : "not loaded", m_tiles.size(), pooled, m_tilesMade, m_gpuNear, m_gpuMid, m_gpuFar,
                 flowerTiles, m_tileModel[FlowerLod].IsReady() ? "ready" : (m_tileModel[FlowerLod].GetId().IsValid() ? "loading" : "not found"),
                 m_tileMaterial[m_season][FlowerLod] ? "ready" : "missing");
+        }
+        if (args.size() > 3 && args[0] == "clear")
+        {
+            AddClearing(float(atof(args[1].c_str())), float(atof(args[2].c_str())), float(atof(args[3].c_str())));
+            return AZStd::string::format("cleared; %zu cells to draw again", m_dirty.size());
+        }
+        if (!args.empty() && args[0] == "clearings")
+        {
+            // ih_forest clearings [x y r]: how many clearings and felled trees, and the trees standing within r of a point
+            size_t felled = 0;
+            for (bool f : m_felled) felled += f ? 1 : 0;
+            AZStd::string out = AZStd::string::format("%zu clearings, %zu of %zu trees felled", m_clearings.size(), felled, m_trees.size());
+            if (args.size() > 3 && !m_trees.empty())
+            {
+                const float x = float(atof(args[1].c_str())), y = float(atof(args[2].c_str())), r = float(atof(args[3].c_str()));
+                int standing = 0, gone = 0;
+                for (int cy = AZStd::max(0, int((y - r - m_originY) / m_cellSize)); cy <= AZStd::min(m_cellsY - 1, int((y + r - m_originY) / m_cellSize)); ++cy)
+                    for (int cx = AZStd::max(0, int((x - r - m_originX) / m_cellSize)); cx <= AZStd::min(m_cellsX - 1, int((x + r - m_originX) / m_cellSize)); ++cx)
+                    {
+                        const int cell = cy * m_cellsX + cx;
+                        const float x0 = m_originX + cx * m_cellSize, y0 = m_originY + cy * m_cellSize;
+                        for (uint32_t i = m_offsets[cell]; i < m_offsets[cell + 1]; ++i)
+                        {
+                            const float dx = x0 + m_trees[i].x / 65535.0f * m_cellSize - x, dy = y0 + m_trees[i].y / 65535.0f * m_cellSize - y;
+                            if (dx * dx + dy * dy < r * r) ++((i < m_felled.size() && m_felled[i]) ? gone : standing);
+                        }
+                    }
+                out += AZStd::string::format("; within %.0f m of (%.0f, %.0f): %d standing, %d felled", r, x, y, standing, gone);
+            }
+            for (size_t k = m_clearings.size() > 6 ? m_clearings.size() - 6 : 0; k < m_clearings.size(); ++k)
+                out += AZStd::string::format("; (%.0f, %.0f) r %.0f", m_clearings[k].GetX(), m_clearings[k].GetY(), m_clearings[k].GetZ());
+            return out;
         }
         if (!args.empty() && args[0] == "mem")
         {

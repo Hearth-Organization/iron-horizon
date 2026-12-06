@@ -617,7 +617,18 @@ namespace IronHorizon
                 out.SetZ(0);
                 out.Normalize();
                 const AZ::Vector3 along = out.Cross(AZ::Vector3::CreateAxisZ());
-                const bool near_ = args.size() > 1;
+                const bool near_ = args.size() > 1 && args[1] != "top";
+                if (args.size() > 1 && args[1] == "top")
+                {
+                    // straight down over the site from 150 m, a little off to the main's side
+                    m_camFixed = true;
+                    const AZ::Vector3 mid = site.yard * 0.5f + rail * 0.5f;
+                    m_camEye = mid - out * 30.0f + AZ::Vector3(0, 0, 150.0f);
+                    m_camAt = mid;
+                    AZ_Printf("IronHorizon", "ih_industry top: yard (%.0f, %.0f, %.0f), rail (%.0f, %.0f, %.0f)",
+                        site.yard.GetX(), site.yard.GetY(), site.yard.GetZ(), rail.GetX(), rail.GetY(), rail.GetZ());
+                    return;
+                }
                 m_camFixed = true;
                 // near: on the industry's own side, by the track, looking along it past the loadout to the yard
                 m_camEye = near_ ? rail + out * 14.0f + along * 60.0f + AZ::Vector3(0, 0, 10.0f)
@@ -5135,30 +5146,30 @@ namespace IronHorizon
         // rates (kg/s): a bulk chute fills a 110-ton car in ~4 minutes, a grain spout in ~5; a log loader or a dock's
         // forklifts take ~12 minutes a car; a pit ~6
         static const Def defs[] = {
-            {"Lakeport yard track 2", 0.55, "Granite quarry", K::Quarry, C::Stone, true, 458.0, 55.0f, 48.0f,
+            {"Lakeport yard track 2", 0.55, "Granite quarry", K::Quarry, C::Stone, true, 458.0, 55.0f, 60.0f,
              {{"quarryloadout", steel, 0.0f, false}, {"quarrypile", "quarrystone", 70.0f, true}, {"quarryhouse", conc, 43.0f, true}}},
-            {"Summit siding", 0.45, "Summit concrete plant", K::ConcretePlant, C::Stone, false, 300.0, 42.0f, 28.0f,
+            {"Summit siding", 0.45, "Summit concrete plant", K::ConcretePlant, C::Stone, false, 300.0, 42.0f, 40.0f,
              {{"plantshed", steel, 0.0f, false}, {"plantsilos", silo, 40.0f, true}}},
             {"Summit siding", 0.8, "Summit concrete plant", K::ConcretePlant, C::Concrete, true, 120.0, 12.0f, 26.0f,
              {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}}},
-            {"Pinecrest siding", 0.4, "Pinecrest logging camp", K::LoggingCamp, C::Logs, true, 120.0, 18.0f, 34.0f,
+            {"Pinecrest siding", 0.4, "Pinecrest logging camp", K::LoggingCamp, C::Logs, true, 120.0, 22.0f, 60.0f,
              {{"logloader", steel, 0.0f, false}, {"logdeck", "logbark", 18.0f, true}}},
-            {"Timber Ridge siding", 0.3, "Timber Ridge sawmill", K::Sawmill, C::Logs, false, 120.0, 18.0f, 34.0f,
+            {"Timber Ridge siding", 0.3, "Timber Ridge sawmill", K::Sawmill, C::Logs, false, 120.0, 22.0f, 55.0f,
              {{"logloader", steel, 0.0f, false}, {"logdeck", "logbark", 18.0f, true}}},
-            {"Timber Ridge siding", 0.65, "Timber Ridge sawmill", K::Sawmill, C::Lumber, true, 120.0, 45.0f, 62.0f,
+            {"Timber Ridge siding", 0.65, "Timber Ridge sawmill", K::Sawmill, C::Lumber, true, 120.0, 45.0f, 75.0f,
              {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"millshed", siding, 36.0f, true},
               {"lumberstacks", "lumberwood", 57.0f, true}, {"teepeeburner", siding, 62.0f, true}}},
-            {"Granite Gap siding", 0.93, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 52.0f,
+            {"Granite Gap siding", 0.93, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 70.0f,
              {{"coaltipple", steel, 0.0f, false}, {"minehead", steel, 57.0f, true}, {"minehouse", siding, 76.0f, true},
               {"coalpile", "coalpile", 40.0f, true}}},
-            {"Fourmile siding", 0.5, "Fourmile power plant", K::PowerPlant, C::Coal, false, 300.0, 70.0f, 72.0f,
+            {"Fourmile siding", 0.5, "Fourmile power plant", K::PowerPlant, C::Coal, false, 300.0, 70.0f, 85.0f,
              {{"plantshed", steel, 0.0f, false}, {"powercoalpile", "coalpile", 28.0f, true}, {"boilerhouse", brick, 64.0f, true},
               {"plantstack", conc, 112.0f, true}}},
-            {"Foothills siding", 0.5, "Juniper Flats grain elevator", K::Farm, C::Grain, true, 380.0, 22.0f, 28.0f,
+            {"Foothills siding", 0.5, "Juniper Flats grain elevator", K::Farm, C::Grain, true, 380.0, 22.0f, 36.0f,
              {{"grainspout", steel, 0.0f, false}, {"grainelevator", silo, 22.0f, true}}},
-            {"Lakeport yard track 1", 0.3, "Lakeport food plant", K::FoodPlant, C::Grain, false, 300.0, 50.0f, 30.0f,
+            {"Lakeport yard track 1", 0.3, "Lakeport food plant", K::FoodPlant, C::Grain, false, 300.0, 50.0f, 40.0f,
              {{"plantshed", steel, 0.0f, false}, {"foodsilos", silo, 64.0f, true}}},
-            {"Lakeport yard track 1", 0.62, "Lakeport food plant", K::FoodPlant, C::Food, true, 120.0, 39.0f, 44.0f,
+            {"Lakeport yard track 1", 0.62, "Lakeport food plant", K::FoodPlant, C::Food, true, 120.0, 39.0f, 50.0f,
              {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"foodbuilding", brick, 39.0f, true}}},
         };
         auto groundAt = [](float x, float y, float fallback)
@@ -5205,6 +5216,17 @@ namespace IronHorizon
             // the site is cleared of trees round the track part and round the yard
             site.clear.push_back(AZ::Vector3(rail.GetX(), rail.GetY(), 20.0f));
             site.clear.push_back(AZ::Vector3(yard.GetX(), yard.GetY(), d.yardRadius));
+            for (float k : {-1.0f, 1.0f})   // and along the track either side of it (log decks, lumber stacks, piles run long)
+            {
+                const AZ::Vector3 c = yard + along * (k * d.yardRadius * 0.7f);
+                site.clear.push_back(AZ::Vector3(c.GetX(), c.GetY(), d.yardRadius * 0.75f));
+            }
+            for (const Part& part : d.parts)
+                if (part.model && part.onGround)
+                {
+                    const AZ::Vector3 c = rail + out * part.outward;
+                    site.clear.push_back(AZ::Vector3(c.GetX(), c.GetY(), 28.0f));
+                }
             if (m_forest) for (const AZ::Vector3& c : site.clear) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());
             for (const Part& part : d.parts)
             {
@@ -5219,9 +5241,14 @@ namespace IronHorizon
                 const AZStd::string material = AZStd::string::format("assets/materials/%s.azmaterial", part.material);
                 if (AZ::Entity* e = Spawn(d.plant, model.c_str(), material.c_str()))
                 {
-                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM,
-                        AZ::Transform::CreateFromQuaternionAndTranslation(turn, AZ::Vector3(rail.GetX(), rail.GetY(), z)));
+                    const AZ::Transform tm = AZ::Transform::CreateFromQuaternionAndTranslation(turn, AZ::Vector3(rail.GetX(), rail.GetY(), z));
+                    AZ::TransformBus::Event(e->GetId(), &AZ::TransformBus::Events::SetWorldTM, tm);
                     m_world.push_back(e);
+                    if (part.onGround)
+                    {
+                        const AZ::Vector3 at = rail + out * part.outward;
+                        site.grounded.push_back({e->GetId(), tm, at.GetX(), at.GetY()});
+                    }
                 }
             }
             m_industries.push_back(site);
@@ -5238,6 +5265,27 @@ namespace IronHorizon
         {
             IndustrySite& site = m_industries[i];
             if (m_forest) for (const AZ::Vector3& c : site.clear) m_forest->AddClearing(c.GetX(), c.GetY(), c.GetZ());   // the forest's up by now
+            // the terrain's heights are in by now too (they weren't when the industries were built): stand the yard's
+            // buildings and piles on the ground where they are
+            for (IndustrySite::Grounded& g : site.grounded)
+            {
+                bool exists = false;
+                float h = 0.0f;
+                AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                    g.x, g.y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                if (!exists) continue;
+                AZ::Vector3 t = g.tm.GetTranslation();
+                t.SetZ(h);
+                g.tm.SetTranslation(t);
+                AZ::TransformBus::Event(g.id, &AZ::TransformBus::Events::SetWorldTM, g.tm);
+            }
+            {
+                bool exists = false;
+                float h = 0.0f;
+                AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                    site.yard.GetX(), site.yard.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                if (exists) site.yard.SetZ(h);
+            }
             for (size_t j = 0; j < i; ++j)
                 if (m_industries[j].plantName == site.plantName) { site.plant = m_industries[j].plant; site.station = m_industries[j].station; }
             if (site.plant >= 0) continue;
