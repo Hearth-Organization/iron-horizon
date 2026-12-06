@@ -1,0 +1,10 @@
+{
+  "town-front-street": ["small town main street railroad depot USA", "railroad depot small town street", "main street historic district Colorado"],
+  "town-main-street": ["historic main street brick storefronts USA", "main street downtown small town Montana", "main street commercial historic district"],
+  "town-houses": ["American foursquare house street", "residential street historic houses porch USA", "bungalow street early 20th century"],
+  "town-overview": ["small mountain town aerial railroad", "mountain town from above Colorado", "railroad town valley aerial view"],
+  "city-street": ["downtown brick warehouse district street USA", "historic downtown street office buildings 1920s", "union station downtown street"],
+  "roundhouse": ["railroad roundhouse interior locomotives", "roundhouse turntable stalls", "brick roundhouse doors"],
+  "station": ["railroad depot brick two story", "union station exterior historic", "small town train station platform"],
+  "line-forest": ["railroad through pine forest mountains", "mountain railroad curve forest", "railway line conifer valley"]
+}
