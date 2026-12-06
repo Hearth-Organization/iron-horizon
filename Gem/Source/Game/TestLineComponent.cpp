@@ -158,6 +158,7 @@ namespace IronHorizon
         void WatchCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_watch", a); }
         void TownCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_town", a); }
         void IndustryCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_industry", a); }
+        void OrderCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_order", a); }
         void RoadCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_road", a); }
         void ZoneCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_zone", a); }
         void DozeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_bulldoze", a); }
@@ -254,6 +255,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
         AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
         AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near]]: list the industries (what they have, make and need), or put the camera over site n");
+        AZ_CONSOLEFREEFUNC("ih_order", OrderCmd, AZ::ConsoleFunctorFlags::Null, "ih_order <n>: give the driver an order, as the buttons do (1 couple, 2 uncouple, 4 wait, 5 load/unload, 6 stop)");
         AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
         AZ_CONSOLEFREEFUNC("ih_zone", ZoneCmd, AZ::ConsoleFunctorFlags::Null, "ih_zone <x> <y> <radius m> <R|C|I|O|none>: zone the lots in a circle");
         AZ_CONSOLEFREEFUNC("ih_bulldoze", DozeCmd, AZ::ConsoleFunctorFlags::Null, "ih_bulldoze <x> <y> <radius m> [roads]: clear buildings (and streets)");
@@ -586,6 +588,11 @@ namespace IronHorizon
         {
             ThrowNextSwitch();
             AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
+        }
+        else if (name == "ih_order")
+        {
+            StartDriverCommand(int(value));
+            AZ_Printf("IronHorizon", "ih_order %d: %s", int(value), m_driverStatus.c_str());
         }
         else if (name == "ih_industry")
         {
@@ -4825,7 +4832,9 @@ namespace IronHorizon
         m_commandTime += dt;
         const double v = m_train->Speed();
         const bool stopped = std::fabs(v) < 0.15;
-        auto stopHere = [&](double brake) { return m_easy.Drive(*m_train, 0.0, brake, dt); };
+        // stopping, and holding once nearly stopped: the brake is set harder at walking pace so a heavy train stands on a
+        // grade (half service won't hold 2,300 tons on 2%: it rolls back, as a real one would)
+        auto stopHere = [&](double brake) { return m_easy.Drive(*m_train, 0.0, std::fabs(v) < 2.0 ? AZStd::max(brake, 1.0) : brake, dt); };
         auto finish = [&](const AZStd::string& said, double easy)
         {
             Say(said);
