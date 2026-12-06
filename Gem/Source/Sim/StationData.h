@@ -31,7 +31,7 @@ namespace IronHorizon::Sim::StationData
         {"Northgate", 1, 1235.2, 1, 1, 130, 1, "Northgate"},
         {"Westbrook", 2, 1724.1, 1, 1, 130, 1, "Westbrook"},
         {"Elm Park", 2, 982.0, 1, 1, 130, 1, "ElmPark"},
-        {"Riverbend", 3, 1229.0, 1, 1, 130, 1, "Riverbend"},
+        {"Riverbend", 3, 1229.0, -1, 1, 130, 1, "Riverbend"},
         {"Paper Mill Road", 3, 2324.7, 1, 1, 130, 1, "PaperMillRoad"},
         {"Shoreview", 4, 1791.0, 1, 1, 130, 1, "Shoreview"},
         {"East Shore", 4, 3230.5, 1, 1, 130, 1, "EastShore"},

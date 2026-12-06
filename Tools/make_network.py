@@ -592,6 +592,52 @@ def network(pts):
             side, xy, L, dirn = got
             found = (pname, d, side, xy, L, z0, z1, jb, dirn)
             break
+        if found is None and t["name"] == "Copper River Line" and "Lakeport branch" in lines:
+            # The Copper River Line starts beside the Lakeport branch but runs back the other way, so a train off the
+            # branch would have to reverse onto it (Dec 5, the owner said yes to a wye): the connection leaves the
+            # branch beyond Union Station, swings round to the west and comes back in alongside the Copper River Line
+            # through a turnout, so trains come and go both ways without reversing.
+            br = lines["Lakeport branch"]
+            tal_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(tp[:, :2], axis=0).T))])
+            du, _ = br.project(*tp[0, :2])
+            for b_al in (500.0, 700.0, 900.0, 1100.0, 1400.0):
+                jb = int(np.argmin(np.abs(tal_ - b_al)))
+                b = tp[jb]
+                u = tp[min(jb + 3, len(tp) - 1), :2] - tp[max(jb - 3, 0), :2]
+                u = u / np.linalg.norm(u)
+                for dd in (150.0, 250.0, 350.0, 500.0):
+                    d = du + dd
+                    if d > br.length - 30:
+                        continue
+                    h = br.heading(d)
+                    a = br.at(d)
+                    left = np.array([-math.sin(h), math.cos(h)])
+                    for swing in (350.0, 500.0, 250.0):
+                        mid = (a[:2] + b[:2]) / 2 + left * swing
+                        nrm = np.array([-u[1], u[0]])
+                        offside = 1.0 if float(nrm @ (mid - b[:2])) > 0 else -1.0
+                        approach = b[:2] - u * 260.0 + nrm * offside * 20.0
+                        xy = np.asarray(pursue(a, h, 1.0, 10, [tuple(mid), tuple(approach), tuple(b[:2])], 150.0))
+                        if len(xy) < 3 or np.hypot(*(xy[-1] - b[:2])) > 6.0:
+                            continue
+                        last = xy[-1] - xy[max(0, len(xy) - 20)]
+                        if abs(math.atan2(u[0] * last[1] - u[1] * last[0], u @ last)) > math.radians(9.0):
+                            continue
+                        hd = np.unwrap(np.arctan2(*np.diff(xy[::8], axis=0).T[::-1]))
+                        if float(np.abs(np.diff(hd)).sum()) > math.radians(330.0):
+                            continue
+                        xy = resample(xy)
+                        L = float(np.hypot(*np.diff(xy, axis=0).T).sum())
+                        z0, z1 = float(a[2]), float(b[2])
+                        if abs(z1 - z0) / L > limit:
+                            continue
+                        found = ("Lakeport branch", d, 1.0, xy, L, z0, z1, jb, 1)
+                        break
+                    if found:
+                        break
+                if found:
+                    print(f"  (Copper River Line: joined by a turning connection from the Lakeport branch)")
+                    break
         if found is None and not t["closed"]:
             # no room for a turnout along it: join it end-on instead (the city line's own track runs on into the
             # connection at one of its ends), coming in lined up with the line
