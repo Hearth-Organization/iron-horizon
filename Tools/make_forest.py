@@ -95,6 +95,21 @@ def fields(h, lo, cell, pts):
         density *= pad
         ROAD_CLEAR = pad.astype(np.float32) if ROAD_CLEAR is None else ROAD_CLEAR * pad
         del GXp, GYp
+    # the towns' sites (Tools/make_town_sites.py, Dec 6): no forest on them (their lots are lawns, their streets paved)
+    tf = mw.ROOT / "Assets" / "World" / "town_sites.json"
+    if tf.exists():
+        import math as _m
+        GXt, GYt = np.meshgrid(xs, ys)
+        for t in json.load(open(tf)):
+            c_, s_ = _m.cos(t["angle"]), _m.sin(t["angle"])
+            dx, dy = GXt - t["x"], GYt - t["y"]
+            u, v = dx * c_ + dy * s_, -dx * s_ + dy * c_
+            vlo, vhi = t["v0"], t["v0"] + (t["nv"] - 1) * t["grid"]
+            out = np.maximum(np.abs(u) - t["reach"][0], 0.0) + np.maximum(vlo - v, 0.0) + np.maximum(v - vhi, 0.0)
+            town = smooth((out - 10.0) / 25.0)
+            density *= town
+            ROAD_CLEAR = town.astype(np.float32) if ROAD_CLEAR is None else ROAD_CLEAR * town
+        del GXt, GYt
     import make_crossings as mc                                       # the crossing roads' own clearings
     rp, rh = mc.road_points()
     if len(rp):

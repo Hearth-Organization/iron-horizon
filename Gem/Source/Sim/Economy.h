@@ -115,6 +115,8 @@ namespace IronHorizon::Sim
         int population = 0, jobs = 0, workers = 0;
         int ring = 1;                   // how far its grid reaches (blocks)
         double ringDay = -1e9;          // when it last laid a ring of streets (economy days)
+        int left = 9, right = 9;        // how many blocks it may reach back from the track on its left (+v) and right
+        int along = 9;                  // and how many each way along it (a mountainside town is a shelf along the line)
         double Served() const;          // 0..1: how good its train service is (a train every 20 minutes is full)
     };
 
@@ -150,7 +152,8 @@ namespace IronHorizon::Sim
     //! Lays a town's starting grid around its station: main street along `angle` through the station, cross streets
     //! a block (400 ft) apart, lots both sides, zoned (shops along main street near the station, homes beyond, works
     //! by the track at the ends), built up to a size from 1 (hamlet) to 5 (city).
-    int SeedTown(World& w, const std::string& name, int station, double angle, int size);
+    int SeedTown(World& w, const std::string& name, int station, double angle, int size, int left = 9, int right = 9,
+                 int along = 9);
 
     int AddPlant(World& w, IndustryKind kind, const std::string& name, double x, double y, int station, int level = 1);
 

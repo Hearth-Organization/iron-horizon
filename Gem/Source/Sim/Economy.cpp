@@ -205,16 +205,20 @@ namespace IronHorizon::Sim
 
         void LayRing(World& w, int ti)
         {
-            const int ring = w.towns[size_t(ti)].ring;
+            const Town& t = w.towns[size_t(ti)];
+            const int ring = t.ring;
             for (int bj = 1; bj <= ring; ++bj)
                 for (int side : {1, -1})
+                {
+                    if (bj > (side > 0 ? t.left : t.right)) continue;    // no further back than its site allows
                     for (int bi = -ring; bi <= ring; ++bi)
-                        if (std::max(std::abs(bi), bj) <= ring && !HasBlock(w, ti, bi, side * bj))
+                        if (std::abs(bi) <= t.along && std::max(std::abs(bi), bj) <= ring && !HasBlock(w, ti, bi, side * bj))
                             LayBlock(w, ti, bi, side * bj, true);
+                }
         }
     }
 
-    int SeedTown(World& w, const std::string& name, int station, double angle, int size)
+    int SeedTown(World& w, const std::string& name, int station, double angle, int size, int left, int right, int along)
     {
         size = std::clamp(size, 1, 5);
         Town t;
@@ -228,6 +232,7 @@ namespace IronHorizon::Sim
         }
         t.angle = angle;
         t.ring = size;
+        t.left = left; t.right = right; t.along = along;
         for (double& s : t.satisfied) s = kByRoad;
         w.towns.push_back(t);
         const int ti = int(w.towns.size()) - 1;
@@ -579,7 +584,7 @@ namespace IronHorizon::Sim
             {
                 Town& t = w.towns[ti];
                 const double want = std::max(t.demand[size_t(Zone::Residential)], t.demand[size_t(Zone::Commercial)]);
-                if (empty[ti] < 4 && want > 0.3 && t.Served() > 0.3 && t.ring < 9 && w.day - t.ringDay > 480.0)
+                if (empty[ti] < 4 && want > 0.3 && t.Served() > 0.3 && t.ring < std::max({t.along, t.left, t.right}) && w.day - t.ringDay > 480.0)
                 {
                     ++t.ring;
                     t.ringDay = w.day;

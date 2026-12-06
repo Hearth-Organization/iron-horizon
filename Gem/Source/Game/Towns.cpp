@@ -2,6 +2,7 @@
 // hearth-workspace iron-horizon/notes/cities-industry/README.md.
 #include "Towns.h"
 #include "TownBuildingData.h"
+#include "../Sim/TownSites.h"
 
 #include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Material/Material.h>
@@ -153,24 +154,13 @@ namespace IronHorizon
         for (size_t a = 0; a < m_world.stations.size(); ++a)
             for (size_t b = 0; b < m_world.stations.size(); ++b)
                 m_world.linked[a][b] = a != b ? 1 : 0;
-        // towns: one at each depot on the main (a town of a few hundred), the city round Union Station, and a
-        // neighbourhood at a commuter or metro stop with no town near it
-        auto seed = [&](size_t i, int size)
+        // towns: where Tools/make_town_sites.py put them (the ground under each is graded to match): the cities round the
+        // union stations, a town at each depot on the main, neighbourhoods at the lone commuter and metro stops; a
+        // mountainside town a shelf along the line
+        for (const Sim::TownSites::Site& site : Sim::TownSites::Sites)
         {
-            const StationPlace& s = stations[i];
-            Sim::SeedTown(m_world, s.name.c_str(), m_stationOf[i], s.angle, size);
-        };
-        for (size_t i = 0; i < stations.size(); ++i)
-            if (stations[i].union_) seed(i, 4);
-        for (size_t i = 0; i < stations.size(); ++i)
-            if (stations[i].kind == 0 && !stations[i].union_) seed(i, 2);
-        for (size_t i = 0; i < stations.size(); ++i)
-        {
-            if (stations[i].kind != 1 || stations[i].union_) continue;
-            bool near = false;
-            for (const Sim::Town& t : m_world.towns)
-                if (std::hypot(t.x - stations[i].at.GetX(), t.y - stations[i].at.GetY()) < 1400.0) near = true;
-            if (!near) seed(i, 1);
+            if (site.station < 0 || site.station >= int(stations.size())) continue;
+            Sim::SeedTown(m_world, site.name, m_stationOf[size_t(site.station)], site.angle, site.size, site.left, site.right, site.along);
         }
         ClearTownTrees();
         AZ_Printf("IronHorizon", "Towns: %zu towns, %zu lots, %zu streets", m_world.towns.size(), m_world.lots.size(), m_world.roads.size());

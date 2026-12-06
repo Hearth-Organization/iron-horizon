@@ -466,6 +466,7 @@ class Mountain:
             h = np.where(bridged, np.minimum(h, nat), h)
         h = lake_bed(P, h, dist, bridged)
         h = road_beds(P, h)
+        h = town_beds(P, h, dist)
         h = spur_beds(P, h, dist)
         h = pads(P, h)
         return h, dist, z, st
@@ -530,6 +531,47 @@ def spur_beds(P, h, main_dist):
     fill = np.maximum(dn - SHELF, 0) * 0.6
     h = h.copy()
     h[near] = np.where(dn <= SHELF, shelf, shelf + np.clip(hn - shelf, -fill, cut))
+    return h
+
+
+_TOWNS = None
+
+
+def town_beds(P, h, main_dist):
+    """The towns' benches (Tools/make_town_sites.py, Dec 6): each town's site graded to its gentle bench, blending back
+    to the ground over 60 m past its edge; the main line's own grading left alone within 40 m of it (the spurs and city
+    lines regrade their own beds after this), and where the bench would cut or fill more than ~30 m, the mountain stays."""
+    global _TOWNS
+    if _TOWNS is None:
+        f = ROOT / "Assets" / "World" / "town_sites.json"
+        _TOWNS = json.load(open(f)) if f.exists() else []
+        for t in _TOWNS:
+            t["G"] = np.array(t["ground"], np.float64).reshape(t["nv"], t["nu"])
+    for t in _TOWNS:
+        c, s = math.cos(t["angle"]), math.sin(t["angle"])
+        dx, dy = P[:, 0] - t["x"], P[:, 1] - t["y"]
+        u, v = dx * c + dy * s, -dx * s + dy * c
+        U = t["reach"][0]
+        vlo, vhi = t["v0"], t["v0"] + (t["nv"] - 1) * t["grid"]
+        out = np.maximum(np.abs(u) - U, 0.0) + np.maximum(vlo - v, 0.0) + np.maximum(v - vhi, 0.0)
+        near = out < 60.0
+        if not near.any():
+            continue
+        g = t["grid"]
+        fu = np.clip((u[near] - t["u0"]) / g, 0, t["nu"] - 1.001)
+        fv = np.clip((v[near] - t["v0"]) / g, 0, t["nv"] - 1.001)
+        iu, iv = fu.astype(int), fv.astype(int)
+        au, av = fu - iu, fv - iv
+        G = t["G"]
+        target = (G[iv, iu] * (1 - au) * (1 - av) + G[iv, iu + 1] * au * (1 - av) +
+                  G[iv + 1, iu] * (1 - au) * av + G[iv + 1, iu + 1] * au * av)
+        w = np.clip((60.0 - out[near]) / 60.0, 0, 1)
+        w = w * w * (3 - 2 * w)
+        w *= np.clip((main_dist[near] - 22.0) / 18.0, 0, 1)
+        hn = h[near]
+        w *= np.clip((50.0 - np.abs(target - hn)) / 20.0, 0, 1)
+        h = h.copy()
+        h[near] = hn + (target - hn) * w
     return h
 
 
