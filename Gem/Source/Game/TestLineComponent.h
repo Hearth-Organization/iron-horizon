@@ -17,6 +17,7 @@
 #include <AzCore/std/containers/unordered_map.h>
 #include <AzCore/std/functional.h>
 #include <AzCore/std/string/string.h>
+#include "Towns.h"
 #include <AzCore/std/smart_ptr/unique_ptr.h>
 #include <AzFramework/Input/Events/InputChannelEventListener.h>
 
@@ -207,6 +208,10 @@ namespace IronHorizon
             AZStd::unique_ptr<Sim::Train> train;
             AZStd::vector<CarView> views;
             Sim::EasyDriver driver;
+            int line = -1;                     // its city line (m_transit), or -1
+            struct Riders { int from, to, count; double since; };
+            AZStd::vector<Riders> riders;      // aboard, by where they got on and where they're going
+            int seats = 0;
             double limit = 20.0;               // m/s
             double stopEvery = 1500.0;         // m between its stations
             double dwell = 0.0;                // s left standing at a station
@@ -220,6 +225,11 @@ namespace IronHorizon
         int m_watch = -1;                      // the shuttle the camera follows (V key, ih_watch), -1: your own train
         void BuildShuttles();
         void StepShuttles(double dt);
+        // the towns and their economy (Dec 6, Towns.h, Sim/Economy.h): drawn near the camera, growing with service
+        AZStd::unique_ptr<Towns> m_towns;
+        bool m_townsBuilt = false, m_townCard = true;
+        void BuildTowns();
+        void ShuttleAtStop(Shuttle& sh, double front);
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
         AZStd::unique_ptr<Sim::Railway> m_railway;
         int m_playerMove = -1, m_aiMove = -1;

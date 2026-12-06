@@ -20,6 +20,9 @@ set(FILES
     Source/Game/GraphicsSettings.h
     Source/Game/Sound.h
     Source/Game/TestLineComponent.cpp
+    Source/Game/Towns.h
+    Source/Game/Towns.cpp
+    Source/Game/TownBuildingData.h
     Source/Game/TestLineComponent.h
     Source/Game/WorldAssets.h
     Source/Render/Photoreal.cpp

@@ -592,11 +592,44 @@ def materials():
     scanned("TownSidewalk", "concrete_pavement", (1.05, 1.05, 1.02), rough=0.9)
 
 
+def streets():
+    """street pieces, 10 m long (x), laid end to end by the game and tilted to the ground: blacktop between 6 in
+    granite-coloured curbs, and 6 ft concrete sidewalks each side (a 30 ft street and a 50 ft avenue with a centre line)"""
+    for name, w in (("Street9", 9.0), ("Street15", 15.0)):
+        a = kit.Mesh(3.0)
+        a.box(0.0, 10.0, -w / 2, w / 2, -0.25, 0.0)
+        a.save("Town", f"{name}Asphalt")
+        c = kit.Mesh(1.0)
+        for s_ in (-1, 1):
+            y0 = s_ * w / 2
+            c.box(0.0, 10.0, min(y0, y0 + s_ * 0.15), max(y0, y0 + s_ * 0.15), -0.25, 0.15)                 # curb
+        c.save("Town", f"{name}Curb")
+        k = kit.Mesh(1.8)
+        for s_ in (-1, 1):
+            y0 = s_ * (w / 2 + 0.15)
+            k.box(0.0, 10.0, min(y0, y0 + s_ * 1.85), max(y0, y0 + s_ * 1.85), -0.25, 0.14)                   # sidewalk
+            k.quad((0, y0 + s_ * 1.85, 0.14), (10, y0 + s_ * 1.85, 0.14), (10, y0 + s_ * 2.6, -0.4), (0, y0 + s_ * 2.6, -0.4)) \
+                if s_ > 0 else k.quad((10, y0 + s_ * 1.85, 0.14), (0, y0 + s_ * 1.85, 0.14), (0, y0 + s_ * 2.6, -0.4), (10, y0 + s_ * 2.6, -0.4))
+        k.save("Town", f"{name}Walk")
+        if w > 10:
+            p = kit.Mesh(1.0)
+            for y in (-0.08, 0.08):
+                p.box(0.0, 10.0, y - 0.05, y + 0.05, 0.0, 0.004)
+            p.save("Town", f"{name}Paint")
+    # a plinth under buildings on sloping lots: a unit block hanging down from z = 0 (scaled to the footprint and drop)
+    pl = kit.Mesh(1.0)
+    pl.box(-0.5, 0.5, -0.5, 0.5, -1.0, 0.0)
+    pl.save("Town", "Plinth")
+
+
 def build_all():
     rows = []
     for vid, (zone, level, wall_kind, roof_kind, make) in VARIANTS.items():
         P = Parts()
         make(P)
+        import numpy as _np
+        wv = _np.array(P["Walls"].v)
+        box = (float(wv[:, 0].min()), float(wv[:, 0].max()), float(wv[:, 1].min()), float(wv[:, 1].max()))
         parts = []
         for part, mesh in P.m.items():
             if not mesh.f:
@@ -609,7 +642,7 @@ def build_all():
             else:
                 mat = PART_MAT[part]
             parts.append((f"{vid}{part}", mat))
-        rows.append((vid, zone, level, parts))
+        rows.append((vid, zone, level, parts, box))
     return rows
 
 
@@ -617,9 +650,10 @@ def write_header(rows):
     zones = {"R": "Residential", "C": "Commercial", "I": "Industrial", "O": "Office"}
     lines = ["#pragma once", "// Iron Horizon: the town buildings' models, written by Tools/make_town_buildings.py. Do not edit.",
              "// A part's material: a name, or \"@<kind>\" for the walls, which the game picks per lot from WallKinds.",
-             "#include \"Sim/Economy.h\"", "", "namespace IronHorizon", "{",
+             "#include \"../Sim/Economy.h\"", "", "namespace IronHorizon", "{",
              "    struct TownPart { const char* model; const char* material; };",
-             "    struct TownBuilding { const char* id; Sim::Zone zone; int level; int parts; TownPart part[14]; };",
+             "    // box: the walls' footprint in the lot frame (x0, x1, y0, y1; m)",
+             "    struct TownBuilding { const char* id; Sim::Zone zone; int level; float box[4]; int parts; TownPart part[14]; };",
              "    struct WallKind { const char* kind; int count; const char* material[8]; };", "",
              "    inline constexpr WallKind WallKinds[] = {"]
     for k, mats in WALL_KINDS.items():
@@ -627,9 +661,10 @@ def write_header(rows):
     lines.append("    };")
     lines.append("")
     lines.append("    inline constexpr TownBuilding TownBuildings[] = {")
-    for vid, zone, level, parts in rows:
+    for vid, zone, level, parts, box in rows:
         ps = ", ".join(f'{{"{m}", "{mat}"}}' for m, mat in parts)
-        lines.append(f'        {{"{vid}", Sim::Zone::{zones[zone]}, {level}, {len(parts)}, {{{ps}}}}},')
+        b = ", ".join(f"{v:.2f}f" for v in box)
+        lines.append(f'        {{"{vid}", Sim::Zone::{zones[zone]}, {level}, {{{b}}}, {len(parts)}, {{{ps}}}}},')
     lines.append("    };")
     lines.append("}")
     (ROOT / "Gem" / "Source" / "Game" / "TownBuildingData.h").write_text("\n".join(lines) + "\n")
@@ -640,8 +675,10 @@ if __name__ == "__main__":
     if only:
         VARIANTS = {k: v for k, v in VARIANTS.items() if k in only}
     materials()
+    if not only:
+        streets()
     rows = build_all()
     if not only:
         write_header(rows)
-    for vid, zone, level, parts in rows:
+    for vid, zone, level, parts, box in rows:
         print(vid, zone, level, len(parts), "parts")

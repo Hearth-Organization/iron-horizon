@@ -11,6 +11,7 @@
 #include "../Sim/BridgeData.h"
 #include "../Sim/BridgeStyles.h"
 #include "../Sim/StationData.h"
+#include "Towns.h"
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 
@@ -60,6 +61,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <algorithm>
+#include <cctype>
 
 // the terrain's shared material (its season settings, ihSnow and ihAutumn); kept here, not in the header, as the
 // header is also built where Atom's RPI isn't linked
@@ -153,6 +156,12 @@ namespace IronHorizon
         void Throw(const AZ::ConsoleCommandContainer& a) { Run("ih_throw", a); }
         void TableCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_table", a); }
         void WatchCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_watch", a); }
+        void TownCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_town", a); }
+        void RoadCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_road", a); }
+        void ZoneCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_zone", a); }
+        void DozeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_bulldoze", a); }
+        void GrowCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_grow", a); }
+        void DeliverCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_deliver", a); }
         void GroundCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_ground", a); }
         void Pour(const AZ::ConsoleCommandContainer& a) { Run("ih_pour", a); }
         void ForestCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_forest", a); }
@@ -242,6 +251,12 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_lineside", Lineside, AZ::ConsoleFunctorFlags::Null,
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
+        AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
+        AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
+        AZ_CONSOLEFREEFUNC("ih_zone", ZoneCmd, AZ::ConsoleFunctorFlags::Null, "ih_zone <x> <y> <radius m> <R|C|I|O|none>: zone the lots in a circle");
+        AZ_CONSOLEFREEFUNC("ih_bulldoze", DozeCmd, AZ::ConsoleFunctorFlags::Null, "ih_bulldoze <x> <y> <radius m> [roads]: clear buildings (and streets)");
+        AZ_CONSOLEFREEFUNC("ih_grow", GrowCmd, AZ::ConsoleFunctorFlags::Null, "ih_grow <economy days>: run the towns and industry ahead (2.5 s of play a day)");
+        AZ_CONSOLEFREEFUNC("ih_deliver", DeliverCmd, AZ::ConsoleFunctorFlags::Null, "ih_deliver <town n> <tons>: a test delivery of food, goods, fuel, lumber and concrete to a town's station");
         AZ_CONSOLEFREEFUNC("ih_watch", WatchCmd, AZ::ConsoleFunctorFlags::Null, "ih_watch [n]: the camera follows the other train n (the V key), or your own (-1 / no number)");
         AZ_CONSOLEFREEFUNC("ih_table", TableCmd, AZ::ConsoleFunctorFlags::Null, "ih_table [stop]: turn the turntable you're on (the Y key): to the next empty stall, or stop n (0: the lead)");
         AZ_CONSOLEFREEFUNC("ih_cam", Cam, AZ::ConsoleFunctorFlags::Null,
@@ -569,6 +584,71 @@ namespace IronHorizon
         {
             ThrowNextSwitch();
             AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
+        }
+        else if (name == "ih_town" || name == "ih_road" || name == "ih_zone" || name == "ih_bulldoze" || name == "ih_grow" || name == "ih_deliver")
+        {
+            if (!m_towns) { AZ_Printf("IronHorizon", "%s: the towns aren't built yet", name.c_str()); return; }
+            Sim::World& w = m_towns->World();
+            auto f = [&](size_t i) { return i < args.size() ? float(std::atof(args[i].c_str())) : 0.0f; };
+            if (name == "ih_town")
+            {
+                if (args.empty())
+                {
+                    for (size_t i = 0; i < w.towns.size(); ++i)
+                    {
+                        const Sim::Town& t = w.towns[i];
+                        AZ_Printf("IronHorizon", "town %zu %s at (%.0f, %.0f): %d people, %d jobs, ring %d, service %.1f/h, demand R %.2f C %.2f I %.2f O %.2f",
+                            i, t.name.c_str(), t.x, t.y, t.population, t.jobs, t.ring, t.service, t.demand[1], t.demand[2], t.demand[3], t.demand[4]);
+                    }
+                    AZ_Printf("IronHorizon", "ih_town: %zu towns, %zu lots, day %.0f, $%.0f earned, %d meshes drawn", w.towns.size(), w.lots.size(), w.day, w.money, m_towns->Drawn());
+                }
+                else
+                {
+                    const size_t i = size_t(AZ::GetClamp(int(value), 0, int(w.towns.size()) - 1));
+                    const Sim::Town& t = w.towns[i];
+                    float z = 0;
+                    bool exists = false;
+                    AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                        float(t.x), float(t.y), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                    // over the town, looking down at main street from the edge of town
+                    const float c0 = std::cos(float(t.angle)), s0 = std::sin(float(t.angle));
+                    const float back = float(t.ring) * 120.0f + 160.0f;
+                    m_camFixed = true;
+                    m_camEye = AZ::Vector3(float(t.x) + s0 * back, float(t.y) - c0 * back, z + 120.0f);
+                    m_camAt = AZ::Vector3(float(t.x), float(t.y), z);
+                    AZ_Printf("IronHorizon", "ih_town %zu %s: %d people, %d jobs", i, t.name.c_str(), t.population, t.jobs);
+                }
+            }
+            else if (name == "ih_road" && args.size() >= 4)
+            {
+                AZ_Printf("IronHorizon", "ih_road: road %d", m_towns->Road(f(0), f(1), f(2), f(3), args.size() > 4 ? 15.0f : 9.0f));
+            }
+            else if (name == "ih_zone" && args.size() >= 4)
+            {
+                const char z = args[3].empty() ? 'n' : char(std::toupper(args[3][0]));
+                const Sim::Zone zone = z == 'R' ? Sim::Zone::Residential : z == 'C' ? Sim::Zone::Commercial : z == 'I' ? Sim::Zone::Industrial
+                                     : z == 'O' ? Sim::Zone::Office : Sim::Zone::None;
+                AZ_Printf("IronHorizon", "ih_zone: %d lots", m_towns->Zone(f(0), f(1), f(2), zone));
+            }
+            else if (name == "ih_bulldoze" && args.size() >= 3)
+            {
+                AZ_Printf("IronHorizon", "ih_bulldoze: %d cleared", m_towns->Bulldoze(f(0), f(1), f(2), args.size() > 3));
+            }
+            else if (name == "ih_grow")
+            {
+                m_towns->FastForward(AZ::GetClamp(int(value), 0, 20000));
+                AZ_Printf("IronHorizon", "ih_grow: day %.0f", w.day);
+            }
+            else if (name == "ih_deliver" && args.size() >= 2)
+            {
+                const size_t i = size_t(AZ::GetClamp(int(value), 0, int(w.towns.size()) - 1));
+                const int st = w.towns[i].station;
+                double pay = 0;
+                for (Sim::Cargo cg : {Sim::Cargo::Food, Sim::Cargo::Goods, Sim::Cargo::Fuel, Sim::Cargo::Lumber, Sim::Cargo::Concrete})
+                    pay += Sim::Deliver(w, st, cg, f(1), w.towns[i].x + 16000.0, w.towns[i].y, 1.0);
+                Sim::Stopped(w, st);
+                AZ_Printf("IronHorizon", "ih_deliver: %s, paid $%.0f", w.towns[i].name.c_str(), pay);
+            }
         }
         else if (name == "ih_watch")
         {
@@ -3080,6 +3160,8 @@ namespace IronHorizon
             {
                 // it stops at its line's stations (Tools/make_stations.py), not every so far
                 Shuttle& sh = *m_shuttles.back();
+                sh.line = int(ti);
+                sh.seats = int(sh.train->Cars().size()) * 80;
                 for (int k = 0; k < Sim::StationData::Count; ++k)
                     if (Sim::StationData::Stations[k].line == int(ti)) sh.stops.push_back(Sim::StationData::Stations[k].along);
                 AZStd::sort(sh.stops.begin(), sh.stops.end());
@@ -3162,6 +3244,7 @@ namespace IronHorizon
                 {
                     const bool atEnd = !sh.loop && (sh.dir > 0 ? front > L - 40.0 : front < 40.0);
                     sh.dwell = atEnd ? 40.0 : 22.0;
+                    ShuttleAtStop(sh, front);       // riders off and on, and the town sees a train call
                     if (atEnd) sh.dir = -sh.dir;    // and back the other way after a while
                     sh.nextStop = atEnd ? NextStop(sh, sh.dir > 0 ? tr.HeadPosition() : tr.TailPosition()) : front;
                 }
@@ -3697,6 +3780,7 @@ namespace IronHorizon
         if (id == Key::NavigationPageDown && began) { m_keep = AZ::GetMax(m_keep - 1, 0); return true; }
         if (id == Key::AlphanumericU && began) { UncoupleHere(); return true; }
         if (id == Key::AlphanumericH && began) { c.headlight = !c.headlight; return true; }
+        if (id == Key::AlphanumericN && began) { m_townCard = !m_townCard; return true; }
         if (id == Key::AlphanumericX) { c.sand = held; return true; }
         if (id == Key::EditBackspace && began) { c.emergency = !c.emergency; return true; }
 
@@ -3990,6 +4074,8 @@ namespace IronHorizon
         }
         m_railway->Update();
         StepShuttles(dt);
+        if (!m_townsBuilt && m_trackRender && m_trackRender->fp && m_trackQueue.empty()) { m_townsBuilt = true; BuildTowns(); }
+        if (m_towns) m_towns->Update(float(dt), m_streamCamera, m_time);
         StepTables(dt);
         if (m_ai)
         {
@@ -4919,6 +5005,127 @@ namespace IronHorizon
         AZ_Printf("IronHorizon", "Industries: %zu", m_industries.size());
     }
 
+
+    void TestLineComponent::BuildTowns()
+    {
+        // The towns (Dec 6): one round each station that has a town (Towns::Build picks), laid out on the ground clear
+        // of the railway, drawn near the camera and growing with the trains' service (Sim/Economy).
+        AZ::RPI::Scene* scene = AZ::RPI::Scene::GetSceneForEntityId(GetEntityId());
+        auto* fp = scene ? scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>() : nullptr;
+        if (!fp) { m_townsBuilt = false; return; }
+        namespace SD = Sim::StationData;
+        AZStd::vector<Towns::StationPlace> places;
+        for (int i = 0; i < SD::Count; ++i)
+        {
+            const SD::Station& st = SD::Stations[i];
+            const Sim::TrackSpline* line = st.line < 0 ? &m_track->Main()
+                                         : (st.line < int(m_transit.size()) ? m_transit[st.line].track.get() : nullptr);
+            Towns::StationPlace p;
+            p.name = st.name;
+            p.kind = st.kind;
+            p.line = st.line;
+            p.union_ = st.building && (st.kind == 3 || AZStd::string(st.name).find("Union Station") != AZStd::string::npos);
+            if (line)
+            {
+                const Sim::TrackPoint tp = line->At(AZ::GetClamp(double(st.along), 0.0, line->Length()));
+                p.at = V(tp.position);
+                p.angle = float(std::atan2(tp.forward.y, tp.forward.x));
+            }
+            else
+                p.kind = 2;   // no line: no town
+            places.push_back(p);
+        }
+        // what's taken already: every track (8 m samples in 50 m cells), the stations, the engine terminals, industries
+        struct Taken
+        {
+            AZStd::unordered_map<int64_t, AZStd::vector<AZ::Vector2>> cells;
+            AZStd::vector<AZ::Vector3> discs;   // x, y, radius
+            static int64_t Key(float x, float y) { return (int64_t(int32_t(std::floor(y / 50.0f))) << 32) | int64_t(uint32_t(int32_t(std::floor(x / 50.0f)))); }
+        };
+        auto taken = AZStd::make_shared<Taken>();
+        auto sample = [&](const Sim::TrackSpline& t)
+        {
+            for (double s = 0.0; s <= t.Length(); s += 8.0)
+            {
+                const Sim::Vec3 q = t.At(s).position;
+                taken->cells[Taken::Key(float(q.x), float(q.y))].push_back(AZ::Vector2(float(q.x), float(q.y)));
+            }
+        };
+        sample(m_track->Main());
+        for (int i = 0; i < m_track->SpurCount(); ++i) sample(m_track->SpurTrack(i));
+        for (const TransitLine& t : m_transit) if (t.track) sample(*t.track);
+        for (const Towns::StationPlace& p : places) taken->discs.push_back(AZ::Vector3(p.at.GetX(), p.at.GetY(), 45.0f));
+        for (const TerminalSite& t : s_terminals) taken->discs.push_back(AZ::Vector3(t.x, t.y, 180.0f));
+        for (const IndustrySite& s : m_industries) for (const AZ::Vector3& d : s.clear) taken->discs.push_back(d);
+        if (!m_towns) m_towns = AZStd::make_unique<Towns>();
+        m_towns->ground = [](float x, float y, float& z)
+        {
+            bool exists = false;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(z, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            return exists;
+        };
+        m_towns->taken = [taken](float x, float y, float r)
+        {
+            const float reach = r + 9.0f;    // the track's half width and a margin
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    auto it = taken->cells.find(Taken::Key(x + dx * 50.0f, y + dy * 50.0f));
+                    if (it == taken->cells.end()) continue;
+                    for (const AZ::Vector2& q : it->second)
+                        if ((q.GetX() - x) * (q.GetX() - x) + (q.GetY() - y) * (q.GetY() - y) < reach * reach) return true;
+                }
+            for (const AZ::Vector3& d : taken->discs)
+                if (std::hypot(d.GetX() - x, d.GetY() - y) < d.GetZ() + r) return true;
+            return false;
+        };
+        m_towns->clearTrees = [this](float x, float y, float r) { if (m_forest) m_forest->AddClearing(x, y, r); };
+        m_towns->Build(fp, places);
+    }
+
+    void TestLineComponent::ShuttleAtStop(Shuttle& sh, double front)
+    {
+        // a city train calls: the town sees it, riders for here get off (and pay), riders for its other stops get on
+        if (!m_towns || sh.line < 0) return;
+        Sim::World& w = m_towns->World();
+        namespace SD = Sim::StationData;
+        int here = -1;
+        double best = 90.0;
+        std::vector<int> others;
+        const double L = sh.track->Length();
+        for (int k = 0; k < SD::Count; ++k)
+        {
+            if (SD::Stations[k].line != sh.line) continue;
+            double d = std::fabs(SD::Stations[k].along - front);
+            if (sh.loop) d = AZ::GetMin(d, AZ::GetMin(std::fabs(SD::Stations[k].along - front + L), std::fabs(SD::Stations[k].along - front - L)));
+            const int e = m_towns->StationOf(k);
+            if (e < 0) continue;
+            if (d < best) { best = d; here = e; }
+            others.push_back(e);
+        }
+        if (here < 0) return;
+        Sim::Stopped(w, here);
+        int aboard = 0;
+        for (size_t i = 0; i < sh.riders.size();)
+        {
+            Shuttle::Riders& r = sh.riders[i];
+            if (r.to == here)
+            {
+                Sim::Fare(w, r.from, here, r.count, (m_time - r.since) / 3600.0);
+                sh.riders.erase(sh.riders.begin() + i);
+                continue;
+            }
+            aboard += r.count;
+            ++i;
+        }
+        others.erase(std::remove(others.begin(), others.end(), here), others.end());
+        std::vector<int> got;
+        if (Sim::Board(w, here, others, sh.seats - aboard, got) > 0)
+            for (size_t k = 0; k < others.size(); ++k)
+                if (got[k] > 0) sh.riders.push_back({here, others[k], got[k], m_time});
+    }
+
     double TestLineComponent::SpeedLimitMph() const
     {
         // the posted limit at the head (Dec 4: from the track itself, Sim::PostedSpeeds); in a siding, the siding's own
@@ -5128,6 +5335,53 @@ namespace IronHorizon
                 text(44, 74, 15, dim, Align::Left, facts);
                 if (!waterText.empty()) text(44, 100, 15, waterColour, Align::Left, waterText);
                 else if (message) text(44, 100, 15, amber, Align::Left, m_message);
+            }
+            // the town card (Dec 6): the nearest town's people and jobs, its demand bars (the Cities: Skylines ones), what
+            // its shops and builders have, and its riders waiting; the company's earnings. N hides it.
+            if (m_towns && m_townCard)
+            {
+                const Sim::World& w = m_towns->World();
+                const int ti = m_towns->NearestTown(m_streamCamera, 2200.0f);
+                const float cw = 520.0f, cx = W * 0.5f - cw * 0.5f, cy = 24.0f;
+                if (ti >= 0)
+                {
+                    const Sim::Town& t = w.towns[size_t(ti)];
+                    card(cx, cy, cw, 168, grey, 10);
+                    text(cx + 20, cy + 22, 18, white, Align::Left, AZStd::string(t.name.c_str()));
+                    text(cx + cw - 20, cy + 22, 15, dim, Align::Right,
+                         AZStd::string::format("%d people   %d jobs   %.1f trains/h", t.population, t.jobs, t.service));
+                    // demand: a bar each for homes, shops, works, offices (up: wanted, down: too many)
+                    static const char* const zoneNames[4] = {"Homes", "Shops", "Works", "Offices"};
+                    const AZ::Color zoneColours[4] = {AZ::Color(0.36f, 0.8f, 0.42f, 1.0f), AZ::Color(0.35f, 0.62f, 0.95f, 1.0f),
+                                                      AZ::Color(0.95f, 0.78f, 0.25f, 1.0f), AZ::Color(0.4f, 0.85f, 0.85f, 1.0f)};
+                    for (int z = 0; z < 4; ++z)
+                    {
+                        const float bx = cx + 24 + z * 58.0f, base = cy + 112.0f;
+                        const float d = AZ::GetClamp(float(t.demand[size_t(z + 1)]), -1.0f, 1.0f);
+                        rect(bx, base - 44, 30, 88, AZ::Color(0.1f, 0.11f, 0.12f, 0.9f));
+                        if (d >= 0) rect(bx, base - 44 * d, 30, 44 * d, zoneColours[z]);
+                        else rect(bx, base, 30, -44 * d, AZ::Color(0.6f, 0.25f, 0.22f, 1.0f));
+                        rect(bx - 2, base - 1, 34, 2, faint);
+                        text(bx + 15, cy + 162, 12, dim, Align::Center, zoneNames[z]);
+                    }
+                    // supplies: how much of each need is met (trucks cover a little; your trains the rest)
+                    static const char* const needNames[Sim::NeedCount] = {"Food", "Goods", "Fuel", "Lumber", "Concrete"};
+                    for (int n = 0; n < Sim::NeedCount; ++n)
+                    {
+                        const float sx = cx + 270, sy = cy + 50 + n * 19.0f;
+                        const float met = AZ::GetClamp(float(t.satisfied[size_t(n)]), 0.0f, 1.0f);
+                        text(sx, sy + 7, 13, dim, Align::Left, needNames[n]);
+                        rect(sx + 72, sy + 1, 150, 12, AZ::Color(0.1f, 0.11f, 0.12f, 0.9f));
+                        rect(sx + 72, sy + 1, 150 * met, 12, met > 0.7f ? fillGo : met > 0.45f ? fillDyn : fillBrake);
+                    }
+                    const double waiting = t.station >= 0 ? w.stations[size_t(t.station)].waiting[size_t(Sim::Cargo::Passengers)] : 0.0;
+                    text(cx + 270, cy + 152, 13, dim, Align::Left, AZStd::string::format("Riders waiting: %.0f", waiting));
+                }
+                const AZStd::string money = AZStd::string::format("$%s earned", [](double v) {
+                    AZStd::string s = AZStd::string::format("%.0f", v), out;
+                    for (size_t i = 0; i < s.size(); ++i) { if (i && (s.size() - i) % 3 == 0) out += ','; out += s[i]; }
+                    return out; }(w.money).c_str());
+                text(cx + cw * 0.5f, cy + (ti >= 0 ? 186 : 18), 14, green, Align::Center, money);
             }
             // the column: speed limit sign, signal head, junction
             {

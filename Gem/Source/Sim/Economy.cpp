@@ -188,6 +188,11 @@ namespace IronHorizon::Sim
                     l.town = ti;
                     l.bi = bi; l.bj = bj;
                     ToMap(t, u, v, l.x, l.y);
+                    // where another town's lots already stand (towns grown into each other), none here
+                    bool clash = false;
+                    for (const Lot& o : w.lots)
+                        if (o.town != ti && std::fabs(o.x - l.x) < 14.0 && std::fabs(o.y - l.y) < 14.0) { clash = true; break; }
+                    if (clash) continue;
                     l.angle = t.angle + (face > 0 ? Pi / 2 : -Pi / 2);
                     l.width = span / n; l.depth = LotD;
                     const uint32_t h = Hash(w.seed, uint32_t(w.lots.size()) * 2654435761u + uint32_t(ti));
@@ -287,7 +292,7 @@ namespace IronHorizon::Sim
                     Lot l;
                     l.town = r.town; l.road = ri;
                     l.x = x; l.y = y;
-                    l.angle = std::atan2(dx * side, -dy * side);   // its front looks back across to the road
+                    l.angle = std::atan2(-dx * side, dy * side);   // its front looks back across to the road
                     l.width = len / n; l.depth = LotD;
                     l.style = int(Hash(w.seed, uint32_t(w.lots.size()) * 977u) % 997);
                     w.lots.push_back(l);
