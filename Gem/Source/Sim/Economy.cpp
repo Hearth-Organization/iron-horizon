@@ -137,7 +137,7 @@ namespace IronHorizon::Sim
         Zone StartZone(int bi, int bj, int ring, double h)
         {
             const int aj = std::abs(bj);
-            if (aj == 1 && std::abs(bi) <= 1) return Zone::Commercial;                // main street, by the depot
+            if (aj == 1 && (bi == 0 || (std::abs(bi) == 1 && ring >= 2))) return Zone::Commercial;   // main street, by the depot
             if (aj == 1 && std::abs(bi) >= ring && ring >= 2 && h < 0.5) return Zone::Industrial;   // a works by the track
             if (aj == 2 && std::abs(bi) == 0 && ring >= 3) return Zone::Commercial;
             if (h < 0.06 && aj >= 2) return Zone::Commercial;                         // a corner store here and there

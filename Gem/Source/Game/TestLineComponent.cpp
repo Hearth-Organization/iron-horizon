@@ -597,8 +597,11 @@ namespace IronHorizon
                     for (size_t i = 0; i < w.towns.size(); ++i)
                     {
                         const Sim::Town& t = w.towns[i];
-                        AZ_Printf("IronHorizon", "town %zu %s at (%.0f, %.0f): %d people, %d jobs, ring %d, service %.1f/h, demand R %.2f C %.2f I %.2f O %.2f",
-                            i, t.name.c_str(), t.x, t.y, t.population, t.jobs, t.ring, t.service, t.demand[1], t.demand[2], t.demand[3], t.demand[4]);
+                        int lots = 0, built = 0, blocked = 0;
+                        for (const Sim::Lot& l : w.lots)
+                            if (l.town == int(i)) { ++lots; built += l.level > 0 && !l.blocked; blocked += l.blocked; }
+                        AZ_Printf("IronHorizon", "town %zu %s at (%.0f, %.0f): %d people, %d jobs, ring %d, service %.1f/h, demand R %.2f C %.2f I %.2f O %.2f, lots %d built %d blocked %d",
+                            i, t.name.c_str(), t.x, t.y, t.population, t.jobs, t.ring, t.service, t.demand[1], t.demand[2], t.demand[3], t.demand[4], lots, built, blocked);
                     }
                     AZ_Printf("IronHorizon", "ih_town: %zu towns, %zu lots, day %.0f, $%.0f earned, %d meshes drawn", w.towns.size(), w.lots.size(), w.day, w.money, m_towns->Drawn());
                 }
@@ -616,6 +619,23 @@ namespace IronHorizon
                     m_camFixed = true;
                     m_camEye = AZ::Vector3(float(t.x) + s0 * back, float(t.y) - c0 * back, z + 120.0f);
                     m_camAt = AZ::Vector3(float(t.x), float(t.y), z);
+                    if (args.size() > 1)
+                    {
+                        // down on a street: along Front Street (side 1 or -1), or up Main Street (2)
+                        const int how = std::atoi(args[1].c_str());
+                        auto at = [&](float u, float v) { return AZ::Vector3(float(t.x) + c0 * u - s0 * v, float(t.y) + s0 * u + c0 * v, 0.0f); };
+                        AZ::Vector3 e = how == 2 ? at(6.0f, 45.0f) : at(-90.0f, 40.0f * float(how));
+                        AZ::Vector3 l = how == 2 ? at(6.0f, 300.0f) : at(90.0f, 40.0f * float(how) + 20.0f * float(how));
+                        float ze = z, zl = z;
+                        AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(ze, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                            e.GetX(), e.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                        AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(zl, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                            l.GetX(), l.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+                        e.SetZ(ze + 6.0f);
+                        l.SetZ(zl + 4.0f);
+                        m_camEye = e;
+                        m_camAt = l;
+                    }
                     AZ_Printf("IronHorizon", "ih_town %zu %s: %d people, %d jobs", i, t.name.c_str(), t.population, t.jobs);
                 }
             }
@@ -5342,21 +5362,21 @@ namespace IronHorizon
             {
                 const Sim::World& w = m_towns->World();
                 const int ti = m_towns->NearestTown(m_streamCamera, 2200.0f);
-                const float cw = 520.0f, cx = W * 0.5f - cw * 0.5f, cy = 24.0f;
+                const float cw = 560.0f, cx = 24.0f, cy = 134.0f;   // under the job card
                 if (ti >= 0)
                 {
                     const Sim::Town& t = w.towns[size_t(ti)];
-                    card(cx, cy, cw, 168, grey, 10);
+                    card(cx, cy, cw, 200, grey, 10);
                     text(cx + 20, cy + 22, 18, white, Align::Left, AZStd::string(t.name.c_str()));
-                    text(cx + cw - 20, cy + 22, 15, dim, Align::Right,
-                         AZStd::string::format("%d people   %d jobs   %.1f trains/h", t.population, t.jobs, t.service));
+                    text(cx + 20, cy + 44, 14, dim, Align::Left,
+                         AZStd::string::format("%d people   %d jobs   %.1f trains an hour", t.population, t.jobs, t.service));
                     // demand: a bar each for homes, shops, works, offices (up: wanted, down: too many)
                     static const char* const zoneNames[4] = {"Homes", "Shops", "Works", "Offices"};
                     const AZ::Color zoneColours[4] = {AZ::Color(0.36f, 0.8f, 0.42f, 1.0f), AZ::Color(0.35f, 0.62f, 0.95f, 1.0f),
                                                       AZ::Color(0.95f, 0.78f, 0.25f, 1.0f), AZ::Color(0.4f, 0.85f, 0.85f, 1.0f)};
                     for (int z = 0; z < 4; ++z)
                     {
-                        const float bx = cx + 24 + z * 58.0f, base = cy + 112.0f;
+                        const float bx = cx + 24 + z * 58.0f, base = cy + 112.0f;   // bars from y 68 to 156
                         const float d = AZ::GetClamp(float(t.demand[size_t(z + 1)]), -1.0f, 1.0f);
                         rect(bx, base - 44, 30, 88, AZ::Color(0.1f, 0.11f, 0.12f, 0.9f));
                         if (d >= 0) rect(bx, base - 44 * d, 30, 44 * d, zoneColours[z]);
@@ -5368,20 +5388,20 @@ namespace IronHorizon
                     static const char* const needNames[Sim::NeedCount] = {"Food", "Goods", "Fuel", "Lumber", "Concrete"};
                     for (int n = 0; n < Sim::NeedCount; ++n)
                     {
-                        const float sx = cx + 270, sy = cy + 50 + n * 19.0f;
+                        const float sx = cx + 290, sy = cy + 58 + n * 17.0f;
                         const float met = AZ::GetClamp(float(t.satisfied[size_t(n)]), 0.0f, 1.0f);
                         text(sx, sy + 7, 13, dim, Align::Left, needNames[n]);
                         rect(sx + 72, sy + 1, 150, 12, AZ::Color(0.1f, 0.11f, 0.12f, 0.9f));
                         rect(sx + 72, sy + 1, 150 * met, 12, met > 0.7f ? fillGo : met > 0.45f ? fillDyn : fillBrake);
                     }
                     const double waiting = t.station >= 0 ? w.stations[size_t(t.station)].waiting[size_t(Sim::Cargo::Passengers)] : 0.0;
-                    text(cx + 270, cy + 152, 13, dim, Align::Left, AZStd::string::format("Riders waiting: %.0f", waiting));
+                    text(cx + 290, cy + 152, 13, dim, Align::Left, AZStd::string::format("Riders waiting: %.0f", waiting));
                 }
-                const AZStd::string money = AZStd::string::format("$%s earned", [](double v) {
+                const AZStd::string money = AZStd::string::format("Earned: $$%s", [](double v) {
                     AZStd::string s = AZStd::string::format("%.0f", v), out;
                     for (size_t i = 0; i < s.size(); ++i) { if (i && (s.size() - i) % 3 == 0) out += ','; out += s[i]; }
                     return out; }(w.money).c_str());
-                text(cx + cw * 0.5f, cy + (ti >= 0 ? 186 : 18), 14, green, Align::Center, money);
+                text(cx + 20, cy + (ti >= 0 ? 186 : 18), 15, green, Align::Left, money);
             }
             // the column: speed limit sign, signal head, junction
             {
