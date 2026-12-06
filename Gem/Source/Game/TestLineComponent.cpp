@@ -624,8 +624,8 @@ namespace IronHorizon
                         // down on a street: along Front Street (side 1 or -1), or up Main Street (2)
                         const int how = std::atoi(args[1].c_str());
                         auto at = [&](float u, float v) { return AZ::Vector3(float(t.x) + c0 * u - s0 * v, float(t.y) + s0 * u + c0 * v, 0.0f); };
-                        AZ::Vector3 e = how == 2 ? at(6.0f, 45.0f) : at(-90.0f, 40.0f * float(how));
-                        AZ::Vector3 l = how == 2 ? at(6.0f, 300.0f) : at(90.0f, 40.0f * float(how) + 20.0f * float(how));
+                        AZ::Vector3 e = how == 2 ? at(60.0f, 45.0f) : at(-90.0f, 40.0f * float(how));   // the cross street by the depot
+                        AZ::Vector3 l = how == 2 ? at(60.0f, 300.0f) : at(90.0f, 40.0f * float(how) + 20.0f * float(how));
                         float ze = z, zl = z;
                         AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(ze, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
                             e.GetX(), e.GetY(), AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
@@ -5074,7 +5074,7 @@ namespace IronHorizon
         sample(m_track->Main());
         for (int i = 0; i < m_track->SpurCount(); ++i) sample(m_track->SpurTrack(i));
         for (const TransitLine& t : m_transit) if (t.track) sample(*t.track);
-        for (const Towns::StationPlace& p : places) taken->discs.push_back(AZ::Vector3(p.at.GetX(), p.at.GetY(), 45.0f));
+        for (const Towns::StationPlace& p : places) taken->discs.push_back(AZ::Vector3(p.at.GetX(), p.at.GetY(), 22.0f));   // the depot itself
         for (const TerminalSite& t : s_terminals) taken->discs.push_back(AZ::Vector3(t.x, t.y, 180.0f));
         for (const IndustrySite& s : m_industries) for (const AZ::Vector3& d : s.clear) taken->discs.push_back(d);
         if (!m_towns) m_towns = AZStd::make_unique<Towns>();

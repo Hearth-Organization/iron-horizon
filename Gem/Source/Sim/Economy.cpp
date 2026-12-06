@@ -238,7 +238,7 @@ namespace IronHorizon::Sim
             if (l.town != ti) continue;
             const int far = std::max(std::abs(l.bi), std::abs(l.bj) - 1);
             const double h = Unit(Hash(w.seed ^ 0xA5A5u, uint32_t(l.style) * 31u + uint32_t(far)));
-            if (h < 0.8 - 0.12 * far)
+            if (h < 0.92 - 0.1 * far)
                 l.level = std::clamp(size - far - (h > 0.5 ? 1 : 0), 1, 3);
         }
         ++w.changed;

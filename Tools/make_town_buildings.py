@@ -590,6 +590,9 @@ def materials():
     mw.material("TownAwning", None, (0.32, 0.08, 0.07), rough=0.9, extra={"general.doubleSided": True})
     scanned("TownStreet", "asphalt_02", (0.9, 0.9, 0.9), rough=0.9)
     scanned("TownSidewalk", "concrete_pavement", (1.05, 1.05, 1.02), rough=0.9)
+    # lawns: the scanned meadow, mown greener; tiled at its real size across the scaled yard (the yard's UVs run 0..1,
+    # so the game's lots, about 50 x 100 ft, get ~8 x 15 repeats)
+    scanned("TownLawn", "sparse_grass", (0.85, 1.0, 0.75), rough=0.95, tile=12.0)
 
 
 def streets():
@@ -616,6 +619,11 @@ def streets():
             for y in (-0.08, 0.08):
                 p.box(0.0, 10.0, y - 0.05, y + 0.05, 0.0, 0.004)
             p.save("Town", f"{name}Paint")
+    # a lot's lawn: a unit square the game scales to the lot and tilts to the ground (yards and empty lots are grass,
+    # not the forest floor the trees were cleared from)
+    y = kit.Mesh(1.0)
+    y.quad((-0.5, -0.5, 0.0), (0.5, -0.5, 0.0), (0.5, 0.5, 0.0), (-0.5, 0.5, 0.0))
+    y.save("Town", "Yard")
     # a plinth under buildings on sloping lots: a unit block hanging down from z = 0 (scaled to the footprint and drop)
     pl = kit.Mesh(1.0)
     pl.box(-0.5, 0.5, -0.5, 0.5, -1.0, 0.0)

@@ -87,6 +87,7 @@ namespace IronHorizon
             AZStd::vector<MeshHandle> handles;
         };
         AZStd::vector<LotView> lots;
+        AZStd::vector<char> yard;   // 1: a lawn here (built on or not; steep lots too), 0: track, water or no ground
         size_t checked = 0;
 
         struct Piece { AZStd::string model, material; AZ::Transform tm; AZ::Vector3 scale; };
@@ -228,7 +229,7 @@ namespace IronHorizon
                 lo = AZ::GetMin(lo, z);
                 hi = AZ::GetMax(hi, z);
             }
-        if (hi - lo > 3.5f) { lot.blocked = true; return; }
+        if (hi - lo > 6.0f) { lot.blocked = true; return; }   // up to 20 ft across a lot: a plinth takes it up
         if (taken && taken(float(lot.x), float(lot.y), 16.0f)) lot.blocked = true;
     }
 
@@ -286,8 +287,16 @@ namespace IronHorizon
         if (time < m_next) return;
         m_next = time + 0.4;
         // new lots (a town's new ring, a player's road): checked once; new streets laid
-        if (r.lots.size() < m_world.lots.size()) r.lots.resize(m_world.lots.size());
-        for (; r.checked < m_world.lots.size(); ++r.checked) Check(m_world.lots[r.checked]);
+        if (r.lots.size() < m_world.lots.size()) { r.lots.resize(m_world.lots.size()); r.yard.resize(m_world.lots.size(), 1); }
+        for (; r.checked < m_world.lots.size(); ++r.checked)
+        {
+            Sim::Lot& lot = m_world.lots[r.checked];
+            Check(lot);
+            // a lot too steep to build on still gets its grass; one on the tracks or off the map doesn't
+            if (lot.blocked && (!ground || (taken && taken(float(lot.x), float(lot.y), 16.0f)))) r.yard[r.checked] = 0;
+            float z = 0;
+            if (ground && !ground(float(lot.x), float(lot.y), z)) r.yard[r.checked] = 0;
+        }
         LayStreets();
         int rings = 0;
         for (const Sim::Town& t : m_world.towns) rings += t.ring;
@@ -302,6 +311,11 @@ namespace IronHorizon
             Render::LotView& v = r.lots[li];
             const float d = std::hypot(float(lot.x) - camera.GetX(), float(lot.y) - camera.GetY());
             int want = -1, wall = -1, lod = 0;
+            if (r.yard[li] && d < FarReach)
+            {
+                want = -2;            // a lawn (an empty lot's, or the yard round its building)
+                lod = d < NearReach ? 2 : 1;
+            }
             if (!lot.blocked && lot.level > 0 && d < FarReach)
             {
                 int count = 0;
@@ -323,12 +337,43 @@ namespace IronHorizon
             }
             if (budget <= 0) { drawn += int(v.handles.size()); continue; }
             r.Release(v);
-            if (want < 0) continue;
-            // stand it on the ground: the footprint's corners, a plinth under the low side
-            const TownBuilding& b = TownBuildings[want];
+            if (want == -1) continue;
             const float theta = float(lot.angle) + Pi / 2;   // the model's front (-y) turned to face the street
             const float c = std::cos(theta), s = std::sin(theta);
             auto world = [&](float lx, float ly) { return AZ::Vector3(float(lot.x) + c * lx - s * ly, float(lot.y) + s * lx + c * ly, 0.0f); };
+            // the lawn: the lot's square tilted to the ground under its corners
+            {
+                // a town grid's lot takes its back yard too, to the middle of the block (no bare strip between rows)
+                const float back = lot.road < 0 ? 25.0f : 0.0f;
+                const float hw = float(lot.width) * 0.5f, hd = (float(lot.depth) + back) * 0.5f;
+                const float shift = back * 0.5f;   // towards the back (+y in the lot frame)
+                float z[4] = {0, 0, 0, 0};
+                const float cx[4] = {-hw, hw, hw, -hw}, cy[4] = {-hd, -hd, hd, hd};
+                for (int k = 0; k < 4; ++k)
+                {
+                    const AZ::Vector3 p = world(cx[k], cy[k] + shift);
+                    if (ground) ground(p.GetX(), p.GetY(), z[k]);
+                }
+                const float zm = (z[0] + z[1] + z[2] + z[3]) * 0.25f;
+                const float sx = ((z[1] + z[2]) - (z[0] + z[3])) * 0.5f / (2 * hw), sy = ((z[2] + z[3]) - (z[0] + z[1])) * 0.5f / (2 * hd);
+                const AZ::Vector3 ax(c, s, sx), ay(-s, c, sy);
+                const AZ::Vector3 up = ax.Cross(ay).GetNormalized();
+                const AZ::Vector3 mid = world(0.0f, shift);
+                const AZ::Transform ytm = AZ::Transform::CreateFromQuaternionAndTranslation(Facing(ax, up),
+                    AZ::Vector3(mid.GetX(), mid.GetY(), zm + 0.06f));
+                MeshHandle h;
+                if (r.Acquire(ModelPath("Yard"), MaterialPath("TownLawn"), ytm, AZ::Vector3(2 * hw + 0.3f, 2 * hd + 0.3f, 1.0f), h) == 1)
+                    v.handles.push_back(AZStd::move(h));
+                --budget;
+            }
+            if (want < 0)
+            {
+                v.building = want; v.wall = wall; v.lod = lod;
+                drawn += int(v.handles.size());
+                continue;
+            }
+            // stand it on the ground: the footprint's corners, a plinth under the low side
+            const TownBuilding& b = TownBuildings[want];
             float lo = 1e9f, hi = -1e9f;
             for (const float lx : {b.box[0], b.box[1]})
                 for (const float ly : {b.box[2], b.box[3]})
