@@ -99,17 +99,26 @@ def fields(h, lo, cell, pts):
     tf = mw.ROOT / "Assets" / "World" / "town_sites.json"
     if tf.exists():
         import math as _m
-        GXt, GYt = np.meshgrid(xs, ys)
+        xs_, ys_ = np.asarray(xs), np.asarray(ys)
         for t in json.load(open(tf)):
+            # only the cells round each site (the whole map at once runs an 8 GB machine out of memory)
+            R = _m.hypot(t["reach"][0], max(abs(t["v0"]), abs(t["v0"] + (t["nv"] - 1) * t["grid"]))) + 60.0
+            i0, i1 = np.searchsorted(xs_, t["x"] - R), np.searchsorted(xs_, t["x"] + R)
+            j0, j1 = np.searchsorted(ys_, t["y"] - R), np.searchsorted(ys_, t["y"] + R)
+            if i1 <= i0 or j1 <= j0:
+                continue
+            GXt, GYt = np.meshgrid(xs_[i0:i1], ys_[j0:j1])
             c_, s_ = _m.cos(t["angle"]), _m.sin(t["angle"])
             dx, dy = GXt - t["x"], GYt - t["y"]
             u, v = dx * c_ + dy * s_, -dx * s_ + dy * c_
             vlo, vhi = t["v0"], t["v0"] + (t["nv"] - 1) * t["grid"]
             out = np.maximum(np.abs(u) - t["reach"][0], 0.0) + np.maximum(vlo - v, 0.0) + np.maximum(v - vhi, 0.0)
-            town = smooth((out - 10.0) / 25.0)
-            density *= town
-            ROAD_CLEAR = town.astype(np.float32) if ROAD_CLEAR is None else ROAD_CLEAR * town
-        del GXt, GYt
+            town = smooth((out - 10.0) / 25.0).astype(np.float32)
+            density[j0:j1, i0:i1] *= town
+            if ROAD_CLEAR is None:
+                ROAD_CLEAR = np.ones(density.shape, np.float32)
+            ROAD_CLEAR[j0:j1, i0:i1] *= town
+            del GXt, GYt, dx, dy, u, v, out, town
     import make_crossings as mc                                       # the crossing roads' own clearings
     rp, rh = mc.road_points()
     if len(rp):
