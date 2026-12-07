@@ -193,8 +193,9 @@ namespace IronHorizon
         void SyncPilePatches(float dt);
         AZStd::vector<IndustrySite> m_industries;
         int m_commandSite = -1, m_commandWorked = 0;   // m_commandSite -2: unloading at a town's team track
-        int m_commandTown = -1;
-        double m_spotPower = 1.0;                      // the throttle worked while spotting the last few yards                        // the economy station whose town is being unloaded to
+        int m_commandTown = -1;                        // the economy station whose town is being unloaded to
+        double m_spotPower = 1.0;                      // the throttle worked while spotting the last few yards
+        bool m_spotHeld = false;   // a car's at the chute or pit and being held there
         double m_commandPay = 0;
         double IndustrySpot(const IndustrySite& site) const;   // the chute or pit, m along the train's route
         void BuildIndustries();

@@ -5100,13 +5100,19 @@ namespace IronHorizon
                 return stopHere(0.4);
             }
             const double left = next - m_train->HeadPosition();
-            if (std::fabs(left) < 1.2)   // within the chute's or pit's reach (1.5 m): hold it there while it's worked
+            // within the chute's or pit's reach (1.5 m): hold it there while it's worked. Once held it stays held while the
+            // slack runs in and out (a long cut surges a yard or so against its brakes), or it would throttle up into it
+            if (std::fabs(left) < (m_spotHeld ? 1.45 : 1.2))
             {
+                m_spotHeld = true;
+                m_spotPower = 1.0;
                 m_driverStatus = site.sim.ships
                     ? AZStd::string::format("Loading %s at %s (%.0f tons ready)", product.c_str(), site.sim.name.c_str(), site.sim.stock / 907.2)
                     : AZStd::string::format("Unloading %s at %s", product.c_str(), site.sim.name.c_str());
                 return stopHere(0.5);
             }
+            if (m_spotHeld && !stopped) return stopHere(0.6);   // let it settle before creeping on
+            m_spotHeld = false;
             m_driverStatus = AZStd::string::format("Spotting the next car, %.0f ft", std::fabs(left) * 3.281);
             // a slow creep, easing in to stop with the car's middle at the spot
             const double want = AZ::GetMin(6.0 / Mph, std::sqrt(2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));   // up to 6 mph, easing in to the spot
@@ -5118,7 +5124,7 @@ namespace IronHorizon
                 const double dir = left > 0 ? 1.0 : -1.0;
                 const double crawl = AZ::GetMin(1.5 / Mph, want);
                 const double e = crawl - v * dir;   // positive: too slow (or rolling back)
-                m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 2.0, 0.0, 6.0);
+                m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 1.2, 0.0, 5.0);
                 Sim::Controls c;
                 c.reverser = dir > 0 ? Sim::Reverser::Forward : Sim::Reverser::Reverse;
                 c.throttle = int(std::lround(m_spotPower));

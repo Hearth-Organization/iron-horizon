@@ -26,3 +26,10 @@ Photo-scanned PBR sets from Poly Haven (https://polyhaven.com), CC0 (public doma
 - `marble_tiles`: union station hall floor. 2.0 m across. By Charlotte Baglioni, Poly Haven, CC0.
 - `castle_wall_slates`: station base course (stone). 2.5 m across. By Rob Tuytel, Poly Haven, CC0.
 - `brown_planks_05`: station doors, counters, benches (wood). 1.0 m across. By Rob Tuytel, Poly Haven, CC0.
+- `distressed_painted_planks`: painted clapboard siding on houses and stores (tinted per house). 1.6 m across. By Rob Tuytel, Poly Haven, CC0.
+- `grey_roof_01`: asphalt shingle roofs. 8.0 m across. By Rob Tuytel, Poly Haven, CC0.
+- `asphalt_02`: town streets. 3.0 m across. By Rob Tuytel, Poly Haven, CC0.
+- `concrete_pavement`: sidewalks. 1.8 m across. By Charlotte Baglioni, Poly Haven, CC0.
+- `corrugated_iron_02`: workshops and warehouses. 2.7 m across. By Jenelle van Heerden, Sergej Majboroda, Poly Haven, CC0.
+- `concrete_wall_004`: offices and factories. 2.0 m across. By Dario Barresi, Charlotte Baglioni, Poly Haven, CC0.
+- `brick_wall_02`: a second brick for main-street blocks and apartments. 2.0 m across. By Dimitrios Savva, Poly Haven, CC0.
