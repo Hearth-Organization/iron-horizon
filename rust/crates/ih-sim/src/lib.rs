@@ -11,5 +11,7 @@ pub mod turnout;
 pub mod line_plan;
 pub mod track;
 pub mod line_data;
+pub mod steam;
+pub mod train;
 
 pub use math::Vec3;
