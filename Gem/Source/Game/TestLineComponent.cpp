@@ -664,7 +664,21 @@ namespace IronHorizon
                 out.SetZ(0);
                 out.Normalize();
                 const AZ::Vector3 along = out.Cross(AZ::Vector3::CreateAxisZ());
-                const bool near_ = args.size() > 1 && args[1] != "top";
+                const bool near_ = args.size() > 1 && args[1] != "top" && args[1] != "chute";
+                if (args.size() > 1 && args[1] == "chute")
+                {
+                    // close by the chute or pit on its own track, looking at the car under it
+                    const double spot = IndustrySpot(site);
+                    const AZ::Vector3 at = OnTrack(spot, 0.0).GetTranslation();
+                    AZ::Vector3 o = site.yard - at;
+                    o.SetZ(0);
+                    o.Normalize();
+                    const AZ::Vector3 a = o.Cross(AZ::Vector3::CreateAxisZ());
+                    m_camFixed = true;
+                    m_camEye = at + o * 9.0f + a * 16.0f + AZ::Vector3(0, 0, 7.5f);
+                    m_camAt = at + AZ::Vector3(0, 0, 3.0f);
+                    return;
+                }
                 if (args.size() > 1 && args[1] == "top")
                 {
                     // straight down over the site from 150 m, a little off to the main's side
@@ -4932,7 +4946,13 @@ namespace IronHorizon
         const bool stopped = std::fabs(v) < 0.15;
         // stopping, and holding once nearly stopped: the brake is set harder at walking pace so a heavy train stands on a
         // grade (half service won't hold 2,300 tons on 2%: it rolls back, as a real one would)
-        auto stopHere = [&](double brake) { return m_easy.Drive(*m_train, 0.0, std::fabs(v) < 2.0 ? AZStd::max(brake, 1.0) : brake, dt); };
+        auto stopHere = [&](double brake)
+        {
+            Sim::Controls c = m_easy.Drive(*m_train, 0.0, std::fabs(v) < 2.0 ? AZStd::max(brake, 1.0) : brake, dt);
+            if (std::fabs(v) < 2.0) c.independentBrake = 1.0;   // and the engine's own brake, holding it
+            m_spotPower = 1.0;
+            return c;
+        };
         auto finish = [&](const AZStd::string& said, double easy)
         {
             Say(said);
@@ -5090,6 +5110,22 @@ namespace IronHorizon
             // a slow creep, easing in to stop with the car's middle at the spot
             const double want = AZ::GetMin(6.0 / Mph, std::sqrt(2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));   // up to 6 mph, easing in to the spot
             if (std::fabs(left) < 1.0 && !stopped) return stopHere(0.6);
+            if (std::fabs(left) < 15.0)
+            {
+                // the last few yards, as an engineer spots a car: train brakes off (the air is too slow for inches), the
+                // throttle worked a notch at a time against the grade and the engine's own brake to check it
+                const double dir = left > 0 ? 1.0 : -1.0;
+                const double crawl = AZ::GetMin(1.5 / Mph, want);
+                const double e = crawl - v * dir;   // positive: too slow (or rolling back)
+                m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 2.0, 0.0, 6.0);
+                Sim::Controls c;
+                c.reverser = dir > 0 ? Sim::Reverser::Forward : Sim::Reverser::Reverse;
+                c.throttle = int(std::lround(m_spotPower));
+                c.independentBrake = e < -0.15 ? AZ::GetClamp(-e * 1.5, 0.0, 1.0) : 0.0;
+                if (e < -1.0) c.trainBrake = 0.4;   // running away on the grade: the air as well
+                return c;
+            }
+            m_spotPower = 1.0;
             // on a grade the train runs on by itself: brake if it's rolling the wrong way or faster than the creep
             const double signedWant = left > 0 ? want : -want;
             if ((v * signedWant < 0.0 && std::fabs(v) > 0.5) || std::fabs(v) > want + 0.8) return stopHere(0.6);

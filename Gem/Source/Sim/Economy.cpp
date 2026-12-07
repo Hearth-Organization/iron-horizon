@@ -45,7 +45,7 @@ namespace IronHorizon::Sim
     const char* CarKindOfId(const std::string& id)
     {
         static const struct { const char* prefix; const char* kind; } table[] = {
-            {"ih_chop", "covered hopper"}, {"ih_ohop", "hopper"}, {"ih_hop", "hopper"}, {"ih_box", "boxcar"},
+            {"ih_chop", "covered hopper"}, {"ih_ohop", "hopper"}, {"ih_hop", "covered hopper"}, {"ih_box", "boxcar"},   // ih_hop3 is a covered grain hopper
             {"ih_cbeam", "centerbeam"}, {"ih_flat", "flatcar"}, {"ih_gon", "gondola"}, {"ih_tank", "tank car"},
             {"ih_reefer", "reefer"}, {"ih_pas", "coach"}, {"ih_coach", "coach"}, {"ih_bilevel", "coach"}, {"ih_emu", "coach"}, {"ih_well", "well car"}, {"ih_rack", "autorack"}, {"ih_stock", "stock car"},
         };
