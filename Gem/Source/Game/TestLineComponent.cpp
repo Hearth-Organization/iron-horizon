@@ -5590,22 +5590,31 @@ namespace IronHorizon
                 }
                 else if (target < p.volume - 2.0)
                 {
-                    // the loader digs at the foot on the track side: walk in from there to the face, take a bucket out
+                    // the loader works the face on the track side as a real one does: each bucket from the nearest spot where
+                    // the pile stands a bucket high, across 70 degrees either side of the way to the track, so the face goes
+                    // back evenly instead of in one cut to the pile's middle
                     for (int bucket = 0; bucket < 2 && target < p.volume - 2.0; ++bucket)
                     {
-                        double fi = mid, fj = mid, top = 0;
-                        for (double t = 0; t < mid - 1; t += 0.5)
+                        double fi = mid, fj = mid, top = 0, reach = -1.0;
+                        const double base = std::atan2(double(p.toRail.GetY()), double(p.toRail.GetX()));
+                        for (int a = -7; a <= 7; ++a)
                         {
-                            const double i = mid + p.toRail.GetX() * t, j = mid + p.toRail.GetY() * t;
-                            const double h = gr.Surface(int(i), int(j));
-                            if (h < 1.0) break;
-                            fi = i; fj = j; top = h;
+                            const double ang = base + a * 0.17 + ((p.digs % 3) - 1) * 0.05;
+                            const double dx = std::cos(ang), dy = std::sin(ang);
+                            // from the patch's edge in toward the middle: the first column of the pile is the face
+                            for (double t = mid - 1.0; t > 0.0; t -= 0.5)
+                            {
+                                const double i = mid + dx * t, j = mid + dy * t;
+                                // the face is where the pile stands a bucket high (or the pile's middle, when it's that low)
+                                const double h = gr.Surface(int(i), int(j));
+                                if (h < 2.2 && t > 1.0) continue;
+                                if (h >= 0.8 && t > reach) { reach = t; top = h; fi = i; fj = j; }
+                                break;
+                            }
                         }
-                        if (top < 1.0) break;   // nothing left to dig
-                        // a bit to the side each time, so the face is worked across, not in one hole
-                        const double side = ((p.digs++ % 5) - 2) * 1.2;
-                        const double si = fi - p.toRail.GetY() * side, sj = fj + p.toRail.GetX() * side;
-                        const double kg = gr.Dig(si, sj, AZ::GetMax(0.5, AZ::GetMin(top, 2.5) / cell - 0.5), 1.8 / cell, false);
+                        ++p.digs;
+                        if (top < 0.8) break;   // nothing left to dig
+                        const double kg = gr.Dig(fi, fj, AZ::GetMax(0.5, AZ::GetMin(top - 0.6, 2.5) / cell), 1.8 / cell, false);
                         p.volume -= kg / density;
                         p.patch->Changed();
                     }
