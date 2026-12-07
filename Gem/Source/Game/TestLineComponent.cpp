@@ -255,7 +255,7 @@ namespace IronHorizon
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
         AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
-        AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near]]: list the industries (what they have, make and need), or put the camera over site n");
+        AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near|top|chute|stock <0..1>]]: list the industries (what they have, make and need), put the camera over site n, or set its pile (a test)");
         AZ_CONSOLEFREEFUNC("ih_order", OrderCmd, AZ::ConsoleFunctorFlags::Null, "ih_order <n>: give the driver an order, as the buttons do (1 couple, 2 uncouple, 4 wait, 5 load/unload, 6 stop)");
         AZ_CONSOLEFREEFUNC("ih_siding", SidingCmd, AZ::ConsoleFunctorFlags::Null, "ih_siding <n> [empty]: put your train, stopped, on siding n (its switch lined), cars empty if asked");
         AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
@@ -652,6 +652,14 @@ namespace IronHorizon
                         p.level, p.shipped, p.supplied, site.earned, stock.empty() ? " nothing" : stock.c_str());
                 }
                 AZ_Printf("IronHorizon", "ih_industry: %zu sites, %zu plants, $%.0f earned", m_industries.size(), w.plants.size(), w.money);
+            }
+            else if (args.size() >= 3 && args[1] == "stock" && m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))].sim.cargo >= 0)
+            {
+                // a test: set the plant's pile of this site's cargo to a share of what it holds (the pile follows)
+                const IndustrySite& site = m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))];
+                Sim::Plant& p = m_towns->World().plants[size_t(site.plant)];
+                p.stock[size_t(site.sim.cargo)] = AZ::GetClamp(std::atof(args[2].c_str()), 0.0, 1.0) * p.Capacity();
+                AZ_Printf("IronHorizon", "ih_industry: %s now has %.0f tons", site.plantName.c_str(), p.stock[size_t(site.sim.cargo)]);
             }
             else
             {
