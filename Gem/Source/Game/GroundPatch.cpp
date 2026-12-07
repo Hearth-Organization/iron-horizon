@@ -619,12 +619,15 @@ namespace IronHorizon
             {
                 const Puff& p = m_puffs[k];
                 if (p.kind != kind) continue;
-                // how much light it stops through its middle; fading in as it's thrown up and out
+                // the light its dust stops (Beer-Lambert over the disc it's spread on), fading in as it's thrown up and
+                // out; drawn on a square 1.6 times its radius each way, so the frame is the one whose average over its
+                // square blocks that much (Tools/make_dust.py: 0.4% to 36%, evenly on a log scale)
                 const float thick = p.sigma * p.mass / (3.14159f * p.r * p.r);
                 float alpha = 1.0f - std::exp(-thick);
                 alpha *= AZ::GetMin(1.0f, p.age / 0.4f) * AZ::GetMin(1.0f, (p.life - p.age) / 4.0f);
-                if (alpha < 0.01f) continue;
-                const int frame = AZ::GetClamp(int(alpha * 16.0f), 0, 15);
+                const float mean = alpha * 3.14159f / (4.0f * 1.6f * 1.6f);
+                if (mean < 0.003f) continue;
+                const int frame = AZ::GetClamp(int(std::lround(15.0f * std::log(mean / 0.004f) / std::log(90.0f))), 0, 15);
                 const float u0 = float(frame % 4) * 0.25f, v0 = float(frame / 4) * 0.25f;
                 AZ::Vector3 look = (p.p - camera);
                 const float dist = look.GetLength();
@@ -634,7 +637,7 @@ namespace IronHorizon
                 if (right.GetLengthSq() < 1e-4f) right = AZ::Vector3::CreateAxisX();
                 right.Normalize();
                 const AZ::Vector3 up = right.Cross(look);
-                const float c = std::cos(p.rot) * p.r, s = std::sin(p.rot) * p.r;
+                const float c = std::cos(p.rot) * p.r * 1.6f, s = std::sin(p.rot) * p.r * 1.6f;
                 const AZ::Vector3 ax = right * c + up * s, ay = up * c - right * s;
                 // lit as a soft ball: the normal leans toward the sky so its top takes the sun
                 const AZ::Vector3 n = (-look + AZ::Vector3(0, 0, 0.6f)).GetNormalized();

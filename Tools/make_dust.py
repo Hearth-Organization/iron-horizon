@@ -2,8 +2,9 @@
 """The dust's puff pictures and materials (Dec 7; Gem/Source/Game/Dust.h; research: hearth-workspace
 iron-horizon/research/2026-12-07-bulk-loading-and-dust).
 
-dust_puffs.png: a 4 x 4 set of soft, billowy puffs, faint (top left) to thick (bottom right), each its own shape: the
-game picks the one matching how much light a puff's dust stops (1 - exp(-sigma m / pi r^2)). White in the picture; each
+dust_puffs.png: a 4 x 4 set of wispy puffs, faint (top left) to thick (bottom right), each its own shape, frame k
+blocking on average MEANS[k] of the light over its square (0.4% to 36%, evenly spaced on a log scale): the game picks
+the frame matching the light the puff's dust stops over the square it's drawn on. White in the picture; each
 kind's material gives its colour: coal dust near black with a brown cast, granite dust pale grey, ore dust rust.
 Lit by the sun like anything else, so a puff's sunny side is brighter and its far side in its own shade.
 
@@ -32,32 +33,43 @@ def value_noise(size, scale, rng):
 
 
 def puff(rng, thickness):
-    """one puff: wispy and ragged, not a ball. Its edge wanders in and out (the radius bent by coarse noise), its body is
-    billows of several sizes with thin gaps, densest a little off its middle, as eddies tear dust apart"""
+    """one puff: wispy and ragged, not a ball. The dust in front of each point falls off smoothly from a middle that
+    wanders (its reach bent by coarse noise, so the outline comes and goes), torn by billows of several sizes; how
+    much light it stops follows the dust (Beer-Lambert), so even a thick puff thins softly at its edge"""
     size = CELL
     y, x = (np.mgrid[0:size, 0:size] - (size - 1) / 2) / (size / 2)
     r = np.sqrt(x * x + y * y)
-    reach = 0.45 + 0.55 * value_noise(size, size / 2.5, rng)          # how far the edge comes out, all the way round
+    reach = 0.38 + 0.32 * value_noise(size, size / 2.5, rng)
     billow = sum(value_noise(size, size / f, rng) * w for f, w in ((4, 0.45), (8, 0.3), (16, 0.17), (32, 0.08)))
     billow = (billow - billow.min()) / (billow.max() - billow.min())
-    edge = np.clip(1.0 - r / reach, 0, 1) ** 1.2
-    body = np.clip(edge * (billow ** 1.6) * 1.9 - 0.05, 0, 1)
-    body = body / max(body.max(), 1e-6)
-    return np.clip(1.0 - np.exp(-body * thickness), 0, 1)
+    dust = np.exp(-(r / reach) ** 2) * (0.25 + billow ** 1.5) * (r < 0.98)
+    dust *= np.clip((0.98 - r) / 0.15, 0, 1)          # nothing at the square's edge
+    return 1.0 - np.exp(-dust * thickness)
 
 
 def main():
     rng = np.random.default_rng(7)
     sheet = np.zeros((CELL * GRID, CELL * GRID, 4), np.float32)
+    # Frame k blocks, on average over its whole square, MEANS[k] of the light (from a whisper to as thick as a puff
+    # gets): the game works out how much light a puff's dust stops over its square (its mass times sigma over the
+    # square's area, Beer-Lambert) and picks the frame with that average, so the dust drawn is the dust there
+    means = [0.004 * (0.36 / 0.004) ** (k / 15.0) for k in range(GRID * GRID)]
     for k in range(GRID * GRID):
-        # the frame's thickness: the game's alpha a picks frame int(16 a); the frame's middle stops about that much light
-        a = (k + 0.5) / 16.0
-        alpha = puff(rng, -np.log(max(1e-3, 1.0 - a)) * 1.6)
-        alpha *= a / max(alpha.max(), 1e-6)
+        shape = puff(rng, 3.0)
+        # each pixel stops light as the dust in front of it does (Beer-Lambert, so a thick middle softens off to its
+        # edge rather than cutting off); the dust scaled till the square's average is this frame's
+        shape = -np.log(np.clip(1.0 - shape, 1e-4, 1.0))       # back from the shape's light-stopping to its dust
+        lo, hi = 0.0, 50.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if (1.0 - np.exp(-shape * mid)).mean() < means[k]: lo = mid
+            else: hi = mid
+        alpha = 1.0 - np.exp(-shape * lo)
         row, col = divmod(k, GRID)
         tile = sheet[row * CELL:(row + 1) * CELL, col * CELL:(col + 1) * CELL]
         tile[..., 0:3] = 1.0
         tile[..., 3] = alpha
+    print("frame means:", ", ".join(f"{m:.4f}f" for m in means))
     out = ROOT / "Assets" / "Textures" / "dust_puffs.png"
     Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save(out)
     print("wrote", out.relative_to(ROOT))
@@ -72,7 +84,7 @@ def main():
                 "baseColor.textureMap": "../Textures/dust_puffs.png",
                 "roughness.factor": 1.0,
                 "metallic.factor": 0.0,
-                "specularF0.factor": 0.1,
+                "specularF0.factor": 0.25,
                 "opacity.mode": "Blended",
                 "opacity.alphaSource": "Packed",
                 "opacity.factor": 1.0,

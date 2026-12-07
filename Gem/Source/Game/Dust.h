@@ -11,7 +11,8 @@
 //   how thick it looks: light blocked by the dust in the puff, 1 - exp(-sigma m / (pi r^2)), sigma = 3 Q / (2 rho D)
 //     (Q about 2): coarse coal dust about 29 m^2 a kg, the fine haze about 430, so a little fine dust shows as much as
 //     a lot of coarse.
-// Drawn as soft lit puffs (camera-facing, a 4 x 4 set of puff pictures from faint to thick: Tools/make_dust.py), one
+// Drawn as soft lit puffs (camera-facing, a 4 x 4 set of puff pictures by how much light they stop on average:
+// Tools/make_dust.py, so what's drawn blocks the light the dust really would), one
 // mesh for each kind, rebuilt a dozen times a second. Built inside GroundPatch.cpp (its mesh helpers) till a reconfigure.
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Math/Vector3.h>
