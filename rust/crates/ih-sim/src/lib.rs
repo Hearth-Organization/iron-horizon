@@ -19,5 +19,9 @@ pub mod session;
 pub mod ground;
 pub mod cover;
 pub mod ponds;
+pub mod economy;
+pub mod industry;
+pub mod detector;
+pub mod world_data;
 
 pub use math::Vec3;
