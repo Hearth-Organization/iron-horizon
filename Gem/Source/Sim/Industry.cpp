@@ -34,8 +34,15 @@ namespace IronHorizon::Sim
         for (size_t i = 0; i < cars.size(); ++i)
         {
             Train::Car& car = cars[i];
-            if (std::fabs(car.position - industry.spot) > 1.5 || std::fabs(car.speed) > 0.05 || !Wants(industry, car)) continue;
+            const bool flood = industry.flood && industry.ships;
+            // a flood loadout fills the car while any of its inside is under the chute (its ends' 1 m walls aside), the
+            // train creeping (up to about 1.3 mph); otherwise the car stands with its middle within 1.5 m of the spot
+            const double inside = std::max(1.0, car.spec.length * 0.5 - 1.0);
+            if (std::fabs(car.position - industry.spot) > (flood ? inside : 1.5) || std::fabs(car.speed) > (flood ? 0.6 : 0.05) ||
+                !Wants(industry, car))
+                continue;
             double amount = industry.rate * dt;
+            if (flood) amount = std::max(amount, car.spec.capacity * std::fabs(car.speed) * dt / (2.0 * inside) * 1.08);
             if (industry.ships)
             {
                 amount = std::min({amount, industry.stock, car.spec.capacity - car.spec.loadMass});

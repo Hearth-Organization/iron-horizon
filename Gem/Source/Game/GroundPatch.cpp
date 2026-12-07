@@ -14,6 +14,7 @@
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Component/TransformBus.h>
 #include <AzCore/Math/MathUtils.h>
+#include <AzCore/std/sort.h>
 #include <AzFramework/Components/TransformComponent.h>
 #include <AzFramework/Entity/GameEntityContextBus.h>
 
@@ -350,7 +351,7 @@ namespace IronHorizon
             e->CreateComponent(AZ::Render::MaterialComponentTypeId);
             e->Activate();
             id = e->GetId();
-            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, AZ::Transform::CreateTranslation(m_corner));
+            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, m_placed ? m_place : AZ::Transform::CreateTranslation(m_corner));
             AZ::Render::MaterialComponentRequestBus::Event(id, &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
                 FindAsset(KindMaterial[kind]));
         }
@@ -420,11 +421,19 @@ namespace IronHorizon
         if (m_ground.WaterVolume() > 0.01 && m_sinceWaterBuild >= 0.5f) { m_dirty = true; m_sinceWaterBuild = 0.0f; }
     }
 
+    void GroundPatch::Place(const AZ::Transform& tm)
+    {
+        m_placed = true;
+        m_place = tm;
+        for (AZ::EntityId& id : m_entities)
+            if (id.IsValid()) AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, tm);
+    }
+
     void GroundPatch::Update(float dt)
     {
         m_sinceBuild += dt;
         // while it's sliding, a new mesh a few times a second is plenty to watch it move
-        if (m_dirty && m_sinceBuild >= 0.25f)
+        if (m_dirty && m_sinceBuild >= m_rebuildEvery)
         {
             m_sinceBuild = 0;
             Rebuild();
@@ -489,6 +498,222 @@ namespace IronHorizon
         }
         Changed();
         return said;
+    }
+}
+
+// The dust (Dust.h), here for this file's mesh helpers until a reconfigure.
+#include "Dust.h"
+namespace IronHorizon
+{
+    namespace
+    {
+        const char* const DustMaterial[Dust::Kinds] = {"assets/materials/dustcoal.azmaterial", "assets/materials/duststone.azmaterial",
+                                                      "assets/materials/dustore.azmaterial"};
+        // particle density (g/cm^3) of each kind's dust: bituminous coal, granite, iron ore (hematite)
+        constexpr float DustRho[Dust::Kinds] = {1.4f, 2.65f, 5.0f};
+    }
+
+    Dust::~Dust()
+    {
+        for (AZ::EntityId& id : m_entities)
+            if (id.IsValid())
+                AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequests::DestroyGameEntity, id);
+    }
+
+    float Dust::Rand()
+    {
+        m_seed = m_seed * 1664525u + 1013904223u;
+        return float(m_seed >> 8) / float(1u << 24);
+    }
+
+    double Dust::Airborne() const
+    {
+        double kg = 0;
+        for (const Puff& p : m_puffs) kg += p.mass;
+        return kg;
+    }
+
+    void Dust::Drop(Kind kind, const AZ::Vector3& at, double tonnes, float drop, float spread, float wind, float moisture)
+    {
+        if (tonnes <= 0) return;
+        // AP-42 13.2.4 batch drop (kg a tonne; U m/s, M %), and more the farther it falls (an estimate: the factor
+        // goes with the square root of the fall, a half for a plugged chute to about three for a 10 m stacker drop)
+        const double U = AZ::GetMax(0.5, double(wind)), M = AZ::GetClamp(double(moisture), 0.25, 30.0);
+        const double base = 0.0016 * std::pow(U / 2.2, 1.3) / std::pow(M / 2.0, 1.4);
+        const double fall = AZ::GetClamp(std::sqrt(AZ::GetMax(0.1, double(drop))), 0.5, 3.5);
+        // three sizes: the coarse that's most of what's seen (75 microns), the middle (20), the fine haze (5)
+        const double kg[3] = {1.5 * 0.74 * base * tonnes * fall, (0.74 - 0.35) * base * tonnes * fall, 0.35 * base * tonnes * fall};
+        const float D[3] = {75.0f, 20.0f, 5.0f};
+        // a puff for every so much dust, a few a second from a steady pour at most
+        m_carry[kind] += float((kg[0] + kg[1] + kg[2]) / 0.004);
+        int puffs = int(m_carry[kind]);
+        m_carry[kind] -= float(puffs);
+        puffs = AZ::GetMin(puffs, 6);
+        for (int n = 0; n < puffs && m_puffs.size() < MaxPuffs; ++n)
+        {
+            const int size = Rand() < 0.55f ? 0 : (Rand() < 0.6f ? 1 : 2);
+            Puff p;
+            p.kind = kind;
+            const float a = Rand() * 6.2832f, rr = spread * 0.5f * std::sqrt(Rand());
+            p.p = at + AZ::Vector3(std::cos(a) * rr, std::sin(a) * rr, 0.1f + Rand() * 0.3f);
+            // the air the load drives out where it lands throws the dust up and out (faster the farther it fell)
+            const float puff = 0.6f + 0.5f * float(fall);
+            p.v = AZ::Vector3(std::cos(a) * puff * (0.4f + Rand()), std::sin(a) * puff * (0.4f + Rand()), puff * (0.5f + Rand()));
+            p.r = 0.35f + 0.3f * Rand();
+            p.mass = float(kg[size] / AZ::GetMax(1.0, double(puffs)) * (puffs > 0 ? 1.0 : 0.0));
+            if (p.mass <= 0) continue;
+            const float rho = DustRho[kind];
+            p.settle = 0.003f * rho * D[size] * D[size] / 100.0f;            // Stokes, m/s
+            p.sigma = 3.0f * 2.0f / (2.0f * rho * 1000.0f * D[size] * 1.0e-6f);   // m^2 a kg
+            p.life = size == 0 ? 25.0f : (size == 1 ? 90.0f : 240.0f);
+            p.rot = Rand() * 6.2832f;
+            p.floor = at.GetZ() - 4.0f;   // about the ground under a car's rim (coarse dust that gets there has settled out)
+            m_puffs.push_back(p);
+        }
+    }
+
+    void Dust::Step(float dt, const AZ::Vector3& wind, float ground)
+    {
+        for (size_t k = 0; k < m_puffs.size();)
+        {
+            Puff& p = m_puffs[k];
+            p.age += dt;
+            // the thrown-up air slows to the wind's in about a second; the dust in it falls at its own speed through it
+            const AZ::Vector3 air = wind + AZ::Vector3(0, 0, -p.settle);
+            p.v += (air - p.v) * AZ::GetMin(1.0f, dt * 1.2f);
+            p.p += p.v * dt;
+            // mixed into the air: wider with the square root of its age (eddy diffusion, about 0.4 m^2/s near a loadout,
+            // more in a wind)
+            const float K = 0.25f + 0.08f * wind.GetLength();
+            p.r = AZ::GetMax(p.r, std::sqrt(0.12f + 2.0f * K * p.age));
+            const bool landed = p.p.GetZ() < AZ::GetMax(ground, p.floor) && p.settle > 0.05f;
+            const float thick = p.sigma * p.mass / (3.14159f * p.r * p.r);
+            if (p.age > p.life || landed || (p.age > 2.0f && thick < 0.004f))
+            {
+                p = m_puffs.back();
+                m_puffs.pop_back();
+                continue;
+            }
+            ++k;
+        }
+    }
+
+    void Dust::Draw(const AZ::Vector3& camera, float dt)
+    {
+        m_sinceDraw += dt;
+        if (m_sinceDraw < 1.0f / 12.0f) return;
+        m_sinceDraw = 0;
+        ++m_builds;
+        // far to near, so the blended puffs lie over each other as they should
+        AZStd::vector<uint32_t> order;
+        order.reserve(m_puffs.size());
+        for (uint32_t k = 0; k < m_puffs.size(); ++k)
+            if ((m_puffs[k].p - camera).GetLengthSq() < 1500.0f * 1500.0f) order.push_back(k);
+        AZStd::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b)
+            { return (m_puffs[a].p - camera).GetLengthSq() > (m_puffs[b].p - camera).GetLengthSq(); });
+        for (int kind = 0; kind < Kinds; ++kind)
+        {
+            GroundPatch::MeshData mesh;
+            AZ::Aabb box = AZ::Aabb::CreateNull();
+            for (uint32_t k : order)
+            {
+                const Puff& p = m_puffs[k];
+                if (p.kind != kind) continue;
+                // how much light it stops through its middle; fading in as it's thrown up and out
+                const float thick = p.sigma * p.mass / (3.14159f * p.r * p.r);
+                float alpha = 1.0f - std::exp(-thick);
+                alpha *= AZ::GetMin(1.0f, p.age / 0.4f) * AZ::GetMin(1.0f, (p.life - p.age) / 4.0f);
+                if (alpha < 0.01f) continue;
+                const int frame = AZ::GetClamp(int(alpha * 16.0f), 0, 15);
+                const float u0 = float(frame % 4) * 0.25f, v0 = float(frame / 4) * 0.25f;
+                AZ::Vector3 look = (p.p - camera);
+                const float dist = look.GetLength();
+                if (dist < 0.5f) continue;
+                look /= dist;
+                AZ::Vector3 right = look.Cross(AZ::Vector3::CreateAxisZ());
+                if (right.GetLengthSq() < 1e-4f) right = AZ::Vector3::CreateAxisX();
+                right.Normalize();
+                const AZ::Vector3 up = right.Cross(look);
+                const float c = std::cos(p.rot) * p.r, s = std::sin(p.rot) * p.r;
+                const AZ::Vector3 ax = right * c + up * s, ay = up * c - right * s;
+                // lit as a soft ball: the normal leans toward the sky so its top takes the sun
+                const AZ::Vector3 n = (-look + AZ::Vector3(0, 0, 0.6f)).GetNormalized();
+                const uint32_t base = uint32_t(mesh.positions.size() / 3);
+                const AZ::Vector3 corners[4] = {p.p - ax - ay, p.p + ax - ay, p.p + ax + ay, p.p - ax + ay};
+                const float uv[8] = {u0, v0 + 0.25f, u0 + 0.25f, v0 + 0.25f, u0 + 0.25f, v0, u0, v0};
+                for (int q = 0; q < 4; ++q)
+                {
+                    box.AddPoint(corners[q]);
+                    mesh.positions.insert(mesh.positions.end(), {corners[q].GetX(), corners[q].GetY(), corners[q].GetZ()});
+                    mesh.normals.insert(mesh.normals.end(), {n.GetX(), n.GetY(), n.GetZ()});
+                    mesh.tangents.insert(mesh.tangents.end(), {right.GetX(), right.GetY(), right.GetZ(), 1.0f});
+                    mesh.bitangents.insert(mesh.bitangents.end(), {up.GetX(), up.GetY(), up.GetZ()});
+                    mesh.uvs.insert(mesh.uvs.end(), {uv[q * 2], uv[q * 2 + 1]});
+                }
+                mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            }
+            AZ::EntityId& id = m_entities[kind];
+            if (mesh.indices.empty())
+            {
+                if (id.IsValid()) AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, false);
+                continue;
+            }
+            if (!id.IsValid())
+            {
+                AZ::Entity* e = nullptr;
+                AzFramework::GameEntityContextRequestBus::BroadcastResult(e, &AzFramework::GameEntityContextRequests::CreateGameEntity, "Dust");
+                if (!e) continue;
+                if (e->GetState() == AZ::Entity::State::Constructed) e->Init();
+                if (e->GetState() == AZ::Entity::State::Active) e->Deactivate();
+                e->CreateComponent<AzFramework::TransformComponent>();
+                e->CreateComponent(AZ::Render::MeshComponentTypeId);
+                e->CreateComponent(AZ::Render::MaterialComponentTypeId);
+                e->Activate();
+                id = e->GetId();
+                AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, AZ::Transform::CreateIdentity());
+                AZ::Render::MaterialComponentRequestBus::Event(id, &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
+                    FindAsset(DustMaterial[kind]));
+            }
+            const uint32_t verts = uint32_t(mesh.positions.size() / 3), count = uint32_t(mesh.indices.size());
+            const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
+            AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
+                azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+            AZ::RPI::ModelLodAssetCreator lodCreator;
+            lodCreator.Begin(lodId);
+            lodCreator.BeginMesh();
+            lodCreator.SetMeshAabb(box);
+            lodCreator.SetMeshMaterialSlot(0);
+            lodCreator.SetMeshIndexBuffer({MakeBuffer(mesh.indices.data(), count, sizeof(uint32_t)),
+                                           AZ::RHI::BufferViewDescriptor::CreateTyped(0, count, AZ::RHI::Format::R32_UINT)});
+            auto stream = [&](const char* semantic, const AZStd::vector<float>& data, uint32_t floats, AZ::RHI::Format format)
+            {
+                lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
+                    {MakeBuffer(data.data(), verts, floats * sizeof(float)), AZ::RHI::BufferViewDescriptor::CreateTyped(0, verts, format)});
+            };
+            stream("POSITION", mesh.positions, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("NORMAL", mesh.normals, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("TANGENT", mesh.tangents, 4, AZ::RHI::Format::R32G32B32A32_FLOAT);
+            stream("BITANGENT", mesh.bitangents, 3, AZ::RHI::Format::R32G32B32_FLOAT);
+            stream("UV", mesh.uvs, 2, AZ::RHI::Format::R32G32_FLOAT);
+            lodCreator.EndMesh();
+            lodCreator.End(lod);
+            const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
+            AZ::Data::Asset<AZ::RPI::ModelAsset> model = AZ::Data::AssetManager::Instance().CreateAsset(modelId,
+                azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+            AZ::RPI::ModelAssetCreator modelCreator;
+            modelCreator.Begin(modelId);
+            modelCreator.SetName(AZStd::string::format("Dust%d_%d", kind, m_builds));
+            AZ::RPI::ModelMaterialSlot slot;
+            slot.m_stableId = 0;
+            slot.m_displayName = AZ::Name("dust");
+            slot.m_defaultMaterialAsset = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(
+                FindAsset(DustMaterial[kind]), AZ::Data::AssetLoadBehavior::PreLoad);
+            modelCreator.AddMaterialSlot(slot);
+            modelCreator.AddLodAsset(AZStd::move(lod));
+            modelCreator.End(model);
+            AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetModelAsset, model);
+            AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, true);
+        }
     }
 }
 

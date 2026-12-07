@@ -37,6 +37,11 @@ namespace IronHorizon
         //! away (Sim::Ground's water and erosion), a few steps a second
         void Weather(float rain, float dt);
         bool Resting() const { return m_resting; }
+        // Where the block sits (Dec 7: a car's load rides with the car): its corner's world transform, turned with it.
+        // Unset, the block sits square at its corner.
+        void Place(const AZ::Transform& tm);
+        // how often a new mesh at most while it moves (s; a car filling under a chute wants it smooth)
+        void SetRebuildEvery(float seconds) { m_rebuildEvery = seconds; }
 
         // Console: ih_pour <material> <m3> [x y in m from the corner], ih_dig [x y] [radius], ih_wet <0..1>,
         // ih_press <kPa> [x y half-size], ih_stream <gallons a second> [x y]. Returns a line saying what happened.
@@ -47,12 +52,14 @@ namespace IronHorizon
         // (and coal and ore, the yards' piles)
         static constexpr int Kinds = 13;
 
-    private:
+        // a mesh as it's uploaded (the dust's puffs use it too)
         struct MeshData
         {
             AZStd::vector<float> positions, normals, tangents, bitangents, uvs;
             AZStd::vector<uint32_t> indices;
         };
+
+    private:
         void Rebuild();
         void Upload(int kind, const MeshData& mesh);
 
@@ -61,6 +68,9 @@ namespace IronHorizon
         bool m_dirty = true;
         bool m_resting = false;
         float m_sinceBuild = 1.0f;
+        float m_rebuildEvery = 0.25f;
+        bool m_placed = false;
+        AZ::Transform m_place = AZ::Transform::CreateIdentity();
         AZ::EntityId m_entities[Kinds];
         int m_builds = 0;
         float m_flowDue = 0.0f, m_sinceWaterBuild = 0.0f;

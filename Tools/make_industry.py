@@ -223,17 +223,18 @@ def food_plant():
 
 
 def chute_stream():
-    """the load pouring from a chute into the car under it: a rough falling column, widening as it falls (shown by the
-    game only while a car's being filled; it takes the look of the load)"""
+    """the loadout's telescoping spout (Dec 7; research: hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-
+    dust): a 7 ft square steel sleeve the game lowers to the car's rim while it loads (the coal heaps straight out of its
+    mouth into the car, hardly any free fall) and lifts between trains. Its local z 0 is the mouth."""
     m = mw.Mesh(0.5)
-    import random
-    rnd = random.Random(7)
-    z = 6.6
-    while z > 2.9:
-        w = 0.32 + (6.6 - z) * 0.05
-        dx, dy = rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06)
-        m.box(-w + dx, w + dx, -w + dy, w + dy, z - 0.45, z)
-        z -= 0.4
+    o, t, h = 1.07, 0.1, 3.6          # half its outside (7 ft square), wall, height
+    m.box(-o, o, -o, -o + t, 0.0, h)
+    m.box(-o, o, o - t, o, 0.0, h)
+    m.box(-o, -o + t, -o, o, 0.0, h)
+    m.box(o - t, o, -o, o, 0.0, h)
+    for z in (0.0, 1.2, 2.4):          # stiffening bands
+        m.box(-o - 0.06, o + 0.06, -o - 0.06, o + 0.06, z, z + 0.14)
+    m.box(-o - 0.25, o + 0.25, -o - 0.25, o + 0.25, h - 0.12, h)   # the flange it slides in
     m.save("Industry", "ChuteStream")
 
 

@@ -31,6 +31,7 @@
 #include "../Debug/GameBridge.h"
 #include "Content.h"
 #include "GroundPatch.h"
+#include "Dust.h"
 #include "Sound.h"
 #include "Weather.h"
 #include "Spray.h"
@@ -169,6 +170,9 @@ namespace IronHorizon
             AZ::Transform streamTm = AZ::Transform::CreateIdentity();
             double pouring = -1e9;          // when it last moved a load (game seconds)
             bool streamShown = false;
+            AZ::Vector3 railPoint = AZ::Vector3::CreateZero();   // the chute's or pit's place on the track
+            float chuteLow = 0.0f;      // the spout: 0 lifted, 1 lowered to a car's rim
+            bool chutePlaced = false;
         };
         void LinkIndustries();
         void ShowPiles();   // the yards' piles grow and shrink with what the plant has on hand
@@ -188,13 +192,36 @@ namespace IronHorizon
             int pours = 0, digs = 0;
         };
         AZStd::vector<AZStd::unique_ptr<PilePatch>> m_pilePatches;
+        // The car under a bulk chute (Dec 7, the owner: "it needs to be faster and look like real material piling up"):
+        // its load is real ground too while it's filled, a block the size of the car's inside that the chute pours
+        // into as it shuttles from end to end, so the load lands, heaps and runs down at its own angle
+        struct CarLoad
+        {
+            AZStd::unique_ptr<GroundPatch> patch;
+            int car = -1, site = -1, material = 0;
+            double density = 1000.0;   // kg/m^3 of the load as it lies
+            double owed = 0;           // m^3 poured by the chute and not yet in the block
+            double fed = -1.0e9;       // when the chute last poured
+            float floor = 0, top = 0;  // the inside's floor and rim height in the car's frame (m)
+            AZ::Vector3 inside = AZ::Vector3::CreateZero();   // the inside's middle in the car's frame
+            AZ::Vector3 chute = AZ::Vector3::CreateZero();    // the chute's mouth in the world (where it pours)
+        };
+        AZStd::vector<AZStd::unique_ptr<CarLoad>> m_carLoads;   // the car under the chute and the last two filled
+        void FeedCarLoad(size_t site, int car, int cargo, double kg);
+        Dust m_dust;
+        float m_dustTest = 0, m_dustTestDrop = 0.6f;   // ih_industry <n> dust: tons still to drop, and how far
+        int m_dustTestSite = -1;   // the dust bulk loading, piles and pits put in the air (Dust.h)
+        // what's dropped somewhere: its dust, by the weather (the wind, and the load's wetness: rain soaks it)
+        void DustFrom(int cargo, const AZ::Vector3& at, double kg, float drop, float spread);
         void BuildPilePatches();
         void SyncPilePatches(float dt);
         AZStd::vector<IndustrySite> m_industries;
         int m_commandSite = -1, m_commandWorked = 0;   // m_commandSite -2: unloading at a town's team track
         int m_commandTown = -1;                        // the economy station whose town is being unloaded to
         double m_spotPower = 1.0;                      // the throttle worked while spotting the last few yards
-        bool m_spotHeld = false;   // a car's at the chute or pit and being held there
+        bool m_spotHeld = false;
+        bool m_flooding = false;      // creeping a cut through under a flood loadout
+        double m_floodDir = 1.0;   // a car's at the chute or pit and being held there
         double m_commandPay = 0;
         double IndustrySpot(const IndustrySite& site) const;   // the chute or pit, m along the train's route
         void BuildIndustries();

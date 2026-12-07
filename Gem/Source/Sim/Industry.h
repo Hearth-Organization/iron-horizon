@@ -28,6 +28,10 @@ namespace IronHorizon::Sim
         // loaded here remembers where and when
         int cargo = -1;
         double x = 0, y = 0, clock = 0;
+        // a flood loadout (Dec 7; research: hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-dust):
+        // the train keeps moving under the chute (0.1-0.7 mph) and each car fills while its inside passes under it,
+        // the delivery matched to the train's speed so it's full as it leaves (a car standing still fills at `rate`)
+        bool flood = false;
     };
 
     //! What an industry did this step to the car under it: -1 none; otherwise the car, and whether it's now full

@@ -1,0 +1,21 @@
+{
+    "materialType": "@gemroot:Atom_Feature_Common@/Assets/Materials/Types/StandardPBR.materialtype",
+    "materialTypeVersion": 5,
+    "propertyValues": {
+        "baseColor.color": [
+            0.36,
+            0.17,
+            0.09,
+            1.0
+        ],
+        "baseColor.textureMap": "../Textures/dust_puffs.png",
+        "roughness.factor": 1.0,
+        "metallic.factor": 0.0,
+        "specularF0.factor": 0.1,
+        "opacity.mode": "Blended",
+        "opacity.alphaSource": "Packed",
+        "opacity.factor": 1.0,
+        "opacity.alphaAffectsSpecular": 1.0,
+        "general.doubleSided": true
+    }
+}

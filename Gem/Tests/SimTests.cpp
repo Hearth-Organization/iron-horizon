@@ -888,6 +888,39 @@ int main()
               DefaultCargo("covered hopper") == Cargo::Grain, "which cars carry what");
     }
 
+    // ---- A flood loadout fills cars as the train creeps under it (Dec 7) ----
+    {
+        // research: hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-dust (0.1-0.7 mph, 60-180 s a car)
+        TrackSpline flat({{0, 0, 0}, {10000, 0, 0}, {20000, 0, 0}});
+        Train train(flat);
+        train.AddLocomotive(SixAxleDiesel(), SixAxleDieselPower());
+        CarSpec hopper = CoveredHopper(false);
+        hopper.kind = CarKindOfId("ih_ohop1");
+        for (int c = 0; c < 5; ++c) train.AddCar(hopper);
+        Industry mine{"Coal mine", "coal", true, 3000.0, 1220.0, 1.0e7, 2.0e7, 0.0};
+        mine.cargo = int(Cargo::Coal);
+        mine.flood = true;
+        const double creep = 0.5 * 0.44704;   // 0.5 mph
+        train.PlaceAt(1000.0);
+        double head = NextSpot(mine, train) - hopper.length * 0.5 - 2.0;   // the first car's leading end just short of the chute
+        train.PlaceAt(head);
+        double seconds = 0, firstFull = -1;
+        for (int k = 0; k < 20000; ++k)
+        {
+            head += creep * 0.1;   // pulling through, the first car first
+            train.PlaceAt(head);
+            train.SetSpeed(creep);
+            Work(mine, train, 0.1);
+            seconds += 0.1;
+            if (firstFull < 0 && train.Cars()[1].spec.loadMass >= train.Cars()[1].spec.capacity - 1.0) firstFull = seconds;
+            if (train.Cars()[5].position > mine.spot + hopper.length) break;
+        }
+        bool allFull = true;
+        for (int c = 1; c <= 5; ++c) allFull = allFull && train.Cars()[c].spec.loadMass >= train.Cars()[c].spec.capacity - 1.0;
+        Check(allFull, "a flood loadout fills every car without the train stopping", seconds);
+        Check(firstFull > 40.0 && firstFull < 180.0, "a car fills in about a minute at half a mile an hour (60-180 s at real loadouts)", firstFull);
+    }
+
     // ---- Snow on the track (Dec 4) ----
     {
         // two diesels and 20 loaded cars at 30 mph into a stretch of snow from 1,500 m on

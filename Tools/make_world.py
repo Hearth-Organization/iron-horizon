@@ -1344,7 +1344,7 @@ def materials():
                     "detailLayerGroup.enableDetailLayer": True, "detailLayerGroup.enableNormals": True,
                     "detailLayerGroup.normalDetailMap": "../Textures/water_fine_normal.png",
                     "detailLayerGroup.normalDetailStrength": 0.6,
-                    "detailUV.tileU": round(8 / 6.3, 4), "detailUV.tileV": round(8 / 6.3, 4), "detailUV.rotateDegrees": 37.0})
+                    "detailLayerGroup.detailUV.tileU": round(8 / 6.3, 4), "detailLayerGroup.detailUV.tileV": round(8 / 6.3, 4), "detailLayerGroup.detailUV.rotateDegrees": 37.0})
     material("BoxcarBody", None, (0.33, 0.11, 0.07), rough=0.7, material_type=STOCK_TYPE, version=6)
     material("HopperBody", None, (0.55, 0.56, 0.56), rough=0.6, material_type=STOCK_TYPE, version=6)
 

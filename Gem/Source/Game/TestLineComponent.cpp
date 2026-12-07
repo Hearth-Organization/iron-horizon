@@ -255,7 +255,7 @@ namespace IronHorizon
             "ih_lineside <m ahead of the train> [m to the side] [m up]: stand the lineside camera there (for filming)");
         AZ_CONSOLEFREEFUNC("ih_throw", Throw, AZ::ConsoleFunctorFlags::Null, "ih_throw: throw the next switch ahead (the T key)");
         AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
-        AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near|top|chute|stock <0..1>]]: list the industries (what they have, make and need), put the camera over site n, or set its pile (a test)");
+        AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near|top|chute|stock <0..1>|dust <tons> [drop m]]]: list the industries, put the camera over site n, or (tests) set its pile or drop a load for its dust");
         AZ_CONSOLEFREEFUNC("ih_order", OrderCmd, AZ::ConsoleFunctorFlags::Null, "ih_order <n>: give the driver an order, as the buttons do (1 couple, 2 uncouple, 4 wait, 5 load/unload, 6 stop)");
         AZ_CONSOLEFREEFUNC("ih_siding", SidingCmd, AZ::ConsoleFunctorFlags::Null, "ih_siding <n> [empty]: put your train, stopped, on siding n (its switch lined), cars empty if asked");
         AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
@@ -652,6 +652,16 @@ namespace IronHorizon
                         p.level, p.shipped, p.supplied, site.earned, stock.empty() ? " nothing" : stock.c_str());
                 }
                 AZ_Printf("IronHorizon", "ih_industry: %zu sites, %zu plants, $%.0f earned", m_industries.size(), w.plants.size(), w.money);
+            }
+            else if (args.size() >= 3 && args[1] == "dust")
+            {
+                // a test: as if this many tons were dropped this far at the site's chute or pit, a ton a frame
+                IndustrySite& site = m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))];
+                m_dustTest = float(std::atof(args[2].c_str()));
+                m_dustTestDrop = args.size() > 3 ? float(std::atof(args[3].c_str())) : 0.6f;
+                m_dustTestSite = int(&site - m_industries.data());
+                AZ_Printf("IronHorizon", "ih_industry: %.0f tons dropping %.1f m at %s (wind %.1f m/s); %zu puffs, %.2f kg in the air",
+                    m_dustTest, m_dustTestDrop, site.plantName.c_str(), m_sky.Wind(), m_dust.Count(), m_dust.Airborne());
             }
             else if (args.size() >= 3 && args[1] == "stock" && m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))].sim.cargo >= 0)
             {
@@ -3862,7 +3872,74 @@ namespace IronHorizon
             {
                 if (!p.entity) continue;
                 AZ::Transform local = p.local;
-                if (p.fill == 1)
+                CarLoad* load = nullptr;
+                if (p.fill == 1 && &train == m_train.get())
+                    for (auto& cl : m_carLoads)
+                        if (cl->car == int(i) && m_time - cl->fed < 600.0) load = cl.get();
+                if (load)
+                {
+                    // a car the chute's filling (or just filled): its load is a block of real ground, poured into where the
+                    // chute is as the car creeps under it, so it heaps, runs and leaves the loaf a real loadout leaves
+                    CarLoad& cl = *load;
+                    if (!cl.patch)
+                    {
+                        AZ::Aabb box = AZ::Aabb::CreateNull();
+                        AZ::Render::MeshComponentRequestBus::EventResult(box, p.entity->GetId(),
+                            &AZ::Render::MeshComponentRequests::GetLocalBounds);
+                        if (box.IsValid() && box.GetXExtent() > 2.0f)
+                        {
+                            const AZ::Vector3 lo = p.local.TransformPoint(box.GetMin()), hi = p.local.TransformPoint(box.GetMax());
+                            const float len = std::fabs(hi.GetX() - lo.GetX()), wid = std::fabs(hi.GetY() - lo.GetY());
+                            cl.top = AZ::GetMax(lo.GetZ(), hi.GetZ());
+                            cl.floor = cl.top - p.fillDepth - 0.1f;
+                            cl.inside = (lo + hi) * 0.5f;
+                            const double cell = 0.25;   // 10 in: fine enough to see the heap form and run
+                            const int nx = AZ::GetMax(8, int(len / cell)), ny = AZ::GetMax(4, int(wid / cell));
+                            const int nz = int((p.fillDepth + 1.6) / cell) + 1;
+                            cl.patch = AZStd::make_unique<GroundPatch>(AZ::Vector3::CreateZero(), nx, ny, nz, cell, false);
+                            cl.patch->SetRebuildEvery(0.08f);
+                            // what's in it already (a car topped up) lies level in the bottom
+                            const double depth = spec.loadMass / cl.density / (nx * ny * cell * cell);
+                            const int full = int(depth / cell);
+                            if (full > 0) cl.patch->Ground().FillBox(0, nx - 1, 0, ny - 1, 0, AZ::GetMin(full, nz) - 1, Sim::Material(cl.material));
+                            cl.patch->Changed();
+                        }
+                    }
+                    if (cl.patch)
+                    {
+                        Sim::Ground& gr = cl.patch->Ground();
+                        const double cell = gr.CellSize();
+                        const AZ::Vector3 corner(cl.inside.GetX() - float(gr.NX() * cell) * 0.5f,
+                                                 cl.inside.GetY() - float(gr.NY() * cell) * 0.5f, cl.floor);
+                        const AZ::Transform place = body * AZ::Transform::CreateTranslation(corner);
+                        if (cl.owed > 0.004)
+                        {
+                            // the chute's mouth (7 ft square) in the block: the load comes out across it
+                            const AZ::Vector3 in = place.GetInverse().TransformPoint(cl.chute);
+                            const int ci = int(in.GetX() / cell), cj = gr.NY() / 2, half = int(1.05 / cell);
+                            int cells = 0;
+                            for (int di = -half; di <= half; ++di)
+                                for (int dj = -half; dj <= half; ++dj)
+                                    if (ci + di >= 0 && ci + di < gr.NX() && cj + dj >= 0 && cj + dj < gr.NY()) ++cells;
+                            if (cells > 0)
+                            {
+                                for (int di = -half; di <= half; ++di)
+                                    for (int dj = -half; dj <= half; ++dj)
+                                        if (ci + di >= 0 && ci + di < gr.NX() && cj + dj >= 0 && cj + dj < gr.NY())
+                                            gr.Pour(ci + di, cj + dj, Sim::Material(cl.material), cl.owed / cells, false);
+                                cl.owed = 0;
+                                cl.patch->Changed();
+                            }
+                        }
+                        cl.patch->Step(4);
+                        cl.patch->Update(1.0f / 60.0f);
+                        cl.patch->Place(place);
+                        local.SetTranslation(local.GetTranslation() + AZ::Vector3(0, 0, -60.0f));   // the block shows the load
+                    }
+                    else
+                        local.SetTranslation(local.GetTranslation() + AZ::Vector3(0, 0, full < 0.02f ? -60.0f : -(1.0f - full) * p.fillDepth));
+                }
+                else if (p.fill == 1)
                 {
                     // the load's surface sinks into the hopper as it empties (and rises as the chute fills it); gone when empty
                     local.SetTranslation(local.GetTranslation() + AZ::Vector3(0, 0, full < 0.02f ? -60.0f : -(1.0f - full) * p.fillDepth));
@@ -4301,13 +4378,27 @@ namespace IronHorizon
                 if (worked.car >= 0 && worked.done && int(i) == m_commandSite) ++m_commandWorked;
                 // the chute's stream while it's pouring (a moment after, as the last of it falls)
                 if (worked.moved > 0 && site.sim.ships) site.pouring = m_time;
-                const bool pour = site.stream.IsValid() && m_time - site.pouring < 0.6;
-                if (site.stream.IsValid() && pour != site.streamShown)
+                if (worked.moved > 0 && site.sim.ships && site.stream.IsValid()) FeedCarLoad(i, worked.car, cargo, worked.moved);
+                // a bulk pit: the car's doors open over the grate and it drops a few feet into the pit
+                if (worked.moved > 0 && !site.sim.ships &&
+                    (cargo == int(Sim::Cargo::Coal) || cargo == int(Sim::Cargo::Stone) || cargo == int(Sim::Cargo::IronOre)))
+                    DustFrom(cargo, site.railPoint + AZ::Vector3(0, 0, 0.3f), worked.moved, 1.5f, 3.0f);
+                // the telescoping spout: lowered to the car's rim while it loads (and a few seconds after), lifted clear
+                // between trains, at about a foot a second
+                if (site.stream.IsValid())
                 {
-                    site.streamShown = pour;
-                    AZ::Transform tm = site.streamTm;
-                    if (!pour) tm.SetTranslation(tm.GetTranslation() - AZ::Vector3(0, 0, 200.0f));
-                    AZ::TransformBus::Event(site.stream, &AZ::TransformBus::Events::SetWorldTM, tm);
+                    const bool lowered = m_time - site.pouring < 3.0 || (m_flooding && int(i) == m_commandSite);
+                    const float was = site.chuteLow;
+                    site.chuteLow = AZ::GetClamp(site.chuteLow + (lowered ? 1.0f : -1.0f) * float(dt) * 0.15f, 0.0f, 1.0f);
+                    site.streamShown = site.chuteLow > 0.5f;
+                    if (site.chuteLow != was || !site.chutePlaced)
+                    {
+                        site.chutePlaced = true;
+                        AZ::Transform tm = site.streamTm;
+                        const float mouth = 6.3f - 2.25f * site.chuteLow;   // m over the rail: 6.3 lifted, 4.05 at a car's rim
+                        tm.SetTranslation(tm.GetTranslation() + AZ::Vector3(0, 0, mouth));
+                        AZ::TransformBus::Event(site.stream, &AZ::TransformBus::Events::SetWorldTM, tm);
+                    }
                 }
             }
         }
@@ -4521,6 +4612,16 @@ namespace IronHorizon
                 const float wd = m_sky.WindDirection(), ws = m_sky.Wind();
                 m_spray.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f));
                 m_spray.Draw(AZ::RPI::Scene::GetSceneForEntityId(GetEntityId()), eye.GetTranslation(), m_time);
+                if (m_dustTest > 0.0f && m_dustTestSite >= 0 && size_t(m_dustTestSite) < m_industries.size())
+                {
+                    const IndustrySite& site = m_industries[size_t(m_dustTestSite)];
+                    const double t = AZ::GetMin(double(m_dustTest), 1.0 * sdt * 60.0);
+                    m_dustTest -= float(t);
+                    DustFrom(site.sim.cargo, site.railPoint + AZ::Vector3(0, 0, 4.0f), t * 1000.0, m_dustTestDrop, 2.1f);
+                }
+                // the dust from loadouts, piles and pits
+                m_dust.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f), -1.0e9f);
+                m_dust.Draw(eye.GetTranslation(), sdt);
             }
             // drops and frost on the "lens" (outside views; there's no cab view)
             float aspect = 16.0f / 9.0f;
@@ -4886,6 +4987,7 @@ namespace IronHorizon
             // Load (or unload): at an industry's track, spot the cars under its chute or over its pit one by one
             m_commandSite = -1;
             m_commandWorked = 0;
+            m_flooding = false;
             const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
             // on this track, the site with a car to work (the nearest), else any (to say why there's nothing to do)
             double best = 1.0e18;
@@ -5078,6 +5180,7 @@ namespace IronHorizon
             const char* verb = site.sim.ships ? "Loading" : "Unloading";
             AZStd::string product = site.sim.product.c_str();
             AZStd::to_lower(product.begin(), product.end());
+            if (next < -1.0e8 || (site.sim.ships && site.sim.stock < 1000.0)) m_flooding = false;
             if (next < -1.0e8)
             {
                 // this site's done: another on the same track with work goes next (a sawmill: unload logs, load lumber)
@@ -5108,6 +5211,38 @@ namespace IronHorizon
                 return stopHere(0.4);
             }
             const double left = next - m_train->HeadPosition();
+            // A flood loadout (Dec 7; research: hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-dust):
+            // the train doesn't stop. It's brought up so the first empty is at the chute, then kept creeping through at
+            // half a mile an hour while each car fills as it passes under (real loadouts: 0.1-0.7 mph, a car a minute
+            // or so), the engineer holding the speed with the throttle and the engine brake
+            if (site.sim.flood && site.sim.ships)
+            {
+                const double reach = 8.0;   // about half a car's inside: the chute starts on it this far before its middle
+                if (!m_flooding && std::fabs(left) < reach + 4.0)
+                {
+                    m_flooding = true;
+                    m_floodDir = left >= 0 ? 1.0 : -1.0;
+                }
+                if (m_flooding && left * m_floodDir < -(reach + 3.0)) m_flooding = false;   // passed it unfilled: spot it instead
+                if (m_flooding)
+                {
+                    const double creep = 0.5 / Mph;
+                    const double e = creep - v * m_floodDir;   // positive: too slow (or rolling back)
+                    m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 1.5, 0.0, 5.0);
+                    Sim::Controls c;
+                    c.reverser = m_floodDir > 0 ? Sim::Reverser::Forward : Sim::Reverser::Reverse;
+                    c.throttle = int(std::lround(m_spotPower));
+                    c.independentBrake = e < -0.08 ? AZ::GetClamp(-e * 2.5, 0.0, 1.0) : 0.0;
+                    if (e < -0.6) c.trainBrake = 0.3;
+                    int left_cars = 0;
+                    for (const auto& car : m_train->Cars())
+                        if (car.spec.capacity > 0 && car.spec.loadMass < car.spec.capacity - 1.0 && Sim::Carries(car.spec.kind, Sim::Cargo(site.sim.cargo)))
+                            ++left_cars;
+                    m_driverStatus = AZStd::string::format("Flood loading %s at %s, %.1f mph, %d %s to go (%.0f tons ready)", product.c_str(),
+                        site.sim.name.c_str(), std::fabs(v) * Mph, left_cars, left_cars == 1 ? "car" : "cars", site.sim.stock / 907.2);
+                    return c;
+                }
+            }
             // within the chute's or pit's reach (1.5 m): hold it there while it's worked. Once held it stays held while the
             // slack runs in and out (a long cut surges a yard or so against its brakes), or it would throttle up into it
             if (std::fabs(left) < (m_spotHeld ? 1.45 : 1.2))
@@ -5253,8 +5388,8 @@ namespace IronHorizon
         };
         set("uv.offsetU", m_lakeWave[0]);
         set("uv.offsetV", m_lakeWave[1]);
-        set("detailUV.offsetU", m_lakeWave[2]);   // (the detail layer's own UV group, by either of its names)
-        set("detailUV.offsetV", m_lakeWave[3]);
+        // (the detail layer's own UV group, by its current name only: the old "detailUV." one warned every frame and
+        // filled the log, 95,000 lines a morning)
         set("detailLayerGroup.detailUV.offsetU", m_lakeWave[2]);
         set("detailLayerGroup.detailUV.offsetV", m_lakeWave[3]);
         // calm: glassy; a fresh breeze (~15 mph): choppy, the reflections broken up; a gale: rough and grey
@@ -5307,10 +5442,10 @@ namespace IronHorizon
         };
         static const char* const steel = "industrysteel", *conc = "industryconcrete", *silo = "siloconcrete",
                                  *siding = "industrysiding", *brick = "industrybrick";
-        // rates (kg/s): a bulk chute fills a 110-ton car in ~4 minutes, a grain spout in ~5; a log loader or a dock's
+        // rates (kg/s): a bulk flood loadout fills a 110-ton car in ~80 s (~4,800 tons an hour, as a real one does), a grain spout in ~5; a log loader or a dock's
         // forklifts take ~12 minutes a car; a pit ~6
         static const Def defs[] = {
-            {"Lakeport yard track 2", 0.55, "Granite quarry", K::Quarry, C::Stone, true, 458.0, 55.0f, 60.0f,
+            {"Lakeport yard track 2", 0.55, "Granite quarry", K::Quarry, C::Stone, true, 1220.0, 55.0f, 60.0f,
              {{"quarryloadout", steel, 0.0f, false}, {"quarrypile", "quarrystone", 70.0f, true}, {"quarryhouse", conc, 43.0f, true}}},
             {"Summit siding", 0.45, "Summit concrete plant", K::ConcretePlant, C::Stone, false, 300.0, 42.0f, 40.0f,
              {{"plantshed", steel, 0.0f, false}, {"plantsilos", silo, 40.0f, true}}},
@@ -5323,7 +5458,7 @@ namespace IronHorizon
             {"Timber Ridge siding", 0.65, "Timber Ridge sawmill", K::Sawmill, C::Lumber, true, 120.0, 45.0f, 75.0f,
              {{"loadingdock", conc, 0.0f, false}, {"dockcanopy", steel, 0.0f, false}, {"millshed", siding, 36.0f, true},
               {"lumberstacks", "lumberwood", 57.0f, true}, {"teepeeburner", siding, 62.0f, true}}},
-            {"Granite Gap siding", 0.93, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 458.0, 50.0f, 70.0f,
+            {"Granite Gap siding", 0.93, "Granite Gap coal mine", K::CoalMine, C::Coal, true, 1220.0, 50.0f, 70.0f,
              {{"coaltipple", steel, 0.0f, false}, {"minehead", steel, 57.0f, true}, {"minehouse", siding, 76.0f, true},
               {"coalpile", "coalpile", 40.0f, true}}},
             {"Fourmile siding", 0.5, "Fourmile power plant", K::PowerPlant, C::Coal, false, 300.0, 70.0f, 85.0f,
@@ -5373,6 +5508,7 @@ namespace IronHorizon
             const AZ::Vector3 out = spec.offset < 0 ? -left : left;
             const AZ::Vector3 along = out.Cross(AZ::Vector3::CreateAxisZ());   // so the model's +y (Z x along) is out
             const AZ::Quaternion turn = Frame(along, AZ::Vector3::CreateAxisZ());
+            site.railPoint = rail;
             const AZ::Vector3 yard = rail + out * d.yardOut;
             site.yard = AZ::Vector3(yard.GetX(), yard.GetY(), groundAt(yard.GetX(), yard.GetY(), rail.GetZ()));
             site.sim.x = yard.GetX();
@@ -5424,12 +5560,12 @@ namespace IronHorizon
                     }
                 }
             }
-            // a bulk loadout's falling load, kept out of sight till a car's under the chute
+            // a bulk loadout's telescoping spout (lowered into the car while it loads)
             if (d.ships && (d.cargo == C::Stone || d.cargo == C::Coal || d.cargo == C::IronOre))
             {
-                const char* look = d.cargo == C::Stone ? "assets/materials/quarrystone.azmaterial"
-                                 : d.cargo == C::IronOre ? "assets/materials/orepile.azmaterial" : "assets/materials/coalpile.azmaterial";
-                if (AZ::Entity* e = Spawn(d.plant, "assets/models/industry/chutestream/chutestream.fbx.azmodel", look))
+                site.sim.flood = true;   // loaded on the move, as real unit-train loadouts are
+                if (AZ::Entity* e = Spawn(d.plant, "assets/models/industry/chutestream/chutestream.fbx.azmodel",
+                                          "assets/materials/industrysteel.azmaterial"))
                 {
                     site.stream = e->GetId();
                     site.streamTm = AZ::Transform::CreateFromQuaternionAndTranslation(turn, AZ::Vector3(rail.GetX(), rail.GetY(), rail.GetZ()));
@@ -5534,6 +5670,44 @@ namespace IronHorizon
             }
     }
 
+    void TestLineComponent::DustFrom(int cargo, const AZ::Vector3& at, double kg, float drop, float spread)
+    {
+        using C = Sim::Cargo;
+        const Dust::Kind kind = cargo == int(C::Coal) ? Dust::Coal : cargo == int(C::IronOre) ? Dust::Ore : Dust::Stone;
+        // as handled: washed coal about 6% water, crushed granite about 1.5%, ore about 4%; rain soaks a load
+        const float dry = kind == Dust::Coal ? 6.0f : kind == Dust::Ore ? 4.0f : 1.5f;
+        const float moisture = dry + 10.0f * m_sky.Wetness() + 8.0f * m_sky.Rain();
+        m_dust.Drop(kind, at, kg / 1000.0, drop, spread, m_sky.Wind(), moisture);
+    }
+
+    void TestLineComponent::FeedCarLoad(size_t site, int car, int cargo, double kg)
+    {
+        using C = Sim::Cargo;
+        if (car < 0) return;
+        const Sim::Material mat = cargo == int(C::Coal) ? Sim::Material::Coal
+                                : cargo == int(C::IronOre) ? Sim::Material::Ore : Sim::Material::Gravel;
+        CarLoad* load = nullptr;
+        for (auto& cl : m_carLoads)
+            if (cl->car == car && cl->site == int(site) && cl->material == int(mat)) load = cl.get();
+        if (!load)
+        {
+            // a new car under the chute; the two before it keep their real loads till they're well away
+            while (m_carLoads.size() >= 3) m_carLoads.erase(m_carLoads.begin());
+            m_carLoads.push_back(AZStd::make_unique<CarLoad>());
+            load = m_carLoads.back().get();
+            load->car = car;
+            load->site = int(site);
+            load->material = int(mat);
+            // as loaded, not packed: coal ~53 lb/cu ft, crushed stone ~100, ore ~145
+            load->density = mat == Sim::Material::Coal ? 850.0 : mat == Sim::Material::Ore ? 2300.0 : 1600.0;
+        }
+        load->owed += kg / load->density;
+        load->fed = m_time;
+        load->chute = m_industries[site].streamTm.GetTranslation();
+        const AZ::Vector3 mouth = load->chute + AZ::Vector3(0, 0, 6.3f - 2.25f * m_industries[site].chuteLow);
+        DustFrom(cargo, mouth, kg, 0.6f, 2.1f);
+    }
+
     void TestLineComponent::SyncPilePatches(float dt)
     {
         if (m_pilePatches.empty() || !m_towns) return;
@@ -5585,6 +5759,9 @@ namespace IronHorizon
                     const int jitter = (p.pours++ % 3) - 1;
                     gr.Pour(int(mid) + jitter, int(mid) - jitter, mat, v, false);
                     p.volume += v;
+                    // the stacker's drop onto the peak (its conveyor head a few metres over the pile)
+                    DustFrom(site.sim.cargo, p.patch->Corner() + AZ::Vector3(float(mid * cell), float(mid * cell),
+                        float(gr.Surface(int(mid), int(mid)))), v * density, 5.0f, 2.0f);
                     p.patch->Changed();
                 }
                 else if (target < p.volume - 2.0)
@@ -5613,6 +5790,8 @@ namespace IronHorizon
                         if (top < 0.35) break;   // nothing left to dig
                         const double kg = gr.Dig(fi, fj, AZ::GetMax(0.3, (top - 0.9) / cell), 1.8 / cell, false);
                         p.volume -= kg / density;
+                        // the bucket's load tipped into the reclaim hopper
+                        DustFrom(site.sim.cargo, p.patch->Corner() + AZ::Vector3(float(fi * cell), float(fj * cell), 0.3f), kg, 1.5f, 2.0f);
                         p.patch->Changed();
                     }
                 }
