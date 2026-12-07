@@ -3,12 +3,12 @@
     "materialTypeVersion": 5,
     "propertyValues": {
         "baseColor.color": [
-            0.6,
-            0.58,
-            0.54,
+            1.0,
+            1.0,
+            1.0,
             1.0
         ],
-        "baseColor.textureMap": "../Textures/dust_puffs.png",
+        "baseColor.textureMap": "../Textures/dust_stone.png",
         "roughness.factor": 1.0,
         "metallic.factor": 0.0,
         "specularF0.factor": 0.0,

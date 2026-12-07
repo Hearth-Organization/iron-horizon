@@ -5258,11 +5258,19 @@ namespace IronHorizon
             }
             if (m_spotHeld && !stopped) return stopHere(0.6);   // let it settle before creeping on
             m_spotHeld = false;
-            m_driverStatus = AZStd::string::format("Spotting the next car, %.0f ft", std::fabs(left) * 3.281);
-            // a slow creep, easing in to stop with the car's middle at the spot
-            const double want = AZ::GetMin(6.0 / Mph, std::sqrt(2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));   // up to 6 mph, easing in to the spot
-            if (std::fabs(left) < 1.0 && !stopped) return stopHere(0.6);
-            if (std::fabs(left) < 15.0)
+            // a flood loadout: brought up at no more than a walk, slowing to the half-mile-an-hour creep by the time the
+            // first car's end reaches the spout (a heavy train on a grade can't shed speed in a few yards)
+            const bool floodSite = site.sim.flood && site.sim.ships;
+            const double reachF = 8.0, creepF = 0.5 / Mph;
+            m_driverStatus = floodSite
+                ? AZStd::string::format("Bringing the cars up to the loadout, %.0f ft", AZ::GetMax(0.0, std::fabs(left) - reachF) * 3.281)
+                : AZStd::string::format("Spotting the next car, %.0f ft", std::fabs(left) * 3.281);
+            // a slow creep, easing in to stop with the car's middle at the spot (or to the creep at a flood loadout)
+            const double want = floodSite
+                ? AZ::GetMin(6.0 / Mph, std::sqrt(creepF * creepF + 2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - reachF - 1.0)))
+                : AZ::GetMin(6.0 / Mph, std::sqrt(2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));   // up to 6 mph, easing in to the spot
+            if (!floodSite && std::fabs(left) < 1.0 && !stopped) return stopHere(0.6);
+            if (!floodSite && std::fabs(left) < 15.0)
             {
                 // the last few yards, as an engineer spots a car: train brakes off (the air is too slow for inches), the
                 // throttle worked a notch at a time against the grade and the engine's own brake to check it
@@ -5280,7 +5288,7 @@ namespace IronHorizon
             m_spotPower = 1.0;
             // on a grade the train runs on by itself: brake if it's rolling the wrong way or faster than the creep
             const double signedWant = left > 0 ? want : -want;
-            if ((v * signedWant < 0.0 && std::fabs(v) > 0.5) || std::fabs(v) > want + 0.8) return stopHere(0.6);
+            if ((v * signedWant < 0.0 && std::fabs(v) > 0.5) || std::fabs(v) > want + (floodSite ? 0.25 : 0.8)) return stopHere(0.6);
             Sim::Controls creep = m_easy.Drive(*m_train, signedWant, 0.0, dt);
             // from a stand on a grade it needs power at once (the train rolls back while the notches come up one by one)
             if (std::fabs(v) < want * 0.5 && std::fabs(left) > 3.0 && !m_train->Steam()) creep.throttle = AZStd::max(creep.throttle, 3);
