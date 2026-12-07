@@ -585,7 +585,9 @@ namespace IronHorizon
     void Dust::Exhaust(const AZ::Vector3& at, const AZ::Vector3& vel, float jet, double steam, double gas, double soot,
                        float airC, float rh)
     {
-        if (m_puffs.size() >= MaxPuffs || steam + gas <= 0) return;
+        if (m_puffs.size() >= MaxPuffs || !(steam + gas > 0) || !std::isfinite(steam + gas + soot) || !std::isfinite(jet) ||
+            !std::isfinite(at.GetX() + at.GetY() + at.GetZ()) || !std::isfinite(vel.GetX() + vel.GetY() + vel.GetZ()))
+            return;
         Puff p;
         p.exhaust = true;
         p.kind = Steam;
@@ -658,7 +660,9 @@ namespace IronHorizon
                 p.p += p.v * dt;
                 const float area = 3.14159f * p.r * p.r;
                 const float thick = (WaterSigma * p.liquid + SootSigma * p.soot) / area;
-                if (p.age > p.life || (p.age > 1.5f && thick < 0.003f))
+                const bool bad = !std::isfinite(p.p.GetX()) || !std::isfinite(p.p.GetY()) || !std::isfinite(p.p.GetZ()) ||
+                                 !std::isfinite(p.r) || !std::isfinite(thick);
+                if (bad || p.age > p.life || (p.age > 1.5f && thick < 0.003f))
                 {
                     p = m_puffs.back();
                     m_puffs.pop_back();
@@ -675,7 +679,8 @@ namespace IronHorizon
             // more in a wind)
             const float K = 0.25f + 0.08f * wind.GetLength();
             p.r = AZ::GetMax(p.r, std::sqrt(0.12f + 2.0f * K * p.age));
-            const bool landed = p.p.GetZ() < AZ::GetMax(ground, p.floor) && p.settle > 0.05f;
+            const bool landed = (p.p.GetZ() < AZ::GetMax(ground, p.floor) && p.settle > 0.05f) || !std::isfinite(p.p.GetZ()) ||
+                                !std::isfinite(p.p.GetX()) || !std::isfinite(p.r);
             const float thick = p.sigma * p.mass / (3.14159f * p.r * p.r);
             if (p.age > p.life || landed || (p.age > 2.0f && thick < 0.004f))
             {
@@ -696,10 +701,13 @@ namespace IronHorizon
         // far to near, so the blended puffs lie over each other as they should
         AZStd::vector<uint32_t> order;
         order.reserve(m_puffs.size());
+        AZStd::vector<float> away(m_puffs.size(), 0.0f);
         for (uint32_t k = 0; k < m_puffs.size(); ++k)
-            if ((m_puffs[k].p - camera).GetLengthSq() < 1500.0f * 1500.0f) order.push_back(k);
-        AZStd::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b)
-            { return (m_puffs[a].p - camera).GetLengthSq() > (m_puffs[b].p - camera).GetLengthSq(); });
+        {
+            away[k] = (m_puffs[k].p - camera).GetLengthSq();
+            if (std::isfinite(away[k]) && away[k] < 1500.0f * 1500.0f) order.push_back(k);   // (never a NaN into the sort)
+        }
+        AZStd::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return away[a] > away[b]; });
         for (int kind = 0; kind < Kinds; ++kind)
         {
             GroundPatch::MeshData mesh;

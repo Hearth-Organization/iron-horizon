@@ -653,6 +653,11 @@ namespace IronHorizon
                 }
                 AZ_Printf("IronHorizon", "ih_industry: %zu sites, %zu plants, $%.0f earned", m_industries.size(), w.plants.size(), w.money);
             }
+            else if (args.size() >= 3 && args[1] == "exhaust")
+            {
+                m_exhaustOn = std::atoi(args[2].c_str()) != 0;   // a test: the steam engines' exhaust on or off
+                AZ_Printf("IronHorizon", "ih_industry: steam exhaust %s (%zu puffs in the air)", m_exhaustOn ? "on" : "off", m_dust.Count());
+            }
             else if (args.size() >= 3 && args[1] == "dust")
             {
                 // a test: as if this many tons were dropped this far at the site's chute or pit, a ton a frame
@@ -5727,7 +5732,7 @@ namespace IronHorizon
         // hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-dust and the plan there.
         const int beats = m_sound.TakeBeats();
         const Sim::SteamEngine* steam = m_train ? m_train->Steam() : nullptr;
-        if (!steam || m_stacks.empty()) { m_exhaustSteam = m_exhaustCoal = 0; return; }
+        if (!steam || m_stacks.empty() || !m_exhaustOn) { m_exhaustSteam = m_exhaustCoal = 0; return; }
         // what's gone up since the last puff: the cylinders' steam, the coal burned for it (about 7 kg of steam a kg of
         // coal), and the blower and the fire's idling when standing (about 0.08 kg of steam and 0.03 kg of coal a second)
         const double use = steam->SteamUse();

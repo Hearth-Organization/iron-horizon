@@ -102,6 +102,7 @@ namespace IronHorizon
         AZStd::vector<StackNow> m_stacks;
         double m_exhaustSteam = 0, m_exhaustCoal = 0, m_sinceExhaust = 0;
         void EmitExhaust(float dt);
+        bool m_exhaustOn = true;   // ih_industry exhaust <0|1> (a test)
         enum class View { Cab, Chase, Lineside, Ground, Count };   // Ground: the real-ground test patch
         enum class Power { Diesel, Steam, Content };
         bool SpawnContent(const Sim::Train::Car& car, CarView& view);
