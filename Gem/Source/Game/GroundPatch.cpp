@@ -35,6 +35,8 @@ namespace IronHorizon
             case Sim::Material::Dirt: return c.water > 0.35f ? 8 : 2;
             case Sim::Material::Sand: return c.water > 0.2f ? 9 : 3;
             case Sim::Material::Mud: return 4;
+            case Sim::Material::Coal: return 11;
+            case Sim::Material::Ore: return 12;
             default:   // snow: slush when wet, icy grey when packed hard
                 return c.water > 0.4f ? 7 : (c.density > 330.0f ? 6 : 5);
             }
@@ -45,7 +47,7 @@ namespace IronHorizon
             "assets/materials/groundmud.azmaterial", "assets/materials/terrainsnow.azmaterial",
             "assets/materials/terrainsnowpacked.azmaterial", "assets/materials/terrainslush.azmaterial",
             "assets/materials/grounddirtwet.azmaterial", "assets/materials/groundsandwet.azmaterial",
-            "assets/materials/lakewater.azmaterial"};
+            "assets/materials/lakewater.azmaterial", "assets/materials/coalpile.azmaterial", "assets/materials/orepile.azmaterial"};
         constexpr int WaterKind = 10;
 
         AZ::Data::AssetId FindAsset(const char* path)
@@ -109,10 +111,11 @@ namespace IronHorizon
         }
     }
 
-    GroundPatch::GroundPatch(const AZ::Vector3& corner, int nx, int ny, int nz, double cell)
+    GroundPatch::GroundPatch(const AZ::Vector3& corner, int nx, int ny, int nz, double cell, bool mountain)
         : m_corner(corner)
         , m_ground(nx, ny, nz, cell)
     {
+        if (!mountain) return;   // a yard's: empty till its pile is poured
         // A slice of mountain ground: bedrock, then undisturbed dirt, a skin of snow on top.
         m_ground.FillTo(1.0, Sim::Material::Bedrock);
         for (int j = 0; j < ny; ++j)

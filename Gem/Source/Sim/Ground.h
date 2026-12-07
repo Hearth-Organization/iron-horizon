@@ -10,7 +10,7 @@
 
 namespace IronHorizon::Sim
 {
-    enum class Material : std::uint8_t { Air, Bedrock, Rock, Gravel, Dirt, Sand, Mud, Snow, Count };
+    enum class Material : std::uint8_t { Air, Bedrock, Rock, Gravel, Dirt, Sand, Mud, Snow, Coal, Ore, Count };   // coal and ore: the yards' piles (Dec 7)
 
     struct MaterialInfo
     {

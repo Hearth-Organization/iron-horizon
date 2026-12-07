@@ -21,6 +21,8 @@ namespace IronHorizon::Sim
             {"sand",      1600.0,   34.0, 40.0, 15.0,     0.0, false, 1750.0},
             {"mud",       1800.0,   12.0, 12.0,  6.0,   800.0, false, 1900.0},
             {"snow",       100.0,   38.0, 30.0, 10.0,   300.0, false,  600.0},
+            {"coal",       850.0,   38.0, 40.0, 30.0,     0.0, false, 1000.0},   // run-of-mine bituminous, as piled
+            {"ore",       2300.0,   36.0, 38.0, 30.0,     0.0, false, 2500.0},   // crushed iron ore
         };
 
         double GroundLerp(double a, double b, double t) { return a + (b - a) * t; }

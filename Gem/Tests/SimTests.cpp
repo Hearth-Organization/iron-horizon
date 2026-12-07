@@ -599,7 +599,9 @@ int main()
                                  Pile{Material::Gravel, 37, 43, "gravel piles at about 40 deg"},
                                  Pile{Material::Snow, 34, 42, "fresh snow piles at about 38 deg"},
                                  Pile{Material::Dirt, 33, 45, "dumped dirt piles at 35 to 45 deg"},
-                                 Pile{Material::Mud, 6, 16, "mud slumps flat, about 12 deg"}})
+                                 Pile{Material::Mud, 6, 16, "mud slumps flat, about 12 deg"},
+                                 Pile{Material::Coal, 35, 41, "dumped coal piles at about 38 deg (the yards' piles)"},
+                                 Pile{Material::Ore, 33, 39, "crushed ore piles at about 36 deg"}})
         {
             Ground g(41, 41, 40, 0.1);
             g.FillTo(0.3, Material::Bedrock);

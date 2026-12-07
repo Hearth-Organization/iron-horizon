@@ -17,7 +17,8 @@ namespace IronHorizon
     {
     public:
         // corner: the block's lowest south-west corner in the world
-        GroundPatch(const AZ::Vector3& corner, int nx, int ny, int nz, double cell);
+        // (mountain: a slice of mountain ground to start; false: empty, for a yard's pile poured on the ground)
+        GroundPatch(const AZ::Vector3& corner, int nx, int ny, int nz, double cell, bool mountain = true);
         ~GroundPatch();
         GroundPatch(const GroundPatch&) = delete;
         GroundPatch& operator=(const GroundPatch&) = delete;
@@ -43,7 +44,8 @@ namespace IronHorizon
 
         // one mesh each: rock (and bedrock), gravel, dirt, sand, mud, snow, packed snow, slush, wet dirt, wet sand,
         // and the water standing or running on it
-        static constexpr int Kinds = 11;
+        // (and coal and ore, the yards' piles)
+        static constexpr int Kinds = 13;
 
     private:
         struct MeshData

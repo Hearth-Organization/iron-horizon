@@ -161,7 +161,9 @@ namespace IronHorizon
             int plant = -1, station = -1;
             double earned = 0;              // what deliveries here have paid ($)
             // parts stood on the ground (placed again once the terrain's height is known): entity, where it stands
-            struct Grounded { AZ::EntityId id; AZ::Transform tm; float x = 0, y = 0; bool pile = false; AZ::Vector3 centre = AZ::Vector3::CreateZero(); float shown = -1.0f; };
+            struct Grounded { AZ::EntityId id; AZ::Transform tm; float x = 0, y = 0; bool pile = false; AZ::Vector3 centre = AZ::Vector3::CreateZero(); float shown = -1.0f;
+                // its size (m) and what it is, and whether it's real ground now (a GroundPatch) instead of the cone
+                float pileR = 0, pileH = 0; int pileMat = 0; bool ground = false; };
             AZStd::vector<Grounded> grounded;
             AZ::EntityId stream;            // the load pouring from the chute (bulk loadouts), shown while a car fills
             AZ::Transform streamTm = AZ::Transform::CreateIdentity();
@@ -170,6 +172,25 @@ namespace IronHorizon
         };
         void LinkIndustries();
         void ShowPiles();   // the yards' piles grow and shrink with what the plant has on hand
+        // The yards' piles as real ground (Dec 7, the owner: "We have fully moldable terrains, might as well have the
+        // train cars be able to be live loaded with them"): each pile is a block of Sim::Ground the stacker pours onto
+        // and the loader digs out of, following the plant's stock, so it slumps and slides as real coal and stone do.
+        struct PilePatch
+        {
+            size_t site = 0, grounded = 0;
+            AZStd::unique_ptr<GroundPatch> patch;
+            int material = 0;                      // Sim::Material
+            float radius = 0, height = 0;          // the full pile (m)
+            AZ::Vector3 centre;                    // world, on the patch's floor
+            AZ::Vector2 toRail;                    // the way to the track (the loader's side)
+            double volume = 0, maxVolume = 0;      // m^3 in it now, and in a full pile
+            float due = 0;
+            bool built = false;
+            int pours = 0, digs = 0;
+        };
+        AZStd::vector<AZStd::unique_ptr<PilePatch>> m_pilePatches;
+        void BuildPilePatches();
+        void SyncPilePatches(float dt);
         AZStd::vector<IndustrySite> m_industries;
         int m_commandSite = -1, m_commandWorked = 0;   // m_commandSite -2: unloading at a town's team track
         int m_commandTown = -1;

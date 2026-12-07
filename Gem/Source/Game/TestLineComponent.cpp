@@ -4305,6 +4305,7 @@ namespace IronHorizon
         }
         m_railway->Update();
         ShowPiles();
+        SyncPilePatches(float(dt));
         StepShuttles(dt);
         PlayerAtStop();
         if (!m_townsBuilt && m_trackRender && m_trackRender->fp && m_trackQueue.empty()) { m_townsBuilt = true; BuildTowns(); }
@@ -5399,9 +5400,12 @@ namespace IronHorizon
                         IndustrySite::Grounded g{e->GetId(), tm, at.GetX(), at.GetY()};
                         // the piles (cones in Tools/make_industry.py, their middles in the model's own frame)
                         const AZStd::string m = part.model;
-                        if (m == "quarrypile") { g.pile = true; g.centre = AZ::Vector3(0.0f, 70.0f, -1.0f); }
-                        else if (m == "coalpile") { g.pile = true; g.centre = AZ::Vector3(-10.0f, 40.0f, -1.0f); }
-                        else if (m == "powercoalpile") { g.pile = true; g.centre = AZ::Vector3(-10.0f, 28.0f, -1.0f); }
+                        using M = Sim::Material;
+                        auto pile = [&g](float x, float y, float r, float h, M mat)
+                        { g.pile = true; g.centre = AZ::Vector3(x, y, -1.0f); g.pileR = r; g.pileH = h; g.pileMat = int(mat); };
+                        if (m == "quarrypile") pile(0.0f, 70.0f, 24.0f, 20.0f, M::Gravel);          // crushed stone
+                        else if (m == "coalpile") pile(-10.0f, 40.0f, 22.0f, 15.0f, M::Coal);
+                        else if (m == "powercoalpile") pile(-10.0f, 28.0f, 18.0f, 12.0f, M::Coal);
                         site.grounded.push_back(g);
                     }
                 }
@@ -5466,6 +5470,136 @@ namespace IronHorizon
                 if (f.cargo != Sim::Cargo::Count) plant.stock[size_t(f.cargo)] = plant.Capacity() * 0.5;
         }
         AZ_Printf("IronHorizon", "Industries: %zu plants in the economy", w.plants.size());
+        BuildPilePatches();
+    }
+
+    void TestLineComponent::BuildPilePatches()
+    {
+        if (!m_pilePatches.empty()) return;
+        auto height = [](float x, float y, float fallback)
+        {
+            bool exists = false;
+            float h = fallback;
+            AzFramework::Terrain::TerrainDataRequestBus::BroadcastResult(h, &AzFramework::Terrain::TerrainDataRequests::GetHeightFromFloats,
+                x, y, AzFramework::Terrain::TerrainDataRequests::Sampler::BILINEAR, &exists);
+            return exists ? h : fallback;
+        };
+        for (size_t i = 0; i < m_industries.size(); ++i)
+            for (size_t n = 0; n < m_industries[i].grounded.size(); ++n)
+            {
+                IndustrySite::Grounded& g = m_industries[i].grounded[n];
+                if (!g.pile || g.pileR <= 0) continue;
+                const AZ::Vector3 mid = g.tm.TransformPoint(AZ::Vector3(g.centre.GetX(), g.centre.GetY(), 0.0f));
+                // the floor: the lowest ground under the pile, so it never floats (its foot just goes into the higher side)
+                float floor = height(mid.GetX(), mid.GetY(), mid.GetZ());
+                for (int a = 0; a < 12; ++a)
+                {
+                    const float ang = float(a) * 0.5236f, rr = g.pileR * 0.85f;
+                    floor = AZ::GetMin(floor, height(mid.GetX() + std::cos(ang) * rr, mid.GetY() + std::sin(ang) * rr, floor));
+                }
+                floor -= 0.3f;
+                const double cell = 1.0;   // 3.3 ft: fine enough for a pile 150 ft across, light enough to settle each frame
+                const int size = int(2.3 * g.pileR / cell) + 2, nz = int(g.pileH * 1.15 / cell) + 3;
+                auto pp = AZStd::make_unique<PilePatch>();
+                pp->site = i;
+                pp->grounded = n;
+                pp->material = g.pileMat;
+                pp->radius = g.pileR;
+                pp->height = g.pileH;
+                pp->centre = AZ::Vector3(mid.GetX(), mid.GetY(), floor);
+                const AZ::Vector3 rail = g.tm.GetTranslation() - mid;
+                pp->toRail = AZ::Vector2(rail.GetX(), rail.GetY()).GetNormalizedSafe();
+                pp->maxVolume = 3.14159265 * g.pileR * g.pileR * g.pileH / 3.0;
+                const float half = float(size * cell) * 0.5f;
+                pp->patch = AZStd::make_unique<GroundPatch>(AZ::Vector3(mid.GetX() - half, mid.GetY() - half, floor), size, size, nz, cell, false);
+                // the cone goes; the real pile takes its place
+                g.ground = true;
+                AZ::TransformBus::Event(g.id, &AZ::TransformBus::Events::SetWorldTM,
+                    AZ::Transform::CreateTranslation(g.tm.GetTranslation() - AZ::Vector3(0, 0, 300.0f)));
+                AZ_Printf("IronHorizon", "Pile %s: real ground %dx%dx%d at %.0f %.0f", m_industries[i].plantName.c_str(), size, size, nz,
+                    mid.GetX(), mid.GetY());
+                m_pilePatches.push_back(AZStd::move(pp));
+            }
+    }
+
+    void TestLineComponent::SyncPilePatches(float dt)
+    {
+        if (m_pilePatches.empty() || !m_towns) return;
+        const Sim::World& w = m_towns->World();
+        for (auto& ptr : m_pilePatches)
+        {
+            PilePatch& p = *ptr;
+            Sim::Ground& gr = p.patch->Ground();
+            const double cell = gr.CellSize();
+            const Sim::Material mat = Sim::Material(p.material);
+            const double density = Sim::Info(mat).density;
+            p.due -= dt;
+            const IndustrySite& site = m_industries[p.site];
+            if (p.due <= 0 && site.plant >= 0 && site.sim.cargo >= 0)
+            {
+                p.due = 0.5f;
+                const Sim::Plant& plant = w.plants[size_t(site.plant)];
+                const double share = AZ::GetClamp(plant.stock[size_t(site.sim.cargo)] / AZ::GetMax(1.0, plant.Capacity()), 0.0, 0.92);
+                const double target = share * p.maxVolume;
+                const double mid = gr.NX() * 0.5;   // the pile's middle, in cells
+                if (!p.built)
+                {
+                    // the pile the plant starts with, laid straight in as a cone at its angle of repose
+                    const double s = std::cbrt(AZ::GetMax(share, 0.001));
+                    const double R = p.radius * s, H = p.height * s;
+                    for (int j = 0; j < gr.NY(); ++j)
+                        for (int i = 0; i < gr.NX(); ++i)
+                        {
+                            const double d = std::hypot((i + 0.5 - mid) * cell, (j + 0.5 - mid) * cell);
+                            const double top = d < R ? H * (1.0 - d / R) + 0.3 : 0.0;   // (0.3: the foot below the floor's lip)
+                            const int full = int(top / cell);
+                            if (full > 0) gr.FillBox(i, i, j, j, 0, AZ::GetMin(full, gr.NZ()) - 1, mat);
+                            const double part = top / cell - full;
+                            if (part > 0.02 && full < gr.NZ())
+                            {
+                                Sim::Cell& c = gr.At(i, j, full);
+                                c = Sim::Cell{mat, float(part), 0.0f, float(density), 1.0f};
+                            }
+                            p.volume += top * cell * cell;
+                        }
+                    p.built = true;
+                    p.patch->Changed();
+                }
+                else if (target > p.volume + 2.0)
+                {
+                    // the stacker drops it on the peak; it runs down the sides
+                    const double v = AZ::GetMin(target - p.volume, 10.0);
+                    const int jitter = (p.pours++ % 3) - 1;
+                    gr.Pour(int(mid) + jitter, int(mid) - jitter, mat, v, false);
+                    p.volume += v;
+                    p.patch->Changed();
+                }
+                else if (target < p.volume - 2.0)
+                {
+                    // the loader digs at the foot on the track side: walk in from there to the face, take a bucket out
+                    for (int bucket = 0; bucket < 2 && target < p.volume - 2.0; ++bucket)
+                    {
+                        double fi = mid, fj = mid, top = 0;
+                        for (double t = 0; t < mid - 1; t += 0.5)
+                        {
+                            const double i = mid + p.toRail.GetX() * t, j = mid + p.toRail.GetY() * t;
+                            const double h = gr.Surface(int(i), int(j));
+                            if (h < 1.0) break;
+                            fi = i; fj = j; top = h;
+                        }
+                        if (top < 1.0) break;   // nothing left to dig
+                        // a bit to the side each time, so the face is worked across, not in one hole
+                        const double side = ((p.digs++ % 5) - 2) * 1.2;
+                        const double si = fi - p.toRail.GetY() * side, sj = fj + p.toRail.GetX() * side;
+                        const double kg = gr.Dig(si, sj, AZ::GetMax(0.5, AZ::GetMin(top, 2.5) / cell - 0.5), 1.8 / cell, false);
+                        p.volume -= kg / density;
+                        p.patch->Changed();
+                    }
+                }
+            }
+            p.patch->Step(2);
+            p.patch->Update(dt);
+        }
     }
 
 
@@ -5482,7 +5616,7 @@ namespace IronHorizon
             const float share = AZ::GetClamp(float(plant.stock[size_t(site.sim.cargo)] / AZ::GetMax(1.0, plant.Capacity())), 0.0f, 1.0f);
             for (IndustrySite::Grounded& g : site.grounded)
             {
-                if (!g.pile) continue;
+                if (!g.pile || g.ground) continue;   // (real ground piles follow the stock themselves: SyncPilePatches)
                 const float s = AZ::GetMax(0.12f, std::cbrt(AZ::GetMax(share, 0.002f)) * 1.15f);
                 if (std::fabs(s - g.shown) < 0.01f) continue;
                 g.shown = s;
