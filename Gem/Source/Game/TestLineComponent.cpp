@@ -659,9 +659,10 @@ namespace IronHorizon
                 IndustrySite& site = m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))];
                 m_dustTest = float(std::atof(args[2].c_str()));
                 m_dustTestDrop = args.size() > 3 ? float(std::atof(args[3].c_str())) : 0.6f;
+                m_dustTestMoisture = args.size() > 4 ? float(std::atof(args[4].c_str())) : -1.0f;
                 m_dustTestSite = int(&site - m_industries.data());
-                AZ_Printf("IronHorizon", "ih_industry: %.0f tons dropping %.1f m at %s (wind %.1f m/s); %zu puffs, %.2f kg in the air",
-                    m_dustTest, m_dustTestDrop, site.plantName.c_str(), m_sky.Wind(), m_dust.Count(), m_dust.Airborne());
+                AZ_Printf("IronHorizon", "ih_industry: %.0f tons dropping %.1f m at %s (wind %.1f m/s, ground wetness %.2f, rain %.2f); %zu puffs, %.3f kg in the air",
+                    m_dustTest, m_dustTestDrop, site.plantName.c_str(), m_sky.Wind(), m_sky.Wetness(), m_sky.Rain(), m_dust.Count(), m_dust.Airborne());
             }
             else if (args.size() >= 3 && args[1] == "stock" && m_industries[size_t(AZ::GetClamp(int(value), 0, int(m_industries.size()) - 1))].sim.cargo >= 0)
             {
@@ -4617,6 +4618,8 @@ namespace IronHorizon
                     const double t = AZ::GetMin(double(m_dustTest), 1.0 * sdt * 60.0);
                     m_dustTest -= float(t);
                     DustFrom(site.sim.cargo, site.railPoint + AZ::Vector3(0, 0, 4.0f), t * 1000.0, m_dustTestDrop, 2.1f);
+                    if (m_dustTest <= 0.0f)
+                        AZ_Printf("IronHorizon", "ih_industry: dust test dropped; %zu puffs, %.3f kg in the air", m_dust.Count(), m_dust.Airborne());
                 }
                 // the dust from loadouts, piles and pits
                 m_dust.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f), -1.0e9f);
@@ -5675,7 +5678,8 @@ namespace IronHorizon
         const Dust::Kind kind = cargo == int(C::Coal) ? Dust::Coal : cargo == int(C::IronOre) ? Dust::Ore : Dust::Stone;
         // as handled: washed coal about 6% water, crushed granite about 1.5%, ore about 4%; rain soaks a load
         const float dry = kind == Dust::Coal ? 6.0f : kind == Dust::Ore ? 4.0f : 1.5f;
-        const float moisture = dry + 10.0f * m_sky.Wetness() + 8.0f * m_sky.Rain();
+        float moisture = dry + 10.0f * m_sky.Wetness() + 8.0f * m_sky.Rain();
+        if (m_dustTest > 0.0f && m_dustTestMoisture >= 0.0f) moisture = m_dustTestMoisture;
         m_dust.Drop(kind, at, kg / 1000.0, drop, spread, m_sky.Wind(), moisture);
     }
 

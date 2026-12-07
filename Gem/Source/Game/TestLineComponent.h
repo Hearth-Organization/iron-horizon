@@ -209,7 +209,7 @@ namespace IronHorizon
         AZStd::vector<AZStd::unique_ptr<CarLoad>> m_carLoads;   // the car under the chute and the last two filled
         void FeedCarLoad(size_t site, int car, int cargo, double kg);
         Dust m_dust;
-        float m_dustTest = 0, m_dustTestDrop = 0.6f;   // ih_industry <n> dust: tons still to drop, and how far
+        float m_dustTest = 0, m_dustTestDrop = 0.6f, m_dustTestMoisture = -1.0f;   // ih_industry <n> dust: tons still to drop, and how far
         int m_dustTestSite = -1;   // the dust bulk loading, piles and pits put in the air (Dust.h)
         // what's dropped somewhere: its dust, by the weather (the wind, and the load's wetness: rain soaks it)
         void DustFrom(int cargo, const AZ::Vector3& at, double kg, float drop, float spread);
