@@ -15,6 +15,7 @@
 // Drawn as soft lit puffs (camera-facing, a 4 x 4 set of puff pictures by how much light they stop on average:
 // Tools/make_dust.py, so what's drawn blocks the light the dust really would), one
 // mesh for each kind, rebuilt a dozen times a second. Built inside GroundPatch.cpp (its mesh helpers) till a reconfigure.
+#include <AzCore/std/smart_ptr/shared_ptr.h>
 #include <AzCore/Asset/AssetCommon.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Math/Vector3.h>
@@ -65,6 +66,9 @@ namespace IronHorizon
         AZ::EntityId m_entities[Kinds];
         AZ::EntityId m_back[Kinds];             // the next mesh, shown once loaded
         AZ::Data::AssetId m_pending[Kinds];
+        // each kind's one model, made once, its buffers refilled each redraw (GroundPatch.cpp)
+        struct Live;
+        AZStd::shared_ptr<Live> m_live;
         float m_sinceDraw = 1.0f;
         float m_carry[Kinds] = {};
         unsigned m_seed = 0x9e3779b9u;

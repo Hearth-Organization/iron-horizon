@@ -33,6 +33,7 @@ namespace IronHorizon
         void Step(int passes);
         // Rebuilds the meshes when the ground has moved (no more than a few times a second while it's moving).
         void Update(float dt);
+        static int Uploads();   // meshes uploaded so far, all patches (ih_spikes)
         void Changed() { m_dirty = true; m_resting = false; }
         //! The weather on the patch (Dec 4): rain falls on it (m/s), runs over it, soaks in and carries the ground
         //! away (Sim::Ground's water and erosion), a few steps a second

@@ -1,5 +1,6 @@
 #include "GroundPatch.h"
 
+#include <Atom/RPI.Public/Buffer/Buffer.h>
 #include <Atom/RPI.Public/Model/Model.h>
 #include <Atom/RPI.Reflect/Buffer/BufferAssetCreator.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
@@ -377,8 +378,12 @@ namespace IronHorizon
         m_dirty = false;
     }
 
+    namespace { int s_uploads = 0; }
+    int GroundPatch::Uploads() { return s_uploads; }
+
     void GroundPatch::Upload(int kind, const MeshData& mesh)
     {
+        ++s_uploads;
         AZ::EntityId& id = m_entities[kind];
         if (mesh.indices.empty())
         {
@@ -766,8 +771,17 @@ namespace IronHorizon
         }
     }
 
+    struct Dust::Live
+    {
+        bool made = false;
+        AZ::Data::Asset<AZ::RPI::BufferAsset> assets[5];
+        AZ::Data::Instance<AZ::RPI::Buffer> buffers[5];
+        uint32_t lastVerts = 0;
+    };
+
     void Dust::Draw(const AZ::Vector3& camera, float dt)
     {
+        if (!m_live) m_live = AZStd::shared_ptr<Live>(new Live[Kinds], [](Live* p) { delete[] p; });
         for (int kind = 0; kind < Kinds; ++kind) Settle(m_entities[kind], m_back[kind], m_pending[kind]);
         m_sinceDraw += dt;
         if (m_sinceDraw < 1.0f / 12.0f) return;
@@ -834,55 +848,102 @@ namespace IronHorizon
                 }
                 mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
             }
+            // One model per kind, made once with room for every puff, its buffers filled again each time (a new model
+            // every redraw cost the renderer a material, a draw item and a buffer upload each, about 13 ms a frame with
+            // the steam going, and a frame of nothing while it loaded). The puffs not in use this time are folded to a
+            // point (they draw nothing). Its bounds are the whole world, so it's never culled away.
             AZ::EntityId& id = m_entities[kind];
-            if (mesh.indices.empty())
+            Live& live = m_live.get()[kind];
+            const uint32_t quads = AZ::GetMin(uint32_t(mesh.indices.size() / 6), uint32_t(MaxPuffs));
+            if (quads == 0)
             {
                 Show(id, false);
-                Show(m_back[kind], false);
-                m_pending[kind] = AZ::Data::AssetId();
                 continue;
             }
-            if (!id.IsValid()) id = MakeMeshEntity("Dust", AZ::Transform::CreateIdentity(), FindAsset(DustMaterial[kind]));
-            if (!m_back[kind].IsValid()) m_back[kind] = MakeMeshEntity("Dust", AZ::Transform::CreateIdentity(), FindAsset(DustMaterial[kind]));
-            if (!id.IsValid() || !m_back[kind].IsValid()) continue;
-            const uint32_t verts = uint32_t(mesh.positions.size() / 3), count = uint32_t(mesh.indices.size());
-            const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
-            AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
-                azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
-            AZ::RPI::ModelLodAssetCreator lodCreator;
-            lodCreator.Begin(lodId);
-            lodCreator.BeginMesh();
-            lodCreator.SetMeshAabb(box);
-            lodCreator.SetMeshMaterialSlot(0);
-            lodCreator.SetMeshIndexBuffer({MakeBuffer(mesh.indices.data(), count, sizeof(uint32_t)),
-                                           AZ::RHI::BufferViewDescriptor::CreateTyped(0, count, AZ::RHI::Format::R32_UINT)});
-            auto stream = [&](const char* semantic, const AZStd::vector<float>& data, uint32_t floats, AZ::RHI::Format format)
+            if (!id.IsValid())
             {
-                lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
-                    {MakeBuffer(data.data(), verts, floats * sizeof(float)), AZ::RHI::BufferViewDescriptor::CreateTyped(0, verts, format)});
+                id = MakeMeshEntity("Dust", AZ::Transform::CreateIdentity(), FindAsset(DustMaterial[kind]));
+                // see-through billboards: kept out of the ray-traced scene (its acceleration structure was rebuilt for
+                // them every redraw) and the reflection probes
+                AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetRayTracingEnabled, false);
+                AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetExcludeFromReflectionCubeMaps, true);
+            }
+            if (!id.IsValid()) continue;
+            const uint32_t cap = uint32_t(MaxPuffs), capVerts = cap * 4;
+            if (!live.made)
+            {
+                AZStd::vector<uint32_t> indices(cap * 6);
+                for (uint32_t q = 0; q < cap; ++q)
+                {
+                    const uint32_t b = q * 4;
+                    const uint32_t six[6] = {b, b + 1, b + 2, b, b + 2, b + 3};
+                    for (int k = 0; k < 6; ++k) indices[q * 6 + k] = six[k];
+                }
+                AZStd::vector<float> zeros(capVerts * 4, 0.0f);
+                const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
+                AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
+                    azrtti_typeid<AZ::RPI::ModelLodAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+                AZ::RPI::ModelLodAssetCreator lodCreator;
+                lodCreator.Begin(lodId);
+                lodCreator.BeginMesh();
+                const AZ::Aabb world = AZ::Aabb::CreateFromMinMax(AZ::Vector3(-40000.0f, -40000.0f, -2000.0f), AZ::Vector3(40000.0f, 40000.0f, 6000.0f));
+                lodCreator.SetMeshAabb(world);
+                lodCreator.SetMeshMaterialSlot(0);
+                lodCreator.SetMeshIndexBuffer({MakeBuffer(indices.data(), cap * 6, sizeof(uint32_t)),
+                                               AZ::RHI::BufferViewDescriptor::CreateTyped(0, cap * 6, AZ::RHI::Format::R32_UINT)});
+                auto stream = [&](const char* semantic, uint32_t floats, AZ::RHI::Format format, AZ::Data::Asset<AZ::RPI::BufferAsset>& keep)
+                {
+                    keep = MakeBuffer(zeros.data(), capVerts, floats * sizeof(float));
+                    lodCreator.AddMeshStreamBuffer(AZ::RHI::ShaderSemantic(AZ::Name(semantic)), AZ::Name(),
+                        {keep, AZ::RHI::BufferViewDescriptor::CreateTyped(0, capVerts, format)});
+                };
+                stream("POSITION", 3, AZ::RHI::Format::R32G32B32_FLOAT, live.assets[0]);
+                stream("NORMAL", 3, AZ::RHI::Format::R32G32B32_FLOAT, live.assets[1]);
+                stream("TANGENT", 4, AZ::RHI::Format::R32G32B32A32_FLOAT, live.assets[2]);
+                stream("BITANGENT", 3, AZ::RHI::Format::R32G32B32_FLOAT, live.assets[3]);
+                stream("UV", 2, AZ::RHI::Format::R32G32_FLOAT, live.assets[4]);
+                lodCreator.EndMesh();
+                lodCreator.End(lod);
+                const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
+                AZ::Data::Asset<AZ::RPI::ModelAsset> model = AZ::Data::AssetManager::Instance().CreateAsset(modelId,
+                    azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
+                AZ::RPI::ModelAssetCreator modelCreator;
+                modelCreator.Begin(modelId);
+                modelCreator.SetName(AZStd::string::format("Dust%d", kind));
+                AZ::RPI::ModelMaterialSlot slot;
+                slot.m_stableId = 0;
+                slot.m_displayName = AZ::Name("dust");
+                slot.m_defaultMaterialAsset = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(
+                    FindAsset(DustMaterial[kind]), AZ::Data::AssetLoadBehavior::PreLoad);
+                modelCreator.AddMaterialSlot(slot);
+                modelCreator.AddLodAsset(AZStd::move(lod));
+                modelCreator.End(model);
+                AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetModelAsset, model);
+                live.made = true;
+            }
+            // the buffers the model draws from (the same ones: found by their asset)
+            bool ready = true;
+            for (int b = 0; b < 5; ++b)
+            {
+                if (!live.buffers[b]) live.buffers[b] = AZ::RPI::Buffer::FindOrCreate(live.assets[b]);
+                ready = ready && live.buffers[b] != nullptr;
+            }
+            if (!ready) continue;
+            const uint32_t verts = quads * 4;
+            auto fill = [&](int b, AZStd::vector<float>& data, uint32_t floats)
+            {
+                // this time's puffs, then the ones that were drawn last time and aren't now folded away
+                const uint32_t used = AZ::GetMax(verts, live.lastVerts);
+                data.resize(size_t(used) * floats, 0.0f);
+                live.buffers[b]->UpdateData(data.data(), uint64_t(used) * floats * sizeof(float), 0);
             };
-            stream("POSITION", mesh.positions, 3, AZ::RHI::Format::R32G32B32_FLOAT);
-            stream("NORMAL", mesh.normals, 3, AZ::RHI::Format::R32G32B32_FLOAT);
-            stream("TANGENT", mesh.tangents, 4, AZ::RHI::Format::R32G32B32A32_FLOAT);
-            stream("BITANGENT", mesh.bitangents, 3, AZ::RHI::Format::R32G32B32_FLOAT);
-            stream("UV", mesh.uvs, 2, AZ::RHI::Format::R32G32_FLOAT);
-            lodCreator.EndMesh();
-            lodCreator.End(lod);
-            const AZ::Data::AssetId modelId = AZ::Uuid::CreateRandom();
-            AZ::Data::Asset<AZ::RPI::ModelAsset> model = AZ::Data::AssetManager::Instance().CreateAsset(modelId,
-                azrtti_typeid<AZ::RPI::ModelAsset>(), AZ::Data::AssetLoadBehavior::PreLoad);
-            AZ::RPI::ModelAssetCreator modelCreator;
-            modelCreator.Begin(modelId);
-            modelCreator.SetName(AZStd::string::format("Dust%d_%d", kind, m_builds));
-            AZ::RPI::ModelMaterialSlot slot;
-            slot.m_stableId = 0;
-            slot.m_displayName = AZ::Name("dust");
-            slot.m_defaultMaterialAsset = AZ::Data::AssetManager::Instance().GetAsset<AZ::RPI::MaterialAsset>(
-                FindAsset(DustMaterial[kind]), AZ::Data::AssetLoadBehavior::PreLoad);
-            modelCreator.AddMaterialSlot(slot);
-            modelCreator.AddLodAsset(AZStd::move(lod));
-            modelCreator.End(model);
-            SwapIn(m_back[kind], m_pending[kind], model);
+            fill(0, mesh.positions, 3);
+            fill(1, mesh.normals, 3);
+            fill(2, mesh.tangents, 4);
+            fill(3, mesh.bitangents, 3);
+            fill(4, mesh.uvs, 2);
+            live.lastVerts = verts;
+            Show(id, true);
         }
     }
 }

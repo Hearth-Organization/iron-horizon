@@ -269,6 +269,8 @@ namespace IronHorizon
         size_t m_frameAt = 0;
         bool m_freeze = false;    // ih_freeze: the camera held still (testing)
         float m_freezeSpin = 0;
+        float m_partLast[8] = {};   // ih_spikes: each part of the last frame, ms
+        int m_uploadsSeen = 0;
         float m_partMs[8] = {};   // ih_fps: each part of the game's own frame, ms (a running average)
         bool m_skyDirty = true;
         float m_skyWait = 0;

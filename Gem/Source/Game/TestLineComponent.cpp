@@ -4200,10 +4200,18 @@ namespace IronHorizon
         // does in a frame lands in the next one)
         {
             const AZStd::string now = m_forest ? m_forest->FrameEvents() : AZStd::string("no forest");
+            const int uploads = GroundPatch::Uploads() - m_uploadsSeen;
+            m_uploadsSeen = GroundPatch::Uploads();
+            const AZStd::string withMeshes = uploads > 0 ? AZStd::string::format("%s, %d ground meshes", now.c_str(), uploads) : now;
             if (m_spikeMs > 0.0f && deltaTime * 1000.0f > m_spikeMs)
-                AZ_Printf("IronHorizon", "spike %.0f ms: the frame before: %s; two before: %s", deltaTime * 1000.0f, m_eventsBefore.c_str(), m_eventsTwoBefore.c_str());
+            {
+                float game = 0;
+                for (float ms : m_partLast) game += ms;
+                AZ_Printf("IronHorizon", "spike %.0f ms (game %.1f: physics %.1f, ground/hud %.1f, forest %.1f): the frame before: %s; two before: %s",
+                    deltaTime * 1000.0f, game, m_partLast[2], m_partLast[7], m_partLast[6], m_eventsBefore.c_str(), m_eventsTwoBefore.c_str());
+            }
             m_eventsTwoBefore = m_eventsBefore;
-            m_eventsBefore = now;
+            m_eventsBefore = withMeshes;
         }
         const double dt = AZ::GetClamp(double(deltaTime), 0.0, 0.1);
         m_time += dt;
@@ -4214,6 +4222,7 @@ namespace IronHorizon
             const auto now = std::chrono::steady_clock::now();
             const float ms = float(std::chrono::duration<double, std::milli>(now - clock).count());
             m_partMs[part] += (ms - m_partMs[part]) * 0.05f;
+            m_partLast[part] = ms;
             clock = now;
         };
         lap(0);
