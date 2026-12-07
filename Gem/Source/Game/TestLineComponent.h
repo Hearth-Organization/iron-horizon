@@ -246,6 +246,12 @@ namespace IronHorizon
         bool m_townsBuilt = false, m_townCard = true;
         void BuildTowns();
         void ShuttleAtStop(Shuttle& sh, double front);
+        // your own train at the line's depots (Dec 6): the towns count it as service, and riders in its coaches get off
+        // (and pay) or on
+        void PlayerAtStop();
+        AZStd::vector<Shuttle::Riders> m_playerRiders;
+        int m_playerStop = -1;          // the depot it last stopped at (economy station), till it's left it behind
+        double m_playerStopMain = 0;
         AZStd::unique_ptr<Sim::TrackNetwork> m_geometry;   // the line itself, for the railway's blocks
         AZStd::unique_ptr<Sim::Railway> m_railway;
         int m_playerMove = -1, m_aiMove = -1;

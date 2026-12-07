@@ -4255,6 +4255,7 @@ namespace IronHorizon
         }
         m_railway->Update();
         StepShuttles(dt);
+        PlayerAtStop();
         if (!m_townsBuilt && m_trackRender && m_trackRender->fp && m_trackQueue.empty()) { m_townsBuilt = true; BuildTowns(); }
         if (m_towns) m_towns->Update(float(dt), m_streamCamera, m_time);
         StepTables(dt);
@@ -5494,6 +5495,65 @@ namespace IronHorizon
         if (Sim::Board(w, here, others, sh.seats - aboard, got) > 0)
             for (size_t k = 0; k < others.size(); ++k)
                 if (got[k] > 0) sh.riders.push_back({here, others[k], got[k], m_time});
+    }
+
+    void TestLineComponent::PlayerAtStop()
+    {
+        if (!m_towns || !m_train || !m_railway || m_playerMove < 0) return;
+        Sim::World& w = m_towns->World();
+        const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
+        if (at.spur >= 0) return;
+        // left the last depot behind: it may count again next time
+        if (m_playerStop >= 0 && std::fabs(at.main - m_playerStopMain) > 600.0) m_playerStop = -1;
+        if (std::fabs(m_train->Speed()) > 0.2) return;
+        namespace SD = Sim::StationData;
+        // the depot it's standing at: within its train's length of the platform (the main line's depots)
+        double best = 250.0;
+        int here = -1;
+        std::vector<int> others;
+        for (int k = 0; k < SD::Count; ++k)
+        {
+            if (SD::Stations[k].line != -1) continue;
+            const int e = m_towns->StationOf(k);
+            if (e < 0) continue;
+            others.push_back(e);
+            const double d = std::fabs(SD::Stations[k].along - at.main);
+            if (d < best) { best = d; here = e; }
+        }
+        if (here < 0 || here == m_playerStop) return;
+        m_playerStop = here;
+        m_playerStopMain = at.main;
+        Sim::Stopped(w, here);
+        // riders: in coaches only (80 seats each)
+        int seats = 0;
+        for (const auto& car : m_train->Cars()) if (car.spec.kind == "coach") seats += 80;
+        int off = 0, aboard = 0;
+        double fares = 0;
+        for (size_t i = 0; i < m_playerRiders.size();)
+        {
+            if (m_playerRiders[i].to == here)
+            {
+                fares += Sim::Fare(w, m_playerRiders[i].from, here, m_playerRiders[i].count, (m_time - m_playerRiders[i].since) / 3600.0);
+                off += m_playerRiders[i].count;
+                m_playerRiders.erase(m_playerRiders.begin() + i);
+                continue;
+            }
+            aboard += m_playerRiders[i].count;
+            ++i;
+        }
+        others.erase(std::remove(others.begin(), others.end(), here), others.end());
+        int on = 0;
+        if (seats > aboard)
+        {
+            std::vector<int> got;
+            on = Sim::Board(w, here, others, seats - aboard, got);
+            for (size_t k = 0; k < others.size(); ++k)
+                if (k < got.size() && got[k] > 0) m_playerRiders.push_back({here, others[k], got[k], m_time});
+        }
+        const Sim::Station& st = w.stations[size_t(here)];
+        if (seats > 0)
+            Say(AZStd::string::format("%s: %d off (fares $$%.0f), %d on", st.name.c_str(), off, fares, on));
+        AZ_Printf("IronHorizon", "stopped at %s: service counted, %d off ($%.0f), %d on, %d seats", st.name.c_str(), off, fares, on, seats);
     }
 
     double TestLineComponent::SpeedLimitMph() const

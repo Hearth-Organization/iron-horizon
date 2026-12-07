@@ -385,6 +385,8 @@ class Vehicle:
                 key = (id(mesh), material)
                 if key not in baked:
                     size = 2048 if len(mesh.f) > 4000 else 1024 if len(mesh.f) > 300 else 512
+                    if self.kind != "engine":
+                        size = min(size, 1024)   # a car's wear at 1024 (about 3/4 in a pixel): 4x quicker to bake on a small machine
                     weather(obj, self.materials[material]["propertyValues"]["baseColor.color"][:3], material, size,
                             folder / f"{model}_color.png", self.samples)
                     m = json.loads(json.dumps(self.materials[material]))
