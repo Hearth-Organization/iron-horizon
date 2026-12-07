@@ -599,8 +599,28 @@ namespace IronHorizon
             m_track->Line(k, true);
             m_easySpeed = 0;
             BuildTrain(m_track->RouteTo(k) - 40.0);
-            if (args.size() > 1 && args[1] == "empty")
-                for (auto& car : m_train->Cars()) if (!car.isLocomotive && car.spec.capacity > 0) { car.spec.loadMass = 0; car.spec.cargo = -1; }
+            if (args.size() > 1)
+            {
+                // "empty", or a cargo's name ("coal", "logs", ...): the cars that carry it loaded with it, as if from
+                // the far end of the line an hour ago, the rest empty
+                int cargo = -1;
+                for (int c = 0; c < Sim::CargoCount; ++c)
+                {
+                    AZStd::string n = Sim::Info(Sim::Cargo(c)).name;
+                    AZStd::to_lower(n.begin(), n.end());
+                    if (n == args[1]) cargo = c;
+                }
+                for (auto& car : m_train->Cars())
+                {
+                    if (car.isLocomotive || car.spec.capacity <= 0) continue;
+                    const bool fill = cargo >= 0 && Sim::Carries(car.spec.kind, Sim::Cargo(cargo));
+                    car.spec.loadMass = fill ? car.spec.capacity : 0.0;
+                    car.spec.cargo = fill ? cargo : -1;
+                    car.spec.loadedX = m_industries.empty() ? 0.0 : m_industries[0].yard.GetX();
+                    car.spec.loadedY = m_industries.empty() ? 0.0 : m_industries[0].yard.GetY();
+                    car.spec.loadedAt = m_time - 3600.0;
+                }
+            }
             if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
             m_linesideAt = -1;
             AZ_Printf("IronHorizon", "ih_siding %d %s: %zu cars", k, m_track->Siding(k).name, m_train->Cars().size());
@@ -4050,6 +4070,19 @@ namespace IronHorizon
             // roll away on a grade
             const double easyBrake = std::fabs(m_easySpeed) < 0.05 && std::fabs(m_train->Speed()) < 2.0 ? AZStd::max(m_easyBrake, 1.0) : m_easyBrake;
             drive = m_driverCommand >= 0 ? RunDriverCommand(dt) : m_easy.Drive(*m_train, m_easySpeed, easyBrake, dt);
+            {
+                // the driver's status into the log when it changes (what an order did, for checking it afterwards)
+                static AZStd::string logged;
+                static double loggedAt = -1e9;
+                const AZStd::string head = m_driverStatus.substr(0, AZStd::min<size_t>(m_driverStatus.size(), 22));
+                if (head != logged || (!m_driverStatus.empty() && m_time - loggedAt > 10.0))
+                {
+                    logged = head;
+                    loggedAt = m_time;
+                    AZ_Printf("IronHorizon", "driver: %s (at %.1f m, %.1f mph, %.0f tons)", m_driverStatus.c_str(), m_train->HeadPosition(),
+                        m_train->Speed() * Mph, m_train->TotalMass() / 907.2);
+                }
+            }
             drive.horn = c.horn; drive.bell = c.bell; drive.headlight = c.headlight; drive.sand = c.sand; drive.emergency = c.emergency;
         }
         else
@@ -5008,7 +5041,7 @@ namespace IronHorizon
                 return stopHere(0.4);
             }
             const double left = next - m_train->HeadPosition();
-            if (std::fabs(left) < 0.4)
+            if (std::fabs(left) < 1.2)   // within the chute's or pit's reach (1.5 m): hold it there while it's worked
             {
                 m_driverStatus = site.sim.ships
                     ? AZStd::string::format("Loading %s at %s (%.0f tons ready)", product.c_str(), site.sim.name.c_str(), site.sim.stock / 907.2)
@@ -5017,12 +5050,15 @@ namespace IronHorizon
             }
             m_driverStatus = AZStd::string::format("Spotting the next car, %.0f ft", std::fabs(left) * 3.281);
             // a slow creep, easing in to stop with the car's middle at the spot
-            const double want = AZ::GetMin(2.0 / Mph, std::sqrt(2.0 * 0.15 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));
+            const double want = AZ::GetMin(6.0 / Mph, std::sqrt(2.0 * 0.08 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));   // up to 6 mph, easing in to the spot
             if (std::fabs(left) < 1.0 && !stopped) return stopHere(0.6);
             // on a grade the train runs on by itself: brake if it's rolling the wrong way or faster than the creep
             const double signedWant = left > 0 ? want : -want;
-            if ((v * signedWant < 0.0 && std::fabs(v) > 0.1) || std::fabs(v) > want + 0.4) return stopHere(0.6);
-            return m_easy.Drive(*m_train, signedWant, 0.0, dt);
+            if ((v * signedWant < 0.0 && std::fabs(v) > 0.5) || std::fabs(v) > want + 0.8) return stopHere(0.6);
+            Sim::Controls creep = m_easy.Drive(*m_train, signedWant, 0.0, dt);
+            // from a stand on a grade it needs power at once (the train rolls back while the notches come up one by one)
+            if (std::fabs(v) < want * 0.5 && std::fabs(left) > 3.0 && !m_train->Steam()) creep.throttle = AZStd::max(creep.throttle, 3);
+            return creep;
         }
         case 6:   // Stop
         default:
