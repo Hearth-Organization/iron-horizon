@@ -13,5 +13,8 @@ pub mod track;
 pub mod line_data;
 pub mod steam;
 pub mod train;
+pub mod signals;
+pub mod railway;
+pub mod session;
 
 pub use math::Vec3;
