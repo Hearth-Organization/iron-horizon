@@ -23,11 +23,21 @@ namespace IronHorizon
     class Dust
     {
     public:
-        enum Kind : unsigned char { Coal, Stone, Ore, Kinds };
+        // (Steam and Smoke: a steam engine's exhaust, drawn from the same puffs: the water condensed in it, white, and the
+        // soot in it, black)
+        enum Kind : unsigned char { Coal, Stone, Ore, Steam, Smoke, Kinds };
         ~Dust();
         // `tonnes` of material landing at `at` this step, falling `drop` m first; `spread` m across where it lands;
         // wind m/s; moisture %.
         void Drop(Kind kind, const AZ::Vector3& at, double tonnes, float drop, float spread, float wind, float moisture);
+        // A steam engine's exhaust (Dec 7, the owner: "Steam engines need plumes of smoke coming from them as well"):
+        // `steam` kg of exhaust steam and `gas` kg of fire gas carrying `soot` kg of soot leaving the stack at `at`, the
+        // engine moving at `vel`, the blast throwing it up at `jet` m/s; the air at `airC` deg C and `rh` humidity (0-1).
+        // What's seen follows the physics: the white is the water condensed as the steam mixes with the air (none at
+        // the stack's mouth where it's still hot, a big lingering cloud on a cold damp day, a short one on a hot dry
+        // one: the water the mixture can hold, Magnus' formula, against what's in it), the black is the soot.
+        void Exhaust(const AZ::Vector3& at, const AZ::Vector3& vel, float jet, double steam, double gas, double soot,
+                     float airC, float rh);
         void Step(float dt, const AZ::Vector3& wind, float ground);   // ground: the height coarse dust settles out on
         void Draw(const AZ::Vector3& camera, float dt);
         size_t Count() const { return m_puffs.size(); }
@@ -39,6 +49,12 @@ namespace IronHorizon
             AZ::Vector3 p, v;
             float r = 0.4f, age = 0, life = 60, mass = 0, sigma = 30, settle = 0.2f, rot = 0, floor = -1e9f;
             Kind kind = Coal;
+            // an exhaust puff: its water (kg, as vapour or condensed), the dry air mixed into it (kg), its soot (kg),
+            // its heat (sum of mass x heat capacity x temperature, J), how far it's gone through the air (m), the air's
+            // temperature and humidity where it was made
+            bool exhaust = false;
+            float water = 0, air = 0, soot = 0, heat = 0, capacity = 0, through = 0, r0 = 0.3f, airC = 15.0f, rh = 0.6f;
+            float liquid = 0;
         };
         float Rand();
         AZStd::vector<Puff> m_puffs;
@@ -47,6 +63,6 @@ namespace IronHorizon
         float m_carry[Kinds] = {};
         unsigned m_seed = 0x9e3779b9u;
         int m_builds = 0;
-        static constexpr size_t MaxPuffs = 2500;
+        static constexpr size_t MaxPuffs = 4000;
     };
 }

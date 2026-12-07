@@ -508,9 +508,19 @@ namespace IronHorizon
     namespace
     {
         const char* const DustMaterial[Dust::Kinds] = {"assets/materials/dustcoal.azmaterial", "assets/materials/duststone.azmaterial",
-                                                      "assets/materials/dustore.azmaterial"};
-        // particle density (g/cm^3) of each kind's dust: bituminous coal, granite, iron ore (hematite)
-        constexpr float DustRho[Dust::Kinds] = {1.4f, 2.65f, 5.0f};
+                                                      "assets/materials/dustore.azmaterial", "assets/materials/exhauststeam.azmaterial",
+                                                      "assets/materials/exhaustsmoke.azmaterial"};
+        // particle density (g/cm^3) of each kind's dust: bituminous coal, granite, iron ore (hematite) (and the exhaust's)
+        constexpr float DustRho[Dust::Kinds] = {1.4f, 2.65f, 5.0f, 1.0f, 1.8f};
+        // the water air can hold, kg per kg of dry air, at temperature c (Magnus over water, sea-level pressure)
+        float SaturationRatio(float c)
+        {
+            const float e = 610.94f * std::exp(17.625f * c / (c + 243.04f));   // Pa
+            return 0.622f * e / AZ::GetMax(101325.0f - e, 1000.0f);
+        }
+        // light stopped per kg: cloud droplets about 10 microns (3Q / 2 rho d, Q about 2): ~300 m^2 a kg; coal-fire soot,
+        // mostly fine carbon with some char, ~2,500 (pure soot is ~8,000)
+        constexpr float WaterSigma = 300.0f, SootSigma = 2500.0f;
     }
 
     Dust::~Dust()
@@ -572,12 +582,91 @@ namespace IronHorizon
         }
     }
 
+    void Dust::Exhaust(const AZ::Vector3& at, const AZ::Vector3& vel, float jet, double steam, double gas, double soot,
+                       float airC, float rh)
+    {
+        if (m_puffs.size() >= MaxPuffs || steam + gas <= 0) return;
+        Puff p;
+        p.exhaust = true;
+        p.kind = Steam;
+        p.p = at;
+        // it leaves with the engine's speed and the blast's, a little spread
+        p.v = vel + AZ::Vector3((Rand() - 0.5f) * 0.6f, (Rand() - 0.5f) * 0.6f, jet * (0.85f + 0.3f * Rand()));
+        p.r = p.r0 = 0.3f;
+        p.water = float(steam) + float(gas) * 0.05f;   // the fire's gas carries a little water of its own (the coal's hydrogen)
+        p.soot = float(soot);
+        // exhaust steam at about 105 C (heat capacity ~2,000 J/kg/K), fire gas at about 300 C (~1,100)
+        p.capacity = float(steam) * 2000.0f + float(gas) * 1100.0f;
+        p.heat = float(steam) * 2000.0f * 105.0f + float(gas) * 1100.0f * 300.0f;
+        p.airC = airC;
+        p.rh = rh;
+        p.life = 90.0f;
+        p.rot = Rand() * 6.2832f;
+        m_puffs.push_back(p);
+    }
+
     void Dust::Step(float dt, const AZ::Vector3& wind, float ground)
     {
         for (size_t k = 0; k < m_puffs.size();)
         {
             Puff& p = m_puffs[k];
             p.age += dt;
+            if (p.exhaust)
+            {
+                // the jet slows as it takes in air (bigger puffs coast longer) and is carried off by the wind
+                const AZ::Vector3 rel = p.v - wind;
+                p.through += rel.GetLength() * dt;
+                const float tau = 0.35f + 0.25f * p.r;
+                // a jet spreads about 1 in 5 of the way it's gone through the air; then the air's eddies mix it slower
+                const float K = 0.3f + 0.1f * wind.GetLength();
+                const float r = p.r0 + 0.2f * p.through + std::sqrt(2.0f * K * p.age);
+                // the air mixed in: all of what's in the puff's volume (1.2 kg a cubic metre), its water at the day's
+                // humidity, its heat at the day's temperature
+                const float airNow = 1.2f * 4.18879f * r * r * r;
+                if (airNow > p.air)
+                {
+                    const float more = airNow - p.air;
+                    p.air = airNow;
+                    p.water += more * p.rh * SaturationRatio(p.airC);
+                    p.capacity += more * 1005.0f;
+                    p.heat += more * 1005.0f * p.airC;
+                }
+                p.r = r;
+                // the water that's condensed: what's in it beyond what its air can hold at its temperature, that
+                // temperature raised by the heat the condensing water gives up (2.26 MJ a kg): solved by halving (more
+                // condensed, warmer, can hold more); above 100 C nothing condenses
+                {
+                    const float cap = AZ::GetMax(p.capacity, 1e-3f);
+                    auto excess = [&](float l)
+                    {
+                        const float t = (p.heat + 2.26e6f * l) / cap;
+                        return t >= 99.5f ? 0.0f : AZ::GetMax(0.0f, p.water - p.air * SaturationRatio(t));
+                    };
+                    float lo = 0.0f, hi = AZ::GetMax(0.0f, excess(0.0f));
+                    for (int it = 0; it < 14 && hi > 1e-6f; ++it)
+                    {
+                        const float mid = 0.5f * (lo + hi);
+                        if (excess(mid) > mid) lo = mid; else hi = mid;
+                    }
+                    p.liquid = 0.5f * (lo + hi);
+                }
+                const float c = (p.heat + 2.26e6f * p.liquid) / AZ::GetMax(p.capacity, 1e-3f);
+                // still warm: it rises a little (buoyancy, (T - T_air) / T g)
+                const float lift = 9.81f * (c - p.airC) / (c + 273.15f);
+                p.v += (wind - p.v) * AZ::GetMin(1.0f, dt / tau);
+                p.v += AZ::Vector3(0, 0, lift * dt * 0.5f);
+                p.p += p.v * dt;
+                const float area = 3.14159f * p.r * p.r;
+                const float thick = (WaterSigma * p.liquid + SootSigma * p.soot) / area;
+                if (p.age > p.life || (p.age > 1.5f && thick < 0.003f))
+                {
+                    p = m_puffs.back();
+                    m_puffs.pop_back();
+                    continue;
+                }
+                ++k;
+                continue;
+            }
             // the thrown-up air slows to the wind's in about a second; the dust in it falls at its own speed through it
             const AZ::Vector3 air = wind + AZ::Vector3(0, 0, -p.settle);
             p.v += (air - p.v) * AZ::GetMin(1.0f, dt * 1.2f);
@@ -618,13 +707,16 @@ namespace IronHorizon
             for (uint32_t k : order)
             {
                 const Puff& p = m_puffs[k];
-                if (p.kind != kind) continue;
+                if (p.exhaust ? (kind != Steam && kind != Smoke) : p.kind != kind) continue;
                 // the light its dust stops (Beer-Lambert over the disc it's spread on), fading in as it's thrown up and
                 // out; drawn on a square 1.6 times its radius each way, so the frame is the one whose average over its
-                // square blocks that much (Tools/make_dust.py: 0.4% to 36%, evenly on a log scale)
-                const float thick = p.sigma * p.mass / (3.14159f * p.r * p.r);
+                // square blocks that much (Tools/make_dust.py: 0.4% to 36%, evenly on a log scale). An exhaust puff is
+                // drawn twice: its condensed water (white) and its soot (black)
+                const float thick = p.exhaust ? (kind == Steam ? WaterSigma * p.liquid : SootSigma * p.soot) / (3.14159f * p.r * p.r)
+                                              : p.sigma * p.mass / (3.14159f * p.r * p.r);
                 float alpha = 1.0f - std::exp(-thick);
-                alpha *= AZ::GetMin(1.0f, p.age / 0.4f) * AZ::GetMin(1.0f, (p.life - p.age) / 4.0f);
+                if (!p.exhaust) alpha *= AZ::GetMin(1.0f, p.age / 0.4f);
+                alpha *= AZ::GetMin(1.0f, (p.life - p.age) / 4.0f);
                 const float mean = alpha * 3.14159f / (4.0f * 1.6f * 1.6f);
                 if (mean < 0.003f) continue;
                 const int frame = AZ::GetClamp(int(std::lround(15.0f * std::log(mean / 0.004f) / std::log(90.0f))), 0, 15);

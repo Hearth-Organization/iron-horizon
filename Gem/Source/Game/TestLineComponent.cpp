@@ -3228,8 +3228,10 @@ namespace IronHorizon
             else
             {
                 piece.local = AZ::Transform::CreateTranslation(p.pivot - AZ::Vector3(middle, 0.0f, 0.0f));
+                if (p.part == "smokebox") { view.smokebox = int(view.body.size()); view.smokeboxOn = 0; }
                 view.body.push_back(piece);
             }
+            if (p.part == "smokebox" && truckAt(p, at) && at >= middle) { view.smokebox = int(view.front.size()) - 1; view.smokeboxOn = 1; }
         }
         return true;
     }
@@ -3811,6 +3813,7 @@ namespace IronHorizon
 
     void TestLineComponent::PlaceTrain()
     {
+        m_stacks.clear();
         PlaceCars(*m_train, *m_track, m_cars);
         if (m_ai) PlaceCars(*m_ai, *m_aiTrack, m_aiCars);
         for (auto& sh : m_shuttles) PlaceCars(*sh->train, *sh->track, sh->views);
@@ -3963,6 +3966,33 @@ namespace IronHorizon
             {
                 if (p.entity)
                     AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, front * p.local * spin(p));
+            }
+            // a steam engine's stack top: the highest point of its smokebox piece (the stack stands on it), 0.55 m back
+            // from the smokebox's front (Tools/roster/steam.py); found from the piece's shape once it's loaded
+            if (&train == m_train.get() && view.smokebox >= 0)
+            {
+                AZStd::vector<Piece>& list = view.smokeboxOn ? view.front : view.body;
+                if (size_t(view.smokebox) < list.size() && list[size_t(view.smokebox)].entity)
+                {
+                    const AZ::EntityId sid = list[size_t(view.smokebox)].entity->GetId();
+                    if (!view.stackFound)
+                    {
+                        AZ::Aabb box = AZ::Aabb::CreateNull();
+                        AZ::Render::MeshComponentRequestBus::EventResult(box, sid, &AZ::Render::MeshComponentRequests::GetLocalBounds);
+                        if (box.IsValid() && box.GetZExtent() > 0.5f)
+                        {
+                            view.stackTop = AZ::Vector3(box.GetMax().GetX() - 0.55f, 0.0f, box.GetMax().GetZ() - 0.05f);
+                            view.stackFound = true;
+                        }
+                    }
+                    if (view.stackFound)
+                    {
+                        AZ::Transform tm = AZ::Transform::CreateIdentity();
+                        AZ::TransformBus::EventResult(tm, sid, &AZ::TransformBus::Events::GetWorldTM);
+                        const AZ::Vector3 fwd = (front.GetTranslation() - rear.GetTranslation()).GetNormalizedSafe();
+                        m_stacks.push_back({tm.TransformPoint(view.stackTop), fwd * float(cars[i].speed)});
+                    }
+                }
             }
             for (Piece& p : view.rear)
             {
@@ -4621,6 +4651,7 @@ namespace IronHorizon
                     if (m_dustTest <= 0.0f)
                         AZ_Printf("IronHorizon", "ih_industry: dust test dropped; %zu puffs, %.3f kg in the air", m_dust.Count(), m_dust.Airborne());
                 }
+                EmitExhaust(sdt);
                 // the dust from loadouts, piles and pits
                 m_dust.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f), -1.0e9f);
                 m_dust.Draw(eye.GetTranslation(), sdt);
@@ -5683,6 +5714,45 @@ namespace IronHorizon
                     mid.GetX(), mid.GetY());
                 m_pilePatches.push_back(AZStd::move(pp));
             }
+    }
+
+    void TestLineComponent::EmitExhaust(float dt)
+    {
+        // A steam engine's exhaust (Dec 7, the owner: "Steam engines need plumes of smoke coming from them as well").
+        // Every beat (the sound's, four a turn of the drivers for each engine) blasts the steam the cylinders used since
+        // the last one up the stack with the fire's gas; standing, the blower draws the fire and a little steam goes up
+        // all the time. The smoke's darkness is the firing: a fire that's behind what it's being fed (fresh coal on,
+        // the stoker turned up) burns smoky, black; a fire that's caught up burns nearly clean (railroad practice: a
+        // good fireman keeps a light grey haze). Research: the trains.com and forum notes in
+        // hearth-workspace iron-horizon/research/2026-12-07-bulk-loading-and-dust and the plan there.
+        const int beats = m_sound.TakeBeats();
+        const Sim::SteamEngine* steam = m_train ? m_train->Steam() : nullptr;
+        if (!steam || m_stacks.empty()) { m_exhaustSteam = m_exhaustCoal = 0; return; }
+        // what's gone up since the last puff: the cylinders' steam, the coal burned for it (about 7 kg of steam a kg of
+        // coal), and the blower and the fire's idling when standing (about 0.08 kg of steam and 0.03 kg of coal a second)
+        const double use = steam->SteamUse();
+        m_exhaustSteam += (use + 0.08) * dt;
+        m_exhaustCoal += (use / 7.0 + 0.03 * steam->FireHeat()) * dt;
+        m_sinceExhaust += dt;
+        if (beats == 0 && m_sinceExhaust < (std::fabs(m_train->Speed()) < 0.3 ? 0.35 : 1.0)) return;
+        m_sinceExhaust = 0;
+        const int puffs = AZ::GetMax(1, beats);
+        const double firing = m_drive.steam.firing, fire = steam->FireHeat();
+        // soot: about 0.5% of the coal burning clean, up to ~5% fed faster than the fire can take it
+        const double sootShare = 0.005 + 0.045 * AZ::GetClamp((firing - fire + 0.05) / 0.35, 0.0, 1.0);
+        // the air: the day's temperature; humid in rain or fog, damp at dawn, otherwise middling
+        const float rh = m_sky.Rain() > 0.1f || m_sky.Fog() > 0.3f ? 0.97f : AZ::GetClamp(0.55f + 0.35f * m_sky.Dew(), 0.0f, 0.95f);
+        const float work = float(AZ::GetClamp(m_drive.steam.regulator, 0.0, 1.0));
+        for (const StackNow& st : m_stacks)
+            for (int b = 0; b < puffs; ++b)
+            {
+                const double share = 1.0 / (double(puffs) * double(m_stacks.size()));
+                const double coal = m_exhaustCoal * share;
+                // the blast: a working beat throws it 10-25 m/s up; drifting, the blower's lazy column
+                const float jet = beats > 0 ? 6.0f + 20.0f * work : 2.5f;
+                m_dust.Exhaust(st.at, st.vel, jet, m_exhaustSteam * share, coal * 13.0, coal * sootShare, m_sky.Temperature(), rh);
+            }
+        m_exhaustSteam = m_exhaustCoal = 0;
     }
 
     void TestLineComponent::DustFrom(int cargo, const AZ::Vector3& at, double kg, float drop, float spread)

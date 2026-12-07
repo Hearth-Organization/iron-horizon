@@ -42,6 +42,8 @@ namespace IronHorizon
         void Update(float dt, const State& state);
         void SetVolume(float volume) { m_master = volume; }   // ih_sound <0..1>
         bool Running() const { return !m_voices.empty(); }
+        //! the steam engine's exhaust beats since the last call (the smoke puffs go with them), and how hard the last was
+        int TakeBeats() { const int b = m_beats; m_beats = 0; return b; }
 
     private:
         struct Voice
@@ -63,6 +65,7 @@ namespace IronHorizon
         int m_nextThunder = 0;
         static constexpr int Chuffs = 8, Joints = 4;   // one-shots overlap: a few voices of each, taken in turn
         int m_nextChuff = 0, m_nextJoint = 0;
+        int m_beats = 0;
         double m_beat[2] = {0, 0.37};              // each engine's beat, in quarter turns of the drivers
         double m_joints = 0;                        // rail joints passed by the engine's trucks
         double m_jointAt = -1;

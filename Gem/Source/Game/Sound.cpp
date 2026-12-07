@@ -242,6 +242,7 @@ namespace IronHorizon
                     // fast running blurs the beats together: each a bit quieter
                     const float blur = 1.0f / (1.0f + float(speed) / 25.0f);
                     Shot(m_chuff, Chuffs, effort * (0.55f + 0.45f * blur) * near * cab);
+                    ++m_beats;
                 }
             }
             Loop(m_hiss, (0.35f - 0.25f * AZ::GetMin(1.0f, float(speed / 6.0))) * near);

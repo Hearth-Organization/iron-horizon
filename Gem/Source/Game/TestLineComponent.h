@@ -91,7 +91,17 @@ namespace IronHorizon
             Piece frontTruck, rearTruck;
             AZStd::vector<Piece> front, rear;   // parts riding on each truck (imported trucks and their wheelsets)
             double truckCentres = 0;  // distance between truck centres, m
+            // a steam engine's smokebox (the body piece the stack's on, -1 none; 1 if it rides the front engine of an
+            // articulated) and its stack's top in that piece's own frame, found from its shape once it's loaded
+            int smokebox = -1, smokeboxOn = 0;
+            bool stackFound = false;
+            AZ::Vector3 stackTop = AZ::Vector3::CreateZero();
         };
+        // the stacks of the player's steam engines this frame: where, and how fast the engine's going (world)
+        struct StackNow { AZ::Vector3 at, vel; };
+        AZStd::vector<StackNow> m_stacks;
+        double m_exhaustSteam = 0, m_exhaustCoal = 0, m_sinceExhaust = 0;
+        void EmitExhaust(float dt);
         enum class View { Cab, Chase, Lineside, Ground, Count };   // Ground: the real-ground test patch
         enum class Power { Diesel, Steam, Content };
         bool SpawnContent(const Sim::Train::Car& car, CarView& view);

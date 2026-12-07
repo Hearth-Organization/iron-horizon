@@ -71,12 +71,15 @@ def main():
         tile[..., 3] = alpha
     print("frame means:", ", ".join(f"{m:.4f}f" for m in means))
     # each kind's colour in its own picture (a tint on the material didn't take: the dust drew tan whatever it was)
-    kinds = {"Coal": (0.055, 0.050, 0.046), "Stone": (0.60, 0.58, 0.54), "Ore": (0.36, 0.17, 0.09)}
+    # (and a steam engine's exhaust: its condensed steam, white as a cloud, and its soot, near black)
+    kinds = {"Coal": (0.055, 0.050, 0.046), "Stone": (0.60, 0.58, 0.54), "Ore": (0.36, 0.17, 0.09),
+             "Steam": (0.86, 0.87, 0.89), "Smoke": (0.035, 0.033, 0.032)}
     for name, colour in kinds.items():
         picture = sheet.copy()
         # sRGB in the file (the colours above are linear)
         picture[..., 0:3] = np.array([c ** (1 / 2.2) for c in colour], np.float32)
-        out = ROOT / "Assets" / "Textures" / f"dust_{name.lower()}.png"
+        prefix = "exhaust" if name in ("Steam", "Smoke") else "dust"
+        out = ROOT / "Assets" / "Textures" / f"{prefix}_{name.lower()}.png"
         Image.fromarray((picture * 255 + 0.5).astype(np.uint8), "RGBA").save(out)
         print("wrote", out.relative_to(ROOT))
         material = {
@@ -84,7 +87,7 @@ def main():
             "materialTypeVersion": 5,
             "propertyValues": {
                 "baseColor.color": [1.0, 1.0, 1.0, 1.0],
-                "baseColor.textureMap": f"../Textures/dust_{name.lower()}.png",
+                "baseColor.textureMap": f"../Textures/{prefix}_{name.lower()}.png",
                 "roughness.factor": 1.0,
                 "metallic.factor": 0.0,
                 "specularF0.factor": 0.0,
@@ -95,7 +98,7 @@ def main():
                 "general.doubleSided": True,
             },
         }
-        path = ROOT / "Assets" / "Materials" / f"Dust{name}.material"
+        path = ROOT / "Assets" / "Materials" / f"{prefix.capitalize()}{name}.material"
         path.write_text(json.dumps(material, indent=4) + "\n")
         print("wrote", path.relative_to(ROOT))
 
