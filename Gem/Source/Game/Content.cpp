@@ -115,6 +115,7 @@ namespace IronHorizon::Content
                 part.truck = Text(p, "truck");
                 part.format = Text(doc, "model_format").empty() ? AZStd::string("fbx") : Text(doc, "model_format");
                 part.wheelRadius = float(Number(p, "wheel_radius"));
+                part.fillDepth = float(Number(p, "fill_depth"));
                 if (p.HasMember("pivot") && p["pivot"].IsArray() && p["pivot"].Size() == 3)
                 {
                     part.pivot = AZ::Vector3(float(p["pivot"][0].GetDouble()), float(p["pivot"][1].GetDouble()), float(p["pivot"][2].GetDouble()));

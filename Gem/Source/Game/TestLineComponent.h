@@ -74,6 +74,11 @@ namespace IronHorizon
             AZ::Transform local = AZ::Transform::CreateIdentity();  // offset from the car body or truck
             float spinRadius = 0;   // a wheelset: turns about its axle (local y) by the distance rolled over this radius
             AZ::Vector3 crank = AZ::Vector3::CreateZero();   // a rod: its crank pin at rest; it circles with the wheels
+            // a load you can see (Dec 6): 1 a bulk load's surface (coal, stone) that rises and falls with how full the car
+            // is, 2 a load on the deck (lumber, plate) shown while it's loaded; 0 not a load
+            int fill = 0;
+            int shownCargo = -1;      // the cargo its material shows (the bulk surface takes the look of what's in it)
+            float fillDepth = 1.0f;   // how far the bulk surface sinks from full to empty (m)
             // running gear beyond a plain crank (Content::Part's motion): 0 crank, 1 link, 2 slide, 3 rock
             int motion = 0;
             AZ::Vector3 axle = AZ::Vector3::CreateZero(), guide = AZ::Vector3::CreateZero(), centre = AZ::Vector3::CreateZero();
@@ -156,10 +161,15 @@ namespace IronHorizon
             int plant = -1, station = -1;
             double earned = 0;              // what deliveries here have paid ($)
             // parts stood on the ground (placed again once the terrain's height is known): entity, where it stands
-            struct Grounded { AZ::EntityId id; AZ::Transform tm; float x = 0, y = 0; };
+            struct Grounded { AZ::EntityId id; AZ::Transform tm; float x = 0, y = 0; bool pile = false; AZ::Vector3 centre = AZ::Vector3::CreateZero(); float shown = -1.0f; };
             AZStd::vector<Grounded> grounded;
+            AZ::EntityId stream;            // the load pouring from the chute (bulk loadouts), shown while a car fills
+            AZ::Transform streamTm = AZ::Transform::CreateIdentity();
+            double pouring = -1e9;          // when it last moved a load (game seconds)
+            bool streamShown = false;
         };
         void LinkIndustries();
+        void ShowPiles();   // the yards' piles grow and shrink with what the plant has on hand
         AZStd::vector<IndustrySite> m_industries;
         int m_commandSite = -1, m_commandWorked = 0;   // m_commandSite -2: unloading at a town's team track
         int m_commandTown = -1;                        // the economy station whose town is being unloaded to

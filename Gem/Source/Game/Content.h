@@ -17,6 +17,7 @@ namespace IronHorizon::Content
         AZStd::string format = "fbx";   // the model file's kind: fbx (Blender-made) or glb (the drop-in importer)
         AZ::Vector3 pivot = AZ::Vector3::CreateZero();   // where it sits on the vehicle: x forward, y left, z up from the rail
         float wheelRadius = 0;
+        float fillDepth = 0;   // a bulk load's surface: how far it sinks into the car from full to empty (m; 0 not a load)
         // a rod: where its crank pin sits from the axle when the model stands (x along, z up). It circles with the
         // wheels (wheelRadius is the driver it rides on), so the rod moves round with them and stays level.
         AZ::Vector3 crank = AZ::Vector3::CreateZero();

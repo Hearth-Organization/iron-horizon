@@ -233,9 +233,19 @@ def gondola(spec):
         x0 = s * b1
         P.box(min(x0, x0 - s * 0.05), max(x0, x0 - s * 0.05), -W + 0.06, W - 0.06, DECK, DECK + side_h)
         ladder(B, x0 + s * 0.08, W - 0.5, s, DECK - 0.4, DECK + side_h, axis="x")
+    # a bulk load (coal, stone, ore) heaped above the sides; the game lowers it to the floor as the car empties
+    coal = v.material("coal", (0.02, 0.02, 0.022), rough=0.9, tex="grime")
+    C = Mesh(1.0)
+    top = DECK + side_h
+    C.box(b0 + 0.1, b1 - 0.1, -W + 0.14, W - 0.14, top - 0.35, top - 0.08)
+    n = max(2, int((b1 - b0) / 2.2))
+    for k in range(n):
+        x = b0 + (b1 - b0) * (k + 0.5) / n
+        C.box(x - 0.8, x + 0.8, -W + 0.45, W - 0.45, top - 0.08, top + 0.22)       # heaped
     underframe(v, B, L, W, tc, r)
     v.add("body", "body", P, paint)
     v.add("black", "body", B, v.frame_mat)
+    v.add("coal", "body", C, coal, fill_depth=round(side_h - 0.45, 3))
     return v
 
 
@@ -421,8 +431,9 @@ def open_hopper(spec):
     underframe(v, B, L, W, tc, r)
     v.add("body", "body", P, paint)
     v.add("black", "body", B, v.frame_mat)
-    if spec.get("loaded", True):
-        v.add("coal", "body", C, coal)
+    # the load (Dec 6: every open hopper has one; the game sinks it into the car as it empties, down this far, and takes
+    # on the look of what's in it: coal, stone, ore)
+    v.add("coal", "body", C, coal, fill_depth=round(H - 0.5 - (DECK + 0.75), 3))
     return v
 
 

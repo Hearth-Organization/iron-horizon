@@ -222,6 +222,21 @@ def food_plant():
     conc.save("Industry", "FoodSilos")
 
 
+def chute_stream():
+    """the load pouring from a chute into the car under it: a rough falling column, widening as it falls (shown by the
+    game only while a car's being filled; it takes the look of the load)"""
+    m = mw.Mesh(0.5)
+    import random
+    rnd = random.Random(7)
+    z = 6.6
+    while z > 2.9:
+        w = 0.32 + (6.6 - z) * 0.05
+        dx, dy = rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06)
+        m.box(-w + dx, w + dx, -w + dy, w + dy, z - 0.45, z)
+        z -= 0.4
+    m.save("Industry", "ChuteStream")
+
+
 def materials():
     mw.material("IndustrySteel", "metal_basecolor.png", (0.74, 0.72, 0.66), rough=0.55, metal=0.45, normal="metal_normal.png")   # weathered galvanised steel
     mw.material("IndustryConcrete", "concrete_basecolor.png", (0.78, 0.76, 0.72), rough=0.9)
@@ -236,6 +251,7 @@ def materials():
     scanned("LogBark", "pine_bark", (0.9, 0.86, 0.8), tile=0.5)
     scanned("LumberWood", "brown_planks_05", (1.0, 0.86, 0.66), rough=0.85)
     scanned("CoalPile", "gravel_stones", (0.11, 0.105, 0.10), rough=0.55, tile=0.25)
+    scanned("OrePile", "gravel_stones", (0.45, 0.24, 0.16), rough=0.8, tile=0.25)   # iron ore, red-brown
     mw.material("QuarryStone", f"{g}_diff.png", (0.85, 0.83, 0.8), rough=1.0, normal=f"{g}_nor.png", tile=0.25,
                 extra={"roughness.textureMap": f"../Textures/{g}_rough.png"})
 
@@ -250,4 +266,5 @@ if __name__ == "__main__":
     elevator()
     power_plant()
     food_plant()
+    chute_stream()
     materials()

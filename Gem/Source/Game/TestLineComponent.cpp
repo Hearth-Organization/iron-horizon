@@ -3167,6 +3167,12 @@ namespace IronHorizon
         {
             Piece piece;
             piece.entity = Spawn(p.part.c_str(), p.ModelAsset(v.id).c_str(), p.MaterialAsset(v.id).c_str());
+            if (v.kind == "car" && (p.part == "coal" || p.fillDepth > 0))   // an open hopper's or gondola's heaped load
+            {
+                piece.fill = 1;
+                piece.fillDepth = p.fillDepth > 0 ? p.fillDepth : 1.0f;
+            }
+            else if (v.kind == "car" && p.part == "load") piece.fill = 2;   // lumber or plate on a flatcar's deck
             const bool gear = p.kind == "rod" && (!p.crank.IsZero() || !p.motion.empty());
             piece.spinRadius = p.kind == "wheels" || gear ? AZ::GetMax(p.wheelRadius, 0.2f) : 0.0f;
             if (gear)
@@ -3828,10 +3834,30 @@ namespace IronHorizon
                 return AZ::Transform::CreateTranslation(p.centre) * AZ::Transform::CreateFromQuaternion(swing) *
                     AZ::Transform::CreateTranslation(-p.centre);
             };
+            const Sim::CarSpec& spec = cars[i].spec;
+            const float full = spec.capacity > 0 ? AZ::GetClamp(float(spec.loadMass / spec.capacity), 0.0f, 1.0f) : 1.0f;
             for (Piece& p : view.body)
             {
-                if (p.entity)
-                    AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, body * p.local * spin(p));
+                if (!p.entity) continue;
+                AZ::Transform local = p.local;
+                if (p.fill == 1)
+                {
+                    // the load's surface sinks into the hopper as it empties (and rises as the chute fills it); gone when empty
+                    local.SetTranslation(local.GetTranslation() + AZ::Vector3(0, 0, full < 0.02f ? -60.0f : -(1.0f - full) * p.fillDepth));
+                    const int cargo = spec.cargo;
+                    if (cargo != p.shownCargo && full >= 0.02f)
+                    {
+                        p.shownCargo = cargo;
+                        const char* look = cargo == int(Sim::Cargo::Stone) ? "assets/materials/quarrystone.azmaterial"
+                                         : cargo == int(Sim::Cargo::IronOre) ? "assets/materials/orepile.azmaterial"
+                                         : "assets/materials/coalpile.azmaterial";
+                        AZ::Render::MaterialComponentRequestBus::Event(p.entity->GetId(),
+                            &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot, Find(look));
+                    }
+                }
+                else if (p.fill == 2 && full < 0.05f)
+                    local.SetTranslation(local.GetTranslation() + AZ::Vector3(0, 0, -60.0f));   // an empty deck
+                AZ::TransformBus::Event(p.entity->GetId(), &AZ::TransformBus::Events::SetWorldTM, body * local * spin(p));
             }
             for (Piece& p : view.front)
             {
@@ -4251,9 +4277,20 @@ namespace IronHorizon
                     }
                 }
                 if (worked.car >= 0 && worked.done && int(i) == m_commandSite) ++m_commandWorked;
+                // the chute's stream while it's pouring (a moment after, as the last of it falls)
+                if (worked.moved > 0 && site.sim.ships) site.pouring = m_time;
+                const bool pour = site.stream.IsValid() && m_time - site.pouring < 0.6;
+                if (site.stream.IsValid() && pour != site.streamShown)
+                {
+                    site.streamShown = pour;
+                    AZ::Transform tm = site.streamTm;
+                    if (!pour) tm.SetTranslation(tm.GetTranslation() - AZ::Vector3(0, 0, 200.0f));
+                    AZ::TransformBus::Event(site.stream, &AZ::TransformBus::Events::SetWorldTM, tm);
+                }
             }
         }
         m_railway->Update();
+        ShowPiles();
         StepShuttles(dt);
         PlayerAtStop();
         if (!m_townsBuilt && m_trackRender && m_trackRender->fp && m_trackQueue.empty()) { m_townsBuilt = true; BuildTowns(); }
@@ -5323,8 +5360,28 @@ namespace IronHorizon
                     if (part.onGround)
                     {
                         const AZ::Vector3 at = rail + out * part.outward;
-                        site.grounded.push_back({e->GetId(), tm, at.GetX(), at.GetY()});
+                        IndustrySite::Grounded g{e->GetId(), tm, at.GetX(), at.GetY()};
+                        // the piles (cones in Tools/make_industry.py, their middles in the model's own frame)
+                        const AZStd::string m = part.model;
+                        if (m == "quarrypile") { g.pile = true; g.centre = AZ::Vector3(0.0f, 70.0f, -1.0f); }
+                        else if (m == "coalpile") { g.pile = true; g.centre = AZ::Vector3(-10.0f, 40.0f, -1.0f); }
+                        else if (m == "powercoalpile") { g.pile = true; g.centre = AZ::Vector3(-10.0f, 28.0f, -1.0f); }
+                        site.grounded.push_back(g);
                     }
+                }
+            }
+            // a bulk loadout's falling load, kept out of sight till a car's under the chute
+            if (d.ships && (d.cargo == C::Stone || d.cargo == C::Coal || d.cargo == C::IronOre))
+            {
+                const char* look = d.cargo == C::Stone ? "assets/materials/quarrystone.azmaterial"
+                                 : d.cargo == C::IronOre ? "assets/materials/orepile.azmaterial" : "assets/materials/coalpile.azmaterial";
+                if (AZ::Entity* e = Spawn(d.plant, "assets/models/industry/chutestream/chutestream.fbx.azmodel", look))
+                {
+                    site.stream = e->GetId();
+                    site.streamTm = AZ::Transform::CreateFromQuaternionAndTranslation(turn, AZ::Vector3(rail.GetX(), rail.GetY(), rail.GetZ()));
+                    AZ::TransformBus::Event(site.stream, &AZ::TransformBus::Events::SetWorldTM,
+                        AZ::Transform::CreateTranslation(AZ::Vector3(rail.GetX(), rail.GetY(), rail.GetZ() - 200.0f)));
+                    m_world.push_back(e);
                 }
             }
             m_industries.push_back(site);
@@ -5375,6 +5432,31 @@ namespace IronHorizon
         AZ_Printf("IronHorizon", "Industries: %zu plants in the economy", w.plants.size());
     }
 
+
+    void TestLineComponent::ShowPiles()
+    {
+        // a pile's size follows the plant's stock of its cargo (its volume, so its height and width by the cube root),
+        // so loading a train takes the pile down and unloading builds it up, as the yard's loader and conveyors do
+        if (!m_towns) return;
+        const Sim::World& w = m_towns->World();
+        for (IndustrySite& site : m_industries)
+        {
+            if (site.plant < 0 || site.sim.cargo < 0) continue;
+            const Sim::Plant& plant = w.plants[size_t(site.plant)];
+            const float share = AZ::GetClamp(float(plant.stock[size_t(site.sim.cargo)] / AZ::GetMax(1.0, plant.Capacity())), 0.0f, 1.0f);
+            for (IndustrySite::Grounded& g : site.grounded)
+            {
+                if (!g.pile) continue;
+                const float s = AZ::GetMax(0.12f, std::cbrt(AZ::GetMax(share, 0.002f)) * 1.15f);
+                if (std::fabs(s - g.shown) < 0.01f) continue;
+                g.shown = s;
+                AZ::Transform scale = AZ::Transform::CreateIdentity();
+                scale.SetUniformScale(s);
+                const AZ::Transform about = AZ::Transform::CreateTranslation(g.centre) * scale * AZ::Transform::CreateTranslation(-g.centre);
+                AZ::TransformBus::Event(g.id, &AZ::TransformBus::Events::SetWorldTM, g.tm * about);
+            }
+        }
+    }
 
     void TestLineComponent::BuildTowns()
     {
