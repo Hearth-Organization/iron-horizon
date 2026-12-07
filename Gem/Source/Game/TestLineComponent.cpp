@@ -5521,8 +5521,6 @@ namespace IronHorizon
                 pp->radius = g.pileR;
                 pp->height = g.pileH;
                 pp->centre = AZ::Vector3(mid.GetX(), mid.GetY(), floor);
-                const AZ::Vector3 rail = g.tm.GetTranslation() - mid;
-                pp->toRail = AZ::Vector2(rail.GetX(), rail.GetY()).GetNormalizedSafe();
                 pp->maxVolume = 3.14159265 * g.pileR * g.pileR * g.pileH / 3.0;
                 const float half = float(size * cell) * 0.5f;
                 pp->patch = AZStd::make_unique<GroundPatch>(AZ::Vector3(mid.GetX() - half, mid.GetY() - half, floor), size, size, nz, cell, false);
@@ -5556,6 +5554,7 @@ namespace IronHorizon
                 const double share = AZ::GetClamp(plant.stock[size_t(site.sim.cargo)] / AZ::GetMax(1.0, plant.Capacity()), 0.0, 0.92);
                 const double target = share * p.maxVolume;
                 const double mid = gr.NX() * 0.5;   // the pile's middle, in cells
+                if (p.built) p.volume = gr.Mass() / density;   // what's really in it (nothing's counted twice or lost)
                 if (!p.built)
                 {
                     // the pile the plant starts with, laid straight in as a cone at its angle of repose
@@ -5590,31 +5589,29 @@ namespace IronHorizon
                 }
                 else if (target < p.volume - 2.0)
                 {
-                    // the loader works the face on the track side as a real one does: each bucket from the nearest spot where
-                    // the pile stands a bucket high, across 70 degrees either side of the way to the track, so the face goes
-                    // back evenly instead of in one cut to the pile's middle
+                    // the yard's loaders and dozers draw it down as real ones do: round the pile's foot, a bucket from where it
+                    // stands a bucket high, every other one sweeping up the spill at its edge, each time a little further
+                    // round (the golden angle) so the whole pile goes down evenly and keeps its cone at coal's own angle
+                    // (digging the middle or one face only lets it collapse into a low ring, as the first tries showed)
                     for (int bucket = 0; bucket < 2 && target < p.volume - 2.0; ++bucket)
                     {
-                        double fi = mid, fj = mid, top = 0, reach = -1.0;
-                        const double base = std::atan2(double(p.toRail.GetY()), double(p.toRail.GetX()));
-                        for (int a = -7; a <= 7; ++a)
-                        {
-                            const double ang = base + a * 0.17 + ((p.digs % 3) - 1) * 0.05;
-                            const double dx = std::cos(ang), dy = std::sin(ang);
-                            // from the patch's edge in toward the middle: the first column of the pile is the face
-                            for (double t = mid - 1.0; t > 0.0; t -= 0.5)
-                            {
-                                const double i = mid + dx * t, j = mid + dy * t;
-                                // the face is where the pile stands a bucket high (or the pile's middle, when it's that low)
-                                const double h = gr.Surface(int(i), int(j));
-                                if (h < 2.2 && t > 1.0) continue;
-                                if (h >= 0.8 && t > reach) { reach = t; top = h; fi = i; fj = j; }
-                                break;
-                            }
-                        }
+                        double peak = 0;
+                        for (int j = 0; j < gr.NY(); ++j)
+                            for (int i = 0; i < gr.NX(); ++i) peak = AZ::GetMax(peak, gr.Surface(i, j));
+                        const double want = (p.digs % 2) ? 0.4 : AZ::GetMin(2.0, AZ::GetMax(0.8, peak * 0.5));
+                        const double ang = p.digs * 2.39996;
                         ++p.digs;
-                        if (top < 0.8) break;   // nothing left to dig
-                        const double kg = gr.Dig(fi, fj, AZ::GetMax(0.5, AZ::GetMin(top - 0.6, 2.5) / cell), 1.8 / cell, false);
+                        double fi = mid, fj = mid, top = 0;
+                        for (double t = mid - 1.0; t >= 0.0; t -= 0.5)
+                        {
+                            const double i = mid + std::cos(ang) * t, j = mid + std::sin(ang) * t;
+                            const double h = gr.Surface(int(i), int(j));
+                            if (h < want && t > 0.5) continue;
+                            top = h; fi = i; fj = j;
+                            break;
+                        }
+                        if (top < 0.35) break;   // nothing left to dig
+                        const double kg = gr.Dig(fi, fj, AZ::GetMax(0.3, (top - 0.9) / cell), 1.8 / cell, false);
                         p.volume -= kg / density;
                         p.patch->Changed();
                     }

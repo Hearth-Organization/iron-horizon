@@ -182,7 +182,6 @@ namespace IronHorizon
             int material = 0;                      // Sim::Material
             float radius = 0, height = 0;          // the full pile (m)
             AZ::Vector3 centre;                    // world, on the patch's floor
-            AZ::Vector2 toRail;                    // the way to the track (the loader's side)
             double volume = 0, maxVolume = 0;      // m^3 in it now, and in a full pile
             float due = 0;
             bool built = false;
