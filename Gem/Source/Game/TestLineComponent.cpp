@@ -5753,8 +5753,9 @@ namespace IronHorizon
             {
                 const double share = 1.0 / (double(puffs) * double(m_stacks.size()));
                 const double coal = m_exhaustCoal * share;
-                // the blast: a working beat throws it 10-25 m/s up; drifting, the blower's lazy column
-                const float jet = beats > 0 ? 6.0f + 20.0f * work : 2.5f;
+                // the blast: about 38 m/s out of the stack working hard (blastpipe ~100 m/s; research
+                // iron-horizon/research/2026-12-07-steam-exhaust), less on a light throttle; drifting, the blower's lazy column
+                const float jet = beats > 0 ? 10.0f + 28.0f * work : 3.0f;
                 m_dust.Exhaust(st.at, st.vel, jet, m_exhaustSteam * share, coal * 13.0, coal * sootShare, m_sky.Temperature(), rh);
             }
         m_exhaustSteam = m_exhaustCoal = 0;

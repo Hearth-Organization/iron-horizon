@@ -11,6 +11,7 @@
 //   how thick it looks: light blocked by the dust in the puff, 1 - exp(-sigma m / (pi r^2)), sigma = 3 Q / (2 rho D)
 //     (Q about 2): coarse coal dust about 29 m^2 a kg, the fine haze about 430, so a little fine dust shows as much as
 //     a lot of coarse.
+// (Dec 7 later: the puffs are baked from 3D billows with normal maps and lit by the sun: Tools/make_exhaust.py.)
 // Drawn as soft lit puffs (camera-facing, a 4 x 4 set of puff pictures by how much light they stop on average:
 // Tools/make_dust.py, so what's drawn blocks the light the dust really would), one
 // mesh for each kind, rebuilt a dozen times a second. Built inside GroundPatch.cpp (its mesh helpers) till a reconfigure.
@@ -55,6 +56,8 @@ namespace IronHorizon
             bool exhaust = false;
             float water = 0, air = 0, soot = 0, heat = 0, capacity = 0, through = 0, r0 = 0.3f, airC = 15.0f, rh = 0.6f;
             float liquid = 0;
+            AZ::Vector3 jet0 = AZ::Vector3::CreateZero();   // its velocity leaving the stack (the jet law slows it from this)
+            float rise = 0, spin = 0;
         };
         float Rand();
         AZStd::vector<Puff> m_puffs;

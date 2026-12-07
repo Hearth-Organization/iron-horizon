@@ -507,9 +507,10 @@ namespace IronHorizon
 {
     namespace
     {
-        const char* const DustMaterial[Dust::Kinds] = {"assets/materials/dustcoal.azmaterial", "assets/materials/duststone.azmaterial",
-                                                      "assets/materials/dustore.azmaterial", "assets/materials/exhauststeam.azmaterial",
-                                                      "assets/materials/exhaustsmoke.azmaterial"};
+        // (puffs baked from 3D billows, lit by the sun through their normal maps: Tools/make_exhaust.py)
+        const char* const DustMaterial[Dust::Kinds] = {"assets/materials/puffcoal.azmaterial", "assets/materials/puffstone.azmaterial",
+                                                      "assets/materials/puffore.azmaterial", "assets/materials/puffsteam.azmaterial",
+                                                      "assets/materials/puffsmoke.azmaterial"};
         // particle density (g/cm^3) of each kind's dust: bituminous coal, granite, iron ore (hematite) (and the exhaust's)
         constexpr float DustRho[Dust::Kinds] = {1.4f, 2.65f, 5.0f, 1.0f, 1.8f};
         // the water air can hold, kg per kg of dry air, at temperature c (Magnus over water, sea-level pressure)
@@ -588,23 +589,32 @@ namespace IronHorizon
         if (m_puffs.size() >= MaxPuffs || !(steam + gas > 0) || !std::isfinite(steam + gas + soot) || !std::isfinite(jet) ||
             !std::isfinite(at.GetX() + at.GetY() + at.GetZ()) || !std::isfinite(vel.GetX() + vel.GetY() + vel.GetZ()))
             return;
-        Puff p;
-        p.exhaust = true;
-        p.kind = Steam;
-        p.p = at;
-        // it leaves with the engine's speed and the blast's, a little spread
-        p.v = vel + AZ::Vector3((Rand() - 0.5f) * 0.6f, (Rand() - 0.5f) * 0.6f, jet * (0.85f + 0.3f * Rand()));
-        p.r = p.r0 = 0.3f;
-        p.water = float(steam) + float(gas) * 0.05f;   // the fire's gas carries a little water of its own (the coal's hydrogen)
-        p.soot = float(soot);
-        // exhaust steam at about 105 C (heat capacity ~2,000 J/kg/K), fire gas at about 300 C (~1,100)
-        p.capacity = float(steam) * 2000.0f + float(gas) * 1100.0f;
-        p.heat = float(steam) * 2000.0f * 105.0f + float(gas) * 1100.0f * 300.0f;
-        p.airC = airC;
-        p.rh = rh;
-        p.life = 90.0f;
-        p.rot = Rand() * 6.2832f;
-        m_puffs.push_back(p);
+        // a beat leaves as a cluster of billows (a starting jet rolls up into a puff with lumps on it): a few puffs,
+        // each with a share of the beat and a little of its own way, so the column is lumpy and never two alike
+        const int billows = jet > 8.0f ? 5 : 3;
+        for (int b = 0; b < billows && m_puffs.size() < MaxPuffs; ++b)
+        {
+            const float share = 1.0f / float(billows);
+            Puff p;
+            p.exhaust = true;
+            p.kind = Steam;
+            p.p = at + AZ::Vector3((Rand() - 0.5f) * 0.3f, (Rand() - 0.5f) * 0.3f, Rand() * 0.4f);
+            // it leaves with the engine's speed and the blast's; the jet law below slows it (Step)
+            p.v = vel + AZ::Vector3((Rand() - 0.5f) * 0.12f * jet, (Rand() - 0.5f) * 0.12f * jet, jet * (0.75f + 0.5f * Rand()));
+            p.jet0 = p.v;
+            p.r = p.r0 = 0.28f + 0.1f * Rand();
+            p.water = (float(steam) + float(gas) * 0.05f) * share;   // the fire's gas carries a little water too (the coal's hydrogen)
+            p.soot = float(soot) * share;
+            // exhaust steam at about 105 C (heat capacity ~2,000 J/kg/K), fire gas at about 300 C (~1,100)
+            p.capacity = (float(steam) * 2000.0f + float(gas) * 1100.0f) * share;
+            p.heat = (float(steam) * 2000.0f * 105.0f + float(gas) * 1100.0f * 300.0f) * share;
+            p.airC = airC;
+            p.rh = rh;
+            p.life = 90.0f;
+            p.rot = Rand() * 6.2832f;
+            p.spin = (Rand() - 0.5f) * 0.6f;
+            m_puffs.push_back(p);
+        }
     }
 
     void Dust::Step(float dt, const AZ::Vector3& wind, float ground)
@@ -615,11 +625,12 @@ namespace IronHorizon
             p.age += dt;
             if (p.exhaust)
             {
-                // the jet slows as it takes in air (bigger puffs coast longer) and is carried off by the wind
+                // the jet law (a turbulent round jet: research iron-horizon/research/2026-12-07-steam-exhaust): its speed
+                // through the air holds for about 6 stack diameters, then falls as 6 diameters over the way it's gone;
+                // it widens by a fifth of that way (11.8 degrees, whatever the jet). Then the air's eddies mix it slower
+                const float D = 0.55f;   // a stack about 22 in across
                 const AZ::Vector3 rel = p.v - wind;
                 p.through += rel.GetLength() * dt;
-                const float tau = 0.35f + 0.25f * p.r;
-                // a jet spreads about 1 in 5 of the way it's gone through the air; then the air's eddies mix it slower
                 const float K = 0.3f + 0.1f * wind.GetLength();
                 const float r = p.r0 + 0.2f * p.through + std::sqrt(2.0f * K * p.age);
                 // the air mixed in: all of what's in the puff's volume (1.2 kg a cubic metre), its water at the day's
@@ -655,8 +666,11 @@ namespace IronHorizon
                 const float c = (p.heat + 2.26e6f * p.liquid) / AZ::GetMax(p.capacity, 1e-3f);
                 // still warm: it rises a little (buoyancy, (T - T_air) / T g)
                 const float lift = 9.81f * (c - p.airC) / (c + 273.15f);
-                p.v += (wind - p.v) * AZ::GetMin(1.0f, dt / tau);
-                p.v += AZ::Vector3(0, 0, lift * dt * 0.5f);
+                const AZ::Vector3 rel0 = p.jet0 - wind;
+                p.rise += lift * dt * 0.5f;   // what buoyancy has added, on top of the jet
+                p.v = wind + rel0 * AZ::GetMin(1.0f, 6.0f * D / AZ::GetMax(p.through, 0.01f)) + AZ::Vector3(0, 0, p.rise);
+                p.rise *= AZ::GetMax(0.0f, 1.0f - dt * 0.08f);   // mixed away slowly
+                p.rot += p.spin * dt;   // the billows roll
                 p.p += p.v * dt;
                 const float area = 3.14159f * p.r * p.r;
                 const float thick = (WaterSigma * p.liquid + SootSigma * p.soot) / area;
@@ -739,8 +753,9 @@ namespace IronHorizon
                 const AZ::Vector3 up = right.Cross(look);
                 const float c = std::cos(p.rot) * p.r * 1.6f, s = std::sin(p.rot) * p.r * 1.6f;
                 const AZ::Vector3 ax = right * c + up * s, ay = up * c - right * s;
-                // lit as a soft ball: the normal leans toward the sky so its top takes the sun
-                const AZ::Vector3 n = (-look + AZ::Vector3(0, 0, 0.6f)).GetNormalized();
+                // facing the eye; its normal map (the baked billows) does the rest of the shading, its frame turned with it
+                const AZ::Vector3 n = -look;
+                const AZ::Vector3 tu = ax.GetNormalizedSafe(), tv = -ay.GetNormalizedSafe();
                 const uint32_t base = uint32_t(mesh.positions.size() / 3);
                 const AZ::Vector3 corners[4] = {p.p - ax - ay, p.p + ax - ay, p.p + ax + ay, p.p - ax + ay};
                 const float uv[8] = {u0, v0 + 0.25f, u0 + 0.25f, v0 + 0.25f, u0 + 0.25f, v0, u0, v0};
@@ -749,8 +764,8 @@ namespace IronHorizon
                     box.AddPoint(corners[q]);
                     mesh.positions.insert(mesh.positions.end(), {corners[q].GetX(), corners[q].GetY(), corners[q].GetZ()});
                     mesh.normals.insert(mesh.normals.end(), {n.GetX(), n.GetY(), n.GetZ()});
-                    mesh.tangents.insert(mesh.tangents.end(), {right.GetX(), right.GetY(), right.GetZ(), 1.0f});
-                    mesh.bitangents.insert(mesh.bitangents.end(), {up.GetX(), up.GetY(), up.GetZ()});
+                    mesh.tangents.insert(mesh.tangents.end(), {tu.GetX(), tu.GetY(), tu.GetZ(), 1.0f});
+                    mesh.bitangents.insert(mesh.bitangents.end(), {tv.GetX(), tv.GetY(), tv.GetZ()});
                     mesh.uvs.insert(mesh.uvs.end(), {uv[q * 2], uv[q * 2 + 1]});
                 }
                 mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});

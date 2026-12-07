@@ -1,0 +1,26 @@
+{
+    "materialType": "IHTypes/IHWind.materialtype",
+    "materialTypeVersion": 6,
+    "propertyValues": {
+        "baseColor.textureMap": "../Textures/puff_stone.png",
+        "normal.textureMap": "../Textures/puff_normal.png",
+        "normal.factor": 1.0,
+        "roughness.factor": 1.0,
+        "metallic.factor": 0.0,
+        "specularF0.factor": 0.0,
+        "opacity.mode": "Blended",
+        "opacity.alphaSource": "Packed",
+        "opacity.factor": 1.0,
+        "general.doubleSided": true,
+        "subsurfaceScattering.transmissionMode": "ThinObject",
+        "subsurfaceScattering.thickness": 0.3,
+        "subsurfaceScattering.transmissionTint": [
+            1.0,
+            0.97,
+            0.92
+        ],
+        "subsurfaceScattering.transmissionScale": 1.2,
+        "wind.bend": 0.0,
+        "wind.flutter": 0.0
+    }
+}
