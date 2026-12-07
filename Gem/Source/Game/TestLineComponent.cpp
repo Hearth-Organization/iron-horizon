@@ -159,6 +159,7 @@ namespace IronHorizon
         void TownCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_town", a); }
         void IndustryCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_industry", a); }
         void OrderCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_order", a); }
+        void SidingCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_siding", a); }
         void RoadCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_road", a); }
         void ZoneCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_zone", a); }
         void DozeCmd(const AZ::ConsoleCommandContainer& a) { Run("ih_bulldoze", a); }
@@ -256,6 +257,7 @@ namespace IronHorizon
         AZ_CONSOLEFREEFUNC("ih_town", TownCmd, AZ::ConsoleFunctorFlags::Null, "ih_town [n]: list the towns (people, jobs, demand), or one town's, and put the camera over it");
         AZ_CONSOLEFREEFUNC("ih_industry", IndustryCmd, AZ::ConsoleFunctorFlags::Null, "ih_industry [n [near]]: list the industries (what they have, make and need), or put the camera over site n");
         AZ_CONSOLEFREEFUNC("ih_order", OrderCmd, AZ::ConsoleFunctorFlags::Null, "ih_order <n>: give the driver an order, as the buttons do (1 couple, 2 uncouple, 4 wait, 5 load/unload, 6 stop)");
+        AZ_CONSOLEFREEFUNC("ih_siding", SidingCmd, AZ::ConsoleFunctorFlags::Null, "ih_siding <n> [empty]: put your train, stopped, on siding n (its switch lined), cars empty if asked");
         AZ_CONSOLEFREEFUNC("ih_road", RoadCmd, AZ::ConsoleFunctorFlags::Null, "ih_road <x0> <y0> <x1> <y1> [avenue]: lay a street (lots both sides, unzoned)");
         AZ_CONSOLEFREEFUNC("ih_zone", ZoneCmd, AZ::ConsoleFunctorFlags::Null, "ih_zone <x> <y> <radius m> <R|C|I|O|none>: zone the lots in a circle");
         AZ_CONSOLEFREEFUNC("ih_bulldoze", DozeCmd, AZ::ConsoleFunctorFlags::Null, "ih_bulldoze <x> <y> <radius m> [roads]: clear buildings (and streets)");
@@ -589,10 +591,28 @@ namespace IronHorizon
             ThrowNextSwitch();
             AZ_Printf("IronHorizon", "ih_throw: %s", m_message.c_str());
         }
+        else if (name == "ih_siding")
+        {
+            const int k = int(value);
+            if (k < 0 || k >= m_track->SidingCount()) { AZ_Printf("IronHorizon", "ih_siding: no siding %d", k); return; }
+            if (m_track->SpurCount() > 0 && m_track->SpurLined(0)) m_track->LineSpur(0, false);   // off the roundhouse lead
+            m_track->Line(k, true);
+            m_easySpeed = 0;
+            BuildTrain(m_track->RouteTo(k) - 40.0);
+            if (args.size() > 1 && args[1] == "empty")
+                for (auto& car : m_train->Cars()) if (!car.isLocomotive && car.spec.capacity > 0) { car.spec.loadMass = 0; car.spec.cargo = -1; }
+            if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
+            m_linesideAt = -1;
+            AZ_Printf("IronHorizon", "ih_siding %d %s: %zu cars", k, m_track->Siding(k).name, m_train->Cars().size());
+        }
         else if (name == "ih_order")
         {
             StartDriverCommand(int(value));
-            AZ_Printf("IronHorizon", "ih_order %d: %s", int(value), m_driverStatus.c_str());
+            const Sim::TrackNetwork::Place at = m_railway->HeadPlace(m_playerMove);
+            AZStd::string cars;
+            for (const auto& car : m_train->Cars())
+                if (!car.isLocomotive) cars += AZStd::string::format(" [%s/%s/%d/%.0ft]", car.spec.name.c_str(), car.spec.kind.c_str(), car.spec.cargo, car.spec.loadMass / 907.2);
+            AZ_Printf("IronHorizon", "ih_order %d: site %d, head on siding %d, said: %s; cars:%s", int(value), m_commandSite, at.siding, m_message.c_str(), cars.c_str());
         }
         else if (name == "ih_industry")
         {
@@ -4026,7 +4046,10 @@ namespace IronHorizon
             if (m_speedDown) m_easySpeed -= (m_easySpeed >= 0 ? accel : -accel) * dt;
             m_easySpeed = AZ::GetClamp(m_easySpeed, -10.0 / Mph, (m_train->Steam() ? 80.0 : 70.0) / Mph);   // up to the engine's top speed
             move(m_easyBrake, m_brakeMore, m_brakeLess, 0.5);
-            drive = m_driverCommand >= 0 ? RunDriverCommand(dt) : m_easy.Drive(*m_train, m_easySpeed, m_easyBrake, dt);
+            // easy controls set to 0 hold the train where it stands (full service once at walking pace), so it doesn't
+            // roll away on a grade
+            const double easyBrake = std::fabs(m_easySpeed) < 0.05 && std::fabs(m_train->Speed()) < 2.0 ? AZStd::max(m_easyBrake, 1.0) : m_easyBrake;
+            drive = m_driverCommand >= 0 ? RunDriverCommand(dt) : m_easy.Drive(*m_train, m_easySpeed, easyBrake, dt);
             drive.horn = c.horn; drive.bell = c.bell; drive.headlight = c.headlight; drive.sand = c.sand; drive.emergency = c.emergency;
         }
         else
@@ -4168,7 +4191,9 @@ namespace IronHorizon
             for (size_t i = 0; i < m_industries.size(); ++i)
             {
                 IndustrySite& site = m_industries[i];
-                site.sim.spot = at.siding == site.siding ? IndustrySpot(site) : -1.0e9;
+                // while the switch is lined into its track the cars run on it (the head may be past its end while
+                // spotting the last cars)
+                site.sim.spot = (at.siding == site.siding || m_track->Lined(site.siding)) ? IndustrySpot(site) : -1.0e9;
                 // the plant's pile (or room in its bins) is the economy's; the chute or pit only moves it
                 Sim::World* w = m_towns && site.plant >= 0 ? &m_towns->World() : nullptr;
                 const Sim::Cargo cargo = Sim::Cargo(site.sim.cargo);
@@ -4772,7 +4797,9 @@ namespace IronHorizon
             double best = 1.0e18;
             for (size_t i = 0; i < m_industries.size(); ++i)
             {
-                if (at.siding != m_industries[i].siding) continue;
+                const int k = m_industries[i].siding;
+                const double h = m_train->HeadPosition();
+                if (at.siding != k && !(m_track->Lined(k) && h > m_track->RouteFrom(k) - 300.0 && h < m_track->RouteTo(k) + 300.0)) continue;
                 const double next = Sim::NextSpot(m_industries[i].sim, *m_train);
                 const double d = next < -1.0e8 ? 1.0e17 : std::fabs(next - m_train->HeadPosition());
                 if (d < best) { best = d; m_commandSite = int(i); }
@@ -4992,7 +5019,10 @@ namespace IronHorizon
             // a slow creep, easing in to stop with the car's middle at the spot
             const double want = AZ::GetMin(2.0 / Mph, std::sqrt(2.0 * 0.15 * AZ::GetMax(0.0, std::fabs(left) - 0.3)));
             if (std::fabs(left) < 1.0 && !stopped) return stopHere(0.6);
-            return m_easy.Drive(*m_train, left > 0 ? want : -want, 0.0, dt);
+            // on a grade the train runs on by itself: brake if it's rolling the wrong way or faster than the creep
+            const double signedWant = left > 0 ? want : -want;
+            if ((v * signedWant < 0.0 && std::fabs(v) > 0.1) || std::fabs(v) > want + 0.4) return stopHere(0.6);
+            return m_easy.Drive(*m_train, signedWant, 0.0, dt);
         }
         case 6:   // Stop
         default:

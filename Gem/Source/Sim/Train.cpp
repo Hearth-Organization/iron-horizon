@@ -533,6 +533,7 @@ namespace IronHorizon::Sim
     {
         CarSpec car;
         car.name = "50 ft boxcar";
+        car.kind = "boxcar";
         car.length = 17.4;
         car.emptyMass = 31000;
         car.loadMass = loaded ? 85000 : 0;
@@ -570,6 +571,7 @@ namespace IronHorizon::Sim
     {
         CarSpec car;
         car.name = "Covered hopper";
+        car.kind = "covered hopper";
         car.length = 18.0;
         car.emptyMass = 29000;
         car.loadMass = loaded ? 100000 : 0;
