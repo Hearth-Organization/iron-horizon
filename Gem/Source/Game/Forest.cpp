@@ -1807,16 +1807,38 @@ namespace IronHorizon
                 const float d = std::sqrt(dx * dx + dy * dy);
                 const bool want = d >= m_farStart && d < m_farEnd;
                 auto it = m_farCells.find(cell);
-                if (want && (it == m_farCells.end() || !it->second.built))
+                const bool built = it != m_farCells.end() && it->second.built;
+                if (want && !built)
                 {
                     toBuild.push_back({d, cell});
                 }
-                else if (it != m_farCells.end() && it->second.built && !want)
+                else if (want && built && !it->second.shown)
                 {
-                    // Released, not just hidden: hiding an instanced mesh didn't take, and the flat far pictures
-                    // stood among the real trees round the camera (the "rust-brown" crowns). Rebuilt when far again.
-                    m_meshes->ReleaseMesh(it->second.mesh);
-                    it->second.built = false;
+                    // back in the band: put back where it was made (it's kept, not made again: making a mesh costs the
+                    // renderer far more than moving one, and while the train ran it was a cell or two every frame)
+                    m_meshes->SetTransform(it->second.mesh, AZ::Transform::CreateIdentity());
+                    it->second.shown = true;
+                }
+                else if (built && !want && (d < m_farStart || d > m_farEnd + 3000.0f))
+                {
+                    if (d > m_farEnd + 3000.0f)
+                    {
+                        // well out of reach: let it go
+                        m_meshes->ReleaseMesh(it->second.mesh);
+                        it->second.built = false;
+                        it->second.shown = false;
+                    }
+                    else if (it->second.shown)
+                    {
+                        // inside the real trees' ring: out of sight far below the ground (hiding an instanced mesh
+                        // didn't take, and the flat pictures stood among the real trees round the camera)
+                        m_meshes->SetTransform(it->second.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
+                        it->second.shown = false;
+                    }
+                }
+                else if (built && !want && it->second.shown)
+                {
+                    m_meshes->SetTransform(it->second.mesh, AZ::Transform::CreateTranslation(AZ::Vector3(0.0f, 0.0f, -60000.0f)));
                     it->second.shown = false;
                 }
             }

@@ -11,7 +11,7 @@
         "opacity.mode": "Blended",
         "opacity.alphaSource": "Packed",
         "opacity.factor": 1.0,
-        "general.doubleSided": true,
+        "general.doubleSided": false,
         "subsurfaceScattering.transmissionMode": "ThinObject",
         "subsurfaceScattering.thickness": 0.3,
         "subsurfaceScattering.transmissionTint": [
@@ -21,6 +21,9 @@
         ],
         "subsurfaceScattering.transmissionScale": 1.2,
         "wind.bend": 0.0,
-        "wind.flutter": 0.0
+        "wind.flutter": 0.0,
+        "general.enableShadows": false,
+        "general.enablePunctualLights": false,
+        "general.enableAreaLights": false
     }
 }

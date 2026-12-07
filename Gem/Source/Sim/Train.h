@@ -200,6 +200,7 @@ namespace IronHorizon::Sim
         bool m_holding = false;     // holding her back on the train brake down a grade
         double m_holdBrake = 0;
         double m_lastSpeed = 0;
+        double m_stopBrake = 0;    // the application when told to stop
         double m_released = 100;   // seconds since the train brake was let off
     };
 

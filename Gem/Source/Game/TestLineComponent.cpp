@@ -656,6 +656,7 @@ namespace IronHorizon
             else if (args.size() >= 3 && args[1] == "exhaust")
             {
                 m_exhaustOn = std::atoi(args[2].c_str()) != 0;   // a test: the steam engines' exhaust on or off
+                if (!m_exhaustOn) m_dust.ClearExhaust();
                 AZ_Printf("IronHorizon", "ih_industry: steam exhaust %s (%zu puffs in the air)", m_exhaustOn ? "on" : "off", m_dust.Count());
             }
             else if (args.size() >= 3 && args[1] == "dust")
@@ -3124,6 +3125,9 @@ namespace IronHorizon
                 // the 4-8-8-4's wheels are part of its own model; it rides as one long body on its drivers
                 view.truckCentres = 16.0;
                 pieces(view, {"steambody", "steamsmokebox", "steamrods", "steamglass"});
+                view.smokebox = int(view.body.size()) - 3;   // our own 4-8-8-4's stack stands on its smokebox's front
+                view.smokeboxOn = 0;
+                view.ownStack = true;
                 truck = nullptr;
             }
             else if (car.isTender)
@@ -3991,7 +3995,17 @@ namespace IronHorizon
                         AZ::Render::MeshComponentRequestBus::EventResult(box, sid, &AZ::Render::MeshComponentRequests::GetLocalBounds);
                         if (box.IsValid() && box.GetZExtent() > 0.5f)
                         {
-                            view.stackTop = AZ::Vector3(box.GetMax().GetX() - 0.55f, 0.0f, box.GetMax().GetZ() - 0.05f);
+                            if (view.ownStack)
+                            {
+                                // our own 4-8-8-4 (Tools' model): the smokebox piece is the shell only; the stack is in
+                                // the body, 0.9 m back from the smokebox's front, its lip 5.07 m up
+                                const bool ahead = box.GetCenter().GetX() > 0.0f;
+                                view.stackTop = AZ::Vector3(ahead ? box.GetMax().GetX() - 0.9f : box.GetMin().GetX() + 0.9f, 0.0f, 5.07f);
+                            }
+                            else
+                            {
+                                view.stackTop = AZ::Vector3(box.GetMax().GetX() - 0.55f, 0.0f, box.GetMax().GetZ() - 0.05f);
+                            }
                             view.stackFound = true;
                         }
                     }
@@ -4674,6 +4688,7 @@ namespace IronHorizon
                 // the dust from loadouts, piles and pits
                 m_dust.Step(sdt, AZ::Vector3(std::cos(wd) * ws, std::sin(wd) * ws, 0.0f), -1.0e9f);
                 m_dust.Draw(eye.GetTranslation(), sdt);
+                GroundPatch::SetCamera(eye.GetTranslation());
             }
             // drops and frost on the "lens" (outside views; there's no cab view)
             float aspect = 16.0f / 9.0f;

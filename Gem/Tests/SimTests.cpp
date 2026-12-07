@@ -596,6 +596,16 @@ int main()
                 [&] { return fall.HeadPosition() > 9000; }, 1500);
             Check(fastest < 13.41 + 3.6, "down the 2% the easy lever holds her near 30 mph on the train brake, never 8 mph over (top mph)", Mph(fastest));
             Check(fall.HeadPosition() > 9000, "and she still gets down the hill (m)", fall.HeadPosition());
+            // then told to stop on the hill: she stops
+            Train halt(down);
+            halt.AddSteamLocomotive(ArticulatedSteam(), ArticulatedSteamSpec(), SteamTender());
+            for (int i = 0; i < 16; ++i) halt.AddCar(CoveredHopper(true));
+            halt.PlaceAt(4000);
+            halt.SetSpeed(17.9);   // 40 mph
+            EasyDriver stopper;
+            Run(halt, [&](double) { return stopper.Drive(halt, 0.0, 0, 0.05); }, [&] { return std::fabs(halt.Speed()) < 0.1; }, 400);
+            Check(std::fabs(halt.Speed()) < 0.5, "set to 0 at 40 mph down the 2%, she stops (mph)", Mph(halt.Speed()));
+
         }
     }
 

@@ -16,6 +16,7 @@
 #include <AzCore/Component/Entity.h>
 #include <AzCore/Component/TransformBus.h>
 #include <AzCore/Math/MathUtils.h>
+#include <AzCore/std/algorithm.h>
 #include <AzCore/std/sort.h>
 #include <AzFramework/Components/TransformComponent.h>
 #include <AzFramework/Entity/GameEntityContextBus.h>
@@ -378,11 +379,25 @@ namespace IronHorizon
         m_dirty = false;
     }
 
-    namespace { int s_uploads = 0; }
+    namespace { int s_uploads = 0; AZ::Vector3 s_camera = AZ::Vector3::CreateZero(); }
     int GroundPatch::Uploads() { return s_uploads; }
+    void GroundPatch::SetCamera(const AZ::Vector3& camera) { s_camera = camera; }
 
     void GroundPatch::Upload(int kind, const MeshData& mesh)
     {
+        // the same mesh as last time (most of a patch's kinds don't change when one does, and a few wet or snowed-on
+        // cells set the whole patch to be redrawn): nothing to send. A new model costs the renderer far more than
+        // the hash does
+        uint64_t hash = 1469598103934665603ull ^ mesh.indices.size();
+        auto mix = [&](const void* data, size_t bytes)
+        {
+            const uint8_t* p = static_cast<const uint8_t*>(data);
+            for (size_t b = 0; b < bytes; ++b) hash = (hash ^ p[b]) * 1099511628211ull;
+        };
+        mix(mesh.positions.data(), mesh.positions.size() * sizeof(float));
+        mix(mesh.uvs.data(), mesh.uvs.size() * sizeof(float));
+        if (hash == m_sentHash[kind] && (mesh.indices.empty() || m_entities[kind].IsValid())) return;
+        m_sentHash[kind] = hash;
         ++s_uploads;
         AZ::EntityId& id = m_entities[kind];
         if (mesh.indices.empty())
@@ -475,8 +490,11 @@ namespace IronHorizon
     {
         for (int kind = 0; kind < Kinds; ++kind) Settle(m_entities[kind], m_back[kind], m_pending[kind]);
         m_sinceBuild += dt;
-        // while it's sliding, a new mesh a few times a second is plenty to watch it move
-        if (m_dirty && m_sinceBuild >= m_rebuildEvery)
+        // while it's sliding, a new mesh a few times a second is plenty to watch it move; far from the eye (over half a
+        // mile), once every 10 s is plenty
+        const AZ::Vector3 at = m_placed ? m_place.GetTranslation() : m_corner;
+        const bool far = s_camera.GetDistanceSq(at) > 800.0f * 800.0f;
+        if (m_dirty && m_sinceBuild >= (far ? AZ::GetMax(m_rebuildEvery, 10.0f) : m_rebuildEvery))
         {
             m_sinceBuild = 0;
             Rebuild();
@@ -674,8 +692,14 @@ namespace IronHorizon
         }
     }
 
+    void Dust::ClearExhaust()
+    {
+        m_puffs.erase(AZStd::remove_if(m_puffs.begin(), m_puffs.end(), [](const Puff& p) { return p.exhaust; }), m_puffs.end());
+    }
+
     void Dust::Step(float dt, const AZ::Vector3& wind, float ground)
     {
+        ++m_steps;
         for (size_t k = 0; k < m_puffs.size();)
         {
             Puff& p = m_puffs[k];
@@ -712,7 +736,9 @@ namespace IronHorizon
                 p.r = r;
                 // the water that's condensed: what's in it beyond what its air can hold at its temperature, that
                 // temperature raised by the heat the condensing water gives up (2.26 MJ a kg): solved by halving (more
-                // condensed, warmer, can hold more); above 100 C nothing condenses
+                // condensed, warmer, can hold more); above 100 C nothing condenses. Young puffs every step; older ones
+                // (changing slowly) every 4th, in turn
+                if (p.age < 3.0f || ((m_steps + k) & 3) == 0)
                 {
                     const float cap = AZ::GetMax(p.capacity, 1e-3f);
                     auto excess = [&](float l)
@@ -818,7 +844,7 @@ namespace IronHorizon
                 const float eyeGap = (p.p - camera).GetLength();
                 alpha *= AZ::GetClamp((eyeGap - 0.3f * p.r) / (1.5f * p.r + 1.0f), 0.0f, 1.0f);
                 const float mean = alpha * 3.14159f / (4.0f * 1.6f * 1.6f);
-                if (mean < 0.003f) continue;
+                if (mean < 0.006f) continue;   // too faint to see (and each one costs the transparent pass)
                 const int frame = AZ::GetClamp(int(std::lround(15.0f * std::log(mean / 0.004f) / std::log(90.0f))), 0, 15);
                 const float u0 = float(frame % 4) * 0.25f, v0 = float(frame / 4) * 0.25f;
                 AZ::Vector3 look = (p.p - camera);

@@ -485,8 +485,19 @@ namespace IronHorizon::Sim
             m_notch = 0;
             c.dynamicBrake = std::fabs(v) > 1.0 && std::fabs(targetSpeed) < 0.05 ? 1.0 : 0.0;
             // asked to stop while running: a service application as well (a steam engine has no dynamic brake at all)
-            if (std::fabs(targetSpeed) < 0.05 && std::fabs(v) > 1.0)
-                c.trainBrake = std::max(c.trainBrake, train.Steam() ? 0.6 : 0.3);
+            if (std::fabs(targetSpeed) < 0.05 && (std::fabs(v) > 1.0 || m_stopBrake > 0))
+            {
+                // ... and more if she isn't slowing (a heavy train down a grade), up to a full service application
+                const double gaining = (std::fabs(v) - m_lastSpeed) / std::max(dt, 1e-3);
+                m_stopBrake = std::max(m_stopBrake, train.Steam() ? 0.6 : 0.3);
+                if (gaining > -0.15) m_stopBrake = std::min(1.0, m_stopBrake + 0.05 * dt);
+                c.trainBrake = std::max(c.trainBrake, m_stopBrake);
+            }
+            else
+            {
+                m_stopBrake = 0;
+            }
+            m_lastSpeed = std::fabs(v);
             return c;
         }
         m_integral = std::clamp(m_integral + error * dt * 0.08, -3.0, 6.0);

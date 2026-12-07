@@ -34,6 +34,7 @@ namespace IronHorizon
         // Rebuilds the meshes when the ground has moved (no more than a few times a second while it's moving).
         void Update(float dt);
         static int Uploads();   // meshes uploaded so far, all patches (ih_spikes)
+        static void SetCamera(const AZ::Vector3& camera);   // where the eye is (far patches redraw less often)
         void Changed() { m_dirty = true; m_resting = false; }
         //! The weather on the patch (Dec 4): rain falls on it (m/s), runs over it, soaks in and carries the ground
         //! away (Sim::Ground's water and erosion), a few steps a second
@@ -76,6 +77,7 @@ namespace IronHorizon
         AZ::EntityId m_entities[Kinds];
         AZ::EntityId m_back[Kinds];             // the next mesh, shown once loaded
         AZ::Data::AssetId m_pending[Kinds];
+        uint64_t m_sentHash[Kinds] = {};
         int m_builds = 0;
         float m_flowDue = 0.0f, m_sinceWaterBuild = 0.0f;
         double m_spring = 0.0;   // m^3/s of stream running onto the patch (ih_stream)

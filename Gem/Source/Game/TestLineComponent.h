@@ -95,6 +95,7 @@ namespace IronHorizon
             // articulated) and its stack's top in that piece's own frame, found from its shape once it's loaded
             int smokebox = -1, smokeboxOn = 0;
             bool stackFound = false;
+            bool ownStack = false;   // our own 4-8-8-4: the stack's place is known from its model
             AZ::Vector3 stackTop = AZ::Vector3::CreateZero();
         };
         // the stacks of the player's steam engines this frame: where, and how fast the engine's going (world)

@@ -155,7 +155,12 @@ def main():
                 "opacity.mode": "Blended",
                 "opacity.alphaSource": "Packed",
                 "opacity.factor": 1.0,
-                "general.doubleSided": True,
+                # (Dec 7, FPS) a puff always faces the eye; it takes the sun but no shadows, lamps or area lights:
+                # thousands of layers each paying for those cost ~10 ms of the frame
+                "general.doubleSided": False,
+                "general.enableShadows": False,
+                "general.enablePunctualLights": False,
+                "general.enableAreaLights": False,
                 # the sun through it, as through a cloud: water droplets and pale dust let a lot through, soot little
                 "subsurfaceScattering.transmissionMode": "ThinObject",
                 "subsurfaceScattering.thickness": 0.3,

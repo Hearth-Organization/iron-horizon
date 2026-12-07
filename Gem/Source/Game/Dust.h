@@ -44,6 +44,7 @@ namespace IronHorizon
         void Step(float dt, const AZ::Vector3& wind, float ground);   // ground: the height coarse dust settles out on
         void Draw(const AZ::Vector3& camera, float dt);
         size_t Count() const { return m_puffs.size(); }
+        void ClearExhaust();   // every steam and smoke puff gone at once (testing)
         double Airborne() const;   // kg in the air
 
     private:
@@ -72,7 +73,8 @@ namespace IronHorizon
         float m_sinceDraw = 1.0f;
         float m_carry[Kinds] = {};
         unsigned m_seed = 0x9e3779b9u;
+        unsigned m_steps = 0;
         int m_builds = 0;
-        static constexpr size_t MaxPuffs = 6000;
+        static constexpr size_t MaxPuffs = 3000;
     };
 }
