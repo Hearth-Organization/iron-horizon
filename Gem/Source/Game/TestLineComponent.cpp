@@ -5223,6 +5223,7 @@ namespace IronHorizon
                 if (!m_flooding && std::fabs(left) < reach + 4.0)
                 {
                     m_flooding = true;
+                    m_floodBrake = 0.0;
                     m_floodDir = left >= 0 ? 1.0 : -1.0;
                 }
                 if (m_flooding && left * m_floodDir < -(reach + 3.0)) m_flooding = false;   // passed it unfilled: spot it instead
@@ -5230,12 +5231,16 @@ namespace IronHorizon
                 {
                     const double creep = 0.5 / Mph;
                     const double e = creep - v * m_floodDir;   // positive: too slow (or rolling back)
-                    m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 1.5, 0.0, 5.0);
+                    // held at the creep as an engineer does on a grade: down a grade a light train-brake application
+                    // the whole cut holds against (the engine's own brake can't hold 900 tons on 2%), eased off and on a
+                    // little at a time (the air is slow), with the throttle worked against it to keep the slack stretched
+                    m_floodBrake = AZ::GetClamp(m_floodBrake - e * dt * 0.35, 0.0, 0.7);
+                    m_spotPower = AZ::GetClamp(m_spotPower + e * dt * 1.5, m_floodBrake > 0.05 ? 1.0 : 0.0, 5.0);
                     Sim::Controls c;
                     c.reverser = m_floodDir > 0 ? Sim::Reverser::Forward : Sim::Reverser::Reverse;
                     c.throttle = int(std::lround(m_spotPower));
-                    c.independentBrake = e < -0.08 ? AZ::GetClamp(-e * 2.5, 0.0, 1.0) : 0.0;
-                    if (e < -0.6) c.trainBrake = 0.3;
+                    c.trainBrake = m_floodBrake;
+                    c.independentBrake = e < -0.15 ? AZ::GetClamp(-e * 2.0, 0.0, 1.0) : 0.0;
                     int left_cars = 0;
                     for (const auto& car : m_train->Cars())
                         if (car.spec.capacity > 0 && car.spec.loadMass < car.spec.capacity - 1.0 && Sim::Carries(car.spec.kind, Sim::Cargo(site.sim.cargo)))
