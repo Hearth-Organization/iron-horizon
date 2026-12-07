@@ -4376,13 +4376,12 @@ namespace IronHorizon
                     }
                 }
                 if (worked.car >= 0 && worked.done && int(i) == m_commandSite) ++m_commandWorked;
-                // the chute's stream while it's pouring (a moment after, as the last of it falls)
                 if (worked.moved > 0 && site.sim.ships) site.pouring = m_time;
-                if (worked.moved > 0 && site.sim.ships && site.stream.IsValid()) FeedCarLoad(i, worked.car, cargo, worked.moved);
+                if (worked.moved > 0 && site.sim.ships && site.stream.IsValid()) FeedCarLoad(i, worked.car, site.sim.cargo, worked.moved);
                 // a bulk pit: the car's doors open over the grate and it drops a few feet into the pit
                 if (worked.moved > 0 && !site.sim.ships &&
-                    (cargo == int(Sim::Cargo::Coal) || cargo == int(Sim::Cargo::Stone) || cargo == int(Sim::Cargo::IronOre)))
-                    DustFrom(cargo, site.railPoint + AZ::Vector3(0, 0, 0.3f), worked.moved, 1.5f, 3.0f);
+                    (cargo == Sim::Cargo::Coal || cargo == Sim::Cargo::Stone || cargo == Sim::Cargo::IronOre))
+                    DustFrom(site.sim.cargo, site.railPoint + AZ::Vector3(0, 0, 0.3f), worked.moved, 1.5f, 3.0f);
                 // the telescoping spout: lowered to the car's rim while it loads (and a few seconds after), lifted clear
                 // between trains, at about a foot a second
                 if (site.stream.IsValid())
