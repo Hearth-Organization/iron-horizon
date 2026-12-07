@@ -418,3 +418,66 @@ fn steam_the_4_8_8_4() {
     k.check_v(halt.speed().abs() < 0.5, "set to 0 at 40 mph down the 2%, she stops (mph)", mph(halt.speed()));
     k.done();
 }
+
+#[test]
+fn floods_over_the_line() {
+    let mut k = Checks::new();
+    let level = level();
+    // a flooded valley floor from 1,500 m to 3,500 m (over a mile); a 20-car train coming at it in notch 8
+    let through = |over_rail: f64| {
+        let mut train = make_train(20, true, 1000.0);
+        let w = Weather {
+            water_over_rail: Some(Box::new(move |p: &Vec3| if p.x > 1500.0 && p.x < 3500.0 { over_rail } else { -1.0 })),
+            ..Weather::default()
+        };
+        let c = Controls { reverser: Reverser::Forward, throttle: 8, ..Controls::default() };
+        train.set_speed(8.0);
+        run(&mut train, &level, |_, _| c, |t| t.tail_position() > 3550.0, 1800.0, &w);
+        train
+    };
+    let shallow = through(-0.05);
+    let deep = through(0.15);
+    k.check_v(shallow.tail_position() > 3550.0, "water just under the rail head: the train wades through", shallow.tail_position());
+    k.check_v(
+        deep.head_position() < 3500.0 && deep.speed() < 0.1,
+        "6 in over the rail: the diesel's motors cut out and it coasts to a stand in the water",
+        deep.head_position(),
+    );
+    k.done();
+}
+
+#[test]
+fn snow_on_the_track() {
+    let mut k = Checks::new();
+    let flat = level();
+    // two diesels and 20 loaded cars at 30 mph into a stretch of snow from 1,500 m on
+    let into = |depth: f64| {
+        let mut train = Train::new();
+        train.add_locomotive(six_axle_diesel(), six_axle_diesel_power());
+        train.add_locomotive(six_axle_diesel(), six_axle_diesel_power());
+        for _ in 0..20 {
+            train.add_car(boxcar(true));
+        }
+        train.place_at(1000.0);
+        train.set_speed(13.4);
+        let w = Weather { snow_on_track: Some(Box::new(move |s| if s > 1500.0 { depth } else { 0.0 })), ..Weather::default() };
+        let c = Controls { reverser: Reverser::Forward, throttle: 8, ..Controls::default() };
+        let mut t = 0.0;
+        while t < 600.0 && train.head_position() < 4000.0 {
+            train.step(&flat, 0.05, &c, &w);
+            t += 0.05;
+        }
+        train
+    };
+    let dusting = into(0.1);
+    let deep = into(0.9);
+    let drift = into(3.0);
+    k.check_v(dusting.head_position() >= 4000.0, "4 in of snow: no trouble", dusting.head_position());
+    k.check_v(
+        deep.head_position() >= 4000.0 && mph(deep.speed()) < mph(dusting.speed()) - 5.0,
+        "3 ft of snow: it gets through, slower (mph)",
+        mph(deep.speed()),
+    );
+    k.check_v(drift.head_position() < 4000.0 && drift.speed() < 0.5, "a 10 ft drift stops it (m in)", drift.head_position() - 1500.0);
+    k.done();
+}

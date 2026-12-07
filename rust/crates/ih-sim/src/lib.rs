@@ -16,5 +16,8 @@ pub mod train;
 pub mod signals;
 pub mod railway;
 pub mod session;
+pub mod ground;
+pub mod cover;
+pub mod ponds;
 
 pub use math::Vec3;

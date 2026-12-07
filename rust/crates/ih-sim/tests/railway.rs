@@ -245,3 +245,25 @@ fn switching() {
     k.check(a.couple_behind(&mut lone, false) == Coupling::Hard, "backing on at 7 mph is a hard coupling");
     k.done();
 }
+
+#[test]
+fn high_water_shorts_the_track_circuits() {
+    let mut k = Checks::new();
+    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &[]);
+    let mut railway = Railway::new(&net, 2400.0);
+    railway.update(&[]);
+    let stops = |r: &Railway| r.signals(&[]).iter().filter(|s| s.aspect == Aspect::Stop).count() as i32;
+    let before = stops(&railway);
+    let block = railway.block_count() / 2;
+    railway.set_fouled(block, true);
+    railway.update(&[]);
+    let during = stops(&railway);
+    railway.set_fouled(block, false);
+    railway.update(&[]);
+    k.check_v(
+        during >= before + 2 && stops(&railway) == before,
+        "water over the rails in a block sets the signals into it to Stop, both ways (and clears after)",
+        (during - before) as f64,
+    );
+    k.done();
+}
