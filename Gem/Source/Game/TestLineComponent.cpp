@@ -3840,6 +3840,11 @@ namespace IronHorizon
         for (size_t i = 0; i < cars.size() && i < views.size(); ++i)
         {
             CarView& view = views[i];
+            // (FPS) a car of another train that hasn't moved since it was last placed stays as it is: every part's new
+            // place costs the renderer (the yards' and sidings' standing cuts were ~2,000 parts placed every frame)
+            if (&train != m_train.get() && view.placed && std::fabs(cars[i].position - view.placedAt) < 1.0e-4) continue;
+            view.placed = true;
+            view.placedAt = cars[i].position;
             const double half = view.truckCentres * 0.5;
             const AZ::Transform front = OnTrackOf(track, cars[i].position + half, 0);
             const AZ::Transform rear = OnTrackOf(track, cars[i].position - half, 0);

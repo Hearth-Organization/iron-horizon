@@ -1182,6 +1182,13 @@ namespace IronHorizon
         {
             return;
         }
+        // (Dec 7, FPS) the trees change in batches, every few frames: the renderer pays for any change to a tree model's
+        // instances once a frame, whether one tree moved or a dozen (measured: 8 a frame ~30 fps, 2 a frame ~42, none 46)
+        if (!hurry)
+        {
+            if (m_updates % AZStd::max(1, m_treeEvery) != 0) return;
+            m_budget = m_treesPerFrame * AZStd::max(1, m_treeEvery);
+        }
         const float fx = (camera.GetX() - m_originX) / m_cellSize, fy = (camera.GetY() - m_originY) / m_cellSize;
         const int reach = int(std::ceil(m_far / m_cellSize)) + 1;
         struct Want { float d; int cell; int ring; };
@@ -1259,7 +1266,7 @@ namespace IronHorizon
         int started = 0;
         for (const Want& w : changes)
         {
-            if (started >= ForestCellsPerFrame || m_budget <= 0)
+            if (started >= ForestCellsPerFrame * (hurry ? 1 : AZStd::max(1, m_treeEvery)) || m_budget <= 0)
             {
                 break;
             }
@@ -1502,7 +1509,9 @@ namespace IronHorizon
             m_meshesPerFrame = AZStd::clamp(atoi(args[1].c_str()), 1, 5000);
             if (args.size() > 2) m_restylePerFrame = AZStd::clamp(atoi(args[2].c_str()), 1, 100000);
             if (args.size() > 3) m_treesPerFrame = AZStd::clamp(atoi(args[3].c_str()), 1, 5000);
-            return AZStd::string::format("up to %d meshes a frame (%d of them trees) and %d season changes", m_meshesPerFrame, m_treesPerFrame, m_restylePerFrame);
+            if (args.size() > 4) m_treeEvery = AZStd::clamp(atoi(args[4].c_str()), 1, 120);
+            return AZStd::string::format("up to %d meshes a frame (%d trees a frame, changed every %d frames) and %d season changes",
+                m_meshesPerFrame, m_treesPerFrame, m_treeEvery, m_restylePerFrame);
         }
         if (args.size() > 1 && args[0] == "imp")
         {

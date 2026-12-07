@@ -133,6 +133,7 @@ namespace IronHorizon
         // Dec 3: moving the camera was building ~2000 meshes a frame (4 fps); now each frame gets a budget of new
         // meshes (trees and grass) and of season changes, so nothing builds all at once
         int m_meshesPerFrame = 40, m_restylePerFrame = 30, m_treesPerFrame = 8;   // ih_forest budget <meshes> [restyles]; Dec 3: each costs ~0.2 ms of the renderer's frame
+        int m_treeEvery = 8;   // the trees change every this many frames, in one batch (ih_forest budget m r t every)
         int m_hold = 0;   // ih_forest hold <0|1|mask>: 1 everything; else 2 grass + 4 far stand-ins, 8 trees only (testing)
         // Dec 3: making or freeing a mesh costs the renderer far more than moving one (a moving camera streamed the
         // forest at 7 fps; held still, 94). So nothing is freed while the game runs: a tree or a clump of grass going
@@ -239,7 +240,7 @@ namespace IronHorizon
         AZStd::unordered_map<int64_t, AZStd::vector<int>> m_lineWaterCells;   // 16 m squares to the samples in them
         void UpdateFlood(const AZ::Vector3& camera);
         AZ::Vector3 m_lastCamera = AZ::Vector3::CreateZero(), m_grassCameraAt = AZ::Vector3::CreateZero();
-        float m_feedCamera = 25.0f, m_feedTrain = 4.0f;  // m moved before the grass materials are told (ih_forest feed)
+        float m_feedCamera = 25.0f, m_feedTrain = 12.0f;  // m moved before the grass materials are told (ih_forest feed)
         AZ::Vector3 m_grassAheadDirSent = AZ::Vector3::CreateZero();
         AZ::RPI::MaterialPropertyIndex m_grassCameraIndex;   // the first fill round the camera, at load, isn't held to the budget
         int m_made = 0, m_reused = 0;   // meshes made and taken over since the last ih_forest stats

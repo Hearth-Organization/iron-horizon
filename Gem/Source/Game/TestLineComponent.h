@@ -96,6 +96,8 @@ namespace IronHorizon
             int smokebox = -1, smokeboxOn = 0;
             bool stackFound = false;
             bool ownStack = false;   // our own 4-8-8-4: the stack's place is known from its model
+            bool placed = false;     // placed at least once, and where (a standing car isn't placed again)
+            double placedAt = 0.0;
             AZ::Vector3 stackTop = AZ::Vector3::CreateZero();
         };
         // the stacks of the player's steam engines this frame: where, and how fast the engine's going (world)
