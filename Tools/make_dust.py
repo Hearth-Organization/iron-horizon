@@ -84,7 +84,7 @@ def main():
                 "baseColor.textureMap": "../Textures/dust_puffs.png",
                 "roughness.factor": 1.0,
                 "metallic.factor": 0.0,
-                "specularF0.factor": 0.25,
+                "specularF0.factor": 0.0,
                 "opacity.mode": "Blended",
                 "opacity.alphaSource": "Packed",
                 "opacity.factor": 1.0,
