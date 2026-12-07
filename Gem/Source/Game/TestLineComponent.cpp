@@ -1129,8 +1129,13 @@ namespace IronHorizon
                 if (m_railway && m_playerMove >= 0) m_railway->SetTrain(m_playerMove, m_train.get());
             }
         }
-        AZ_Printf("IronHorizon", "%s: train at %.3f miles, %.1f mph, %s", name.c_str(), m_train->HeadPosition() / MetresPerMile,
-            std::fabs(m_train->Speed()) * Mph, m_easyMode ? "easy" : "full sim");
+        {
+            const auto& cars = m_train->Cars();
+            const auto& last = cars.back();
+            AZ_Printf("IronHorizon", "%s: train at %.3f miles, %.1f mph, %s; brake %.2f, last car pipe %.0f psi, reservoir %.0f, cylinder %.0f",
+                name.c_str(), m_train->HeadPosition() / MetresPerMile, std::fabs(m_train->Speed()) * Mph,
+                m_easyMode ? "easy" : "full sim", m_drive.trainBrake, last.brakePipe, last.reservoir, last.cylinder);
+        }
     }
 
     void TestLineComponent::Activate()

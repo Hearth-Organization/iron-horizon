@@ -15,6 +15,7 @@
 // Drawn as soft lit puffs (camera-facing, a 4 x 4 set of puff pictures by how much light they stop on average:
 // Tools/make_dust.py, so what's drawn blocks the light the dust really would), one
 // mesh for each kind, rebuilt a dozen times a second. Built inside GroundPatch.cpp (its mesh helpers) till a reconfigure.
+#include <AzCore/Asset/AssetCommon.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Math/Vector3.h>
 #include <AzCore/std/containers/vector.h>
@@ -54,7 +55,7 @@ namespace IronHorizon
             // its heat (sum of mass x heat capacity x temperature, J), how far it's gone through the air (m), the air's
             // temperature and humidity where it was made
             bool exhaust = false;
-            float water = 0, air = 0, soot = 0, heat = 0, capacity = 0, through = 0, r0 = 0.3f, airC = 15.0f, rh = 0.6f;
+            float water = 0, air = 0, soot = 0, heat = 0, capacity = 0, through = 0, r0 = 0.3f, airC = 15.0f, rh = 0.6f, own = 0, reach = 8.0f;
             float liquid = 0;
             AZ::Vector3 jet0 = AZ::Vector3::CreateZero();   // its velocity leaving the stack (the jet law slows it from this)
             float rise = 0, spin = 0;
@@ -62,10 +63,12 @@ namespace IronHorizon
         float Rand();
         AZStd::vector<Puff> m_puffs;
         AZ::EntityId m_entities[Kinds];
+        AZ::EntityId m_back[Kinds];             // the next mesh, shown once loaded
+        AZ::Data::AssetId m_pending[Kinds];
         float m_sinceDraw = 1.0f;
         float m_carry[Kinds] = {};
         unsigned m_seed = 0x9e3779b9u;
         int m_builds = 0;
-        static constexpr size_t MaxPuffs = 4000;
+        static constexpr size_t MaxPuffs = 6000;
     };
 }

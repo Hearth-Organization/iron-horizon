@@ -197,6 +197,10 @@ namespace IronHorizon::Sim
         double m_integral = 0;
         double m_notchHold = 0;
         int m_notch = 0;
+        bool m_holding = false;     // holding her back on the train brake down a grade
+        double m_holdBrake = 0;
+        double m_lastSpeed = 0;
+        double m_released = 100;   // seconds since the train brake was let off
     };
 
     // Ready-made rolling stock for the first build (our own designs, no real railroad's).

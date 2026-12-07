@@ -1,5 +1,6 @@
 #include "GroundPatch.h"
 
+#include <Atom/RPI.Public/Model/Model.h>
 #include <Atom/RPI.Reflect/Buffer/BufferAssetCreator.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAssetCreator.h>
@@ -137,8 +138,60 @@ namespace IronHorizon
                 }
     }
 
+    namespace
+    {
+        // A mesh rebuilt while it's on screen goes to a second, hidden entity first and is shown only once its model
+        // is loaded, in the same frame as the old one is hidden: setting a new model on the shown entity left a frame
+        // or more with nothing drawn (the piles, loads, dust and steam flickered as they changed).
+        AZ::EntityId MakeMeshEntity(const char* name, const AZ::Transform& tm, const AZ::Data::AssetId& material)
+        {
+            AZ::Entity* e = nullptr;
+            AzFramework::GameEntityContextRequestBus::BroadcastResult(e, &AzFramework::GameEntityContextRequests::CreateGameEntity, name);
+            if (!e) return AZ::EntityId();
+            if (e->GetState() == AZ::Entity::State::Constructed) e->Init();
+            if (e->GetState() == AZ::Entity::State::Active) e->Deactivate();
+            e->CreateComponent<AzFramework::TransformComponent>();
+            e->CreateComponent(AZ::Render::MeshComponentTypeId);
+            e->CreateComponent(AZ::Render::MaterialComponentTypeId);
+            e->Activate();
+            const AZ::EntityId id = e->GetId();
+            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, tm);
+            AZ::Render::MaterialComponentRequestBus::Event(id, &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot, material);
+            return id;
+        }
+
+        void Show(const AZ::EntityId& id, bool on)
+        {
+            if (id.IsValid()) AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, on);
+        }
+
+        // the new model onto the back entity, hidden until it's ready
+        void SwapIn(AZ::EntityId& back, AZ::Data::AssetId& pending, const AZ::Data::Asset<AZ::RPI::ModelAsset>& model)
+        {
+            AZ::Render::MeshComponentRequestBus::Event(back, &AZ::Render::MeshComponentRequests::SetModelAsset, model);
+            Show(back, false);
+            pending = model.GetId();
+        }
+
+        // once the back entity's model is loaded: show it, hide the old, and they change places
+        void Settle(AZ::EntityId& front, AZ::EntityId& back, AZ::Data::AssetId& pending)
+        {
+            if (!pending.IsValid() || !back.IsValid()) return;
+            AZ::Data::Instance<AZ::RPI::Model> model;
+            AZ::Render::MeshComponentRequestBus::EventResult(model, back, &AZ::Render::MeshComponentRequests::GetModel);
+            if (!model || model->GetModelAsset().GetId() != pending) return;
+            Show(back, true);
+            Show(front, false);
+            AZStd::swap(front, back);
+            pending = AZ::Data::AssetId();
+        }
+    }
+
     GroundPatch::~GroundPatch()
     {
+        for (AZ::EntityId& id : m_back)
+            if (id.IsValid())
+                AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequests::DestroyGameEntity, id);
         for (AZ::EntityId& id : m_entities)
         {
             if (id.IsValid())
@@ -329,32 +382,15 @@ namespace IronHorizon
         AZ::EntityId& id = m_entities[kind];
         if (mesh.indices.empty())
         {
-            if (id.IsValid())
-            {
-                AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, false);
-            }
+            Show(id, false);
+            Show(m_back[kind], false);
+            m_pending[kind] = AZ::Data::AssetId();
             return;
         }
-        if (!id.IsValid())
-        {
-            AZ::Entity* e = nullptr;
-            AzFramework::GameEntityContextRequestBus::BroadcastResult(e, &AzFramework::GameEntityContextRequests::CreateGameEntity,
-                "Real ground");
-            if (!e)
-            {
-                return;
-            }
-            if (e->GetState() == AZ::Entity::State::Constructed) e->Init();
-            if (e->GetState() == AZ::Entity::State::Active) e->Deactivate();
-            e->CreateComponent<AzFramework::TransformComponent>();
-            e->CreateComponent(AZ::Render::MeshComponentTypeId);
-            e->CreateComponent(AZ::Render::MaterialComponentTypeId);
-            e->Activate();
-            id = e->GetId();
-            AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, m_placed ? m_place : AZ::Transform::CreateTranslation(m_corner));
-            AZ::Render::MaterialComponentRequestBus::Event(id, &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
-                FindAsset(KindMaterial[kind]));
-        }
+        const AZ::Transform tm = m_placed ? m_place : AZ::Transform::CreateTranslation(m_corner);
+        if (!id.IsValid()) id = MakeMeshEntity("Real ground", tm, FindAsset(KindMaterial[kind]));
+        if (!m_back[kind].IsValid()) m_back[kind] = MakeMeshEntity("Real ground", tm, FindAsset(KindMaterial[kind]));
+        if (!id.IsValid() || !m_back[kind].IsValid()) return;
         const uint32_t verts = uint32_t(mesh.positions.size() / 3), count = uint32_t(mesh.indices.size());
         AZ::Aabb box = AZ::Aabb::CreateNull();
         for (uint32_t v = 0; v < verts; ++v)
@@ -398,8 +434,7 @@ namespace IronHorizon
         modelCreator.AddMaterialSlot(slot);
         modelCreator.AddLodAsset(AZStd::move(lod));
         modelCreator.End(model);
-        AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetModelAsset, model);
-        AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, true);
+        SwapIn(m_back[kind], m_pending[kind], model);
     }
 
     void GroundPatch::Weather(float rain, float dt)
@@ -427,10 +462,13 @@ namespace IronHorizon
         m_place = tm;
         for (AZ::EntityId& id : m_entities)
             if (id.IsValid()) AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, tm);
+        for (AZ::EntityId& id : m_back)
+            if (id.IsValid()) AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, tm);
     }
 
     void GroundPatch::Update(float dt)
     {
+        for (int kind = 0; kind < Kinds; ++kind) Settle(m_entities[kind], m_back[kind], m_pending[kind]);
         m_sinceBuild += dt;
         // while it's sliding, a new mesh a few times a second is plenty to watch it move
         if (m_dirty && m_sinceBuild >= m_rebuildEvery)
@@ -519,13 +557,17 @@ namespace IronHorizon
             const float e = 610.94f * std::exp(17.625f * c / (c + 243.04f));   // Pa
             return 0.622f * e / AZ::GetMax(101325.0f - e, 1000.0f);
         }
-        // light stopped per kg: cloud droplets about 10 microns (3Q / 2 rho d, Q about 2): ~300 m^2 a kg; coal-fire soot,
+        // light stopped per kg: the droplets a steam plume condenses into as it mixes fast are fine, about 2 microns
+        // (3Q / 2 rho d, Q about 2): ~1,500 m^2 a kg (a cloud's 10 micron drops would be 300); coal-fire soot,
         // mostly fine carbon with some char, ~2,500 (pure soot is ~8,000)
-        constexpr float WaterSigma = 300.0f, SootSigma = 2500.0f;
+        constexpr float WaterSigma = 1500.0f, SootSigma = 2500.0f;
     }
 
     Dust::~Dust()
     {
+        for (AZ::EntityId& id : m_back)
+            if (id.IsValid())
+                AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequests::DestroyGameEntity, id);
         for (AZ::EntityId& id : m_entities)
             if (id.IsValid())
                 AzFramework::GameEntityContextRequestBus::Broadcast(&AzFramework::GameEntityContextRequests::DestroyGameEntity, id);
@@ -591,7 +633,10 @@ namespace IronHorizon
             return;
         // a beat leaves as a cluster of billows (a starting jet rolls up into a puff with lumps on it): a few puffs,
         // each with a share of the beat and a little of its own way, so the column is lumpy and never two alike
-        const int billows = jet > 8.0f ? 5 : 3;
+        // (fewer when the air is already full of them: a hard-working engine on a cold day leaves minutes of trail)
+        int billows = jet > 30.0f ? 7 : (jet > 8.0f ? 5 : 3);
+        if (m_puffs.size() > MaxPuffs / 2) billows = AZ::GetMin(billows, 3);
+        if (m_puffs.size() > MaxPuffs * 3 / 4) billows = 1;
         for (int b = 0; b < billows && m_puffs.size() < MaxPuffs; ++b)
         {
             const float share = 1.0f / float(billows);
@@ -602,15 +647,22 @@ namespace IronHorizon
             // it leaves with the engine's speed and the blast's; the jet law below slows it (Step)
             p.v = vel + AZ::Vector3((Rand() - 0.5f) * 0.12f * jet, (Rand() - 0.5f) * 0.12f * jet, jet * (0.75f + 0.5f * Rand()));
             p.jet0 = p.v;
-            p.r = p.r0 = 0.28f + 0.1f * Rand();
+            // as big as the gas it is: exhaust steam at about 105 C is 0.58 kg a cubic metre, the fire's gas at 300 C
+            // about 0.6; a hard-worked engine's beat is a big lump of steam, a light one a wisp
+            const float own = (float(steam) / 0.58f + float(gas) / 0.6f) * share;
+            p.r = p.r0 = AZ::GetMax(0.28f, std::cbrt(own * 0.2387f)) * (0.85f + 0.3f * Rand());
+            p.own = float(steam + gas) * share;   // its own mass, kg (the jet entrains air in proportion to it)
+            // how far the jet's own widening goes: the blast shoots higher and spreads further working hard
+            p.reach = 8.0f + 14.0f * AZ::GetClamp((jet - 10.0f) / 28.0f, 0.0f, 1.0f);
             p.water = (float(steam) + float(gas) * 0.05f) * share;   // the fire's gas carries a little water too (the coal's hydrogen)
             p.soot = float(soot) * share;
             // exhaust steam at about 105 C (heat capacity ~2,000 J/kg/K), fire gas at about 300 C (~1,100)
             p.capacity = (float(steam) * 2000.0f + float(gas) * 1100.0f) * share;
-            p.heat = (float(steam) * 2000.0f * 105.0f + float(gas) * 1100.0f * 300.0f) * share;
+            // the exhaust steam is wet when it leaves the cylinders (about 12% water): that water's heat is already given up
+            p.heat = (float(steam) * 2000.0f * 105.0f + float(gas) * 1100.0f * 300.0f - 2.26e6f * 0.12f * float(steam)) * share;
             p.airC = airC;
             p.rh = rh;
-            p.life = 90.0f;
+            p.life = 300.0f;
             p.rot = Rand() * 6.2832f;
             p.spin = (Rand() - 0.5f) * 0.6f;
             m_puffs.push_back(p);
@@ -631,11 +683,19 @@ namespace IronHorizon
                 const float D = 0.55f;   // a stack about 22 in across
                 const AZ::Vector3 rel = p.v - wind;
                 p.through += rel.GetLength() * dt;
+                // the jet's own widening stops once it has slowed to the air's (about 8 m out, 15 diameters); after
+                // that only the air's small eddies mix it, slowly, so the cloud hangs as a trail behind the train (a
+                // puff's core stays near saturated: tens of seconds in mild air, minutes in the cold)
                 const float K = 0.3f + 0.1f * wind.GetLength();
-                const float r = p.r0 + 0.2f * p.through + std::sqrt(2.0f * K * p.age);
-                // the air mixed in: all of what's in the puff's volume (1.2 kg a cubic metre), its water at the day's
-                // humidity, its heat at the day's temperature
-                const float airNow = 1.2f * 4.18879f * r * r * r;
+                const float xj = AZ::GetMin(p.through, p.reach);
+                const float rj = p.r0 + 0.2f * xj, r = rj + std::sqrt(2.0f * K * p.age);
+                // the air mixed in: in the jet, by the round jet's entrainment (Ricou & Spalding, 0.32 x/d, about 0.22
+                // for a hot jet into cold air), counted on the puff's own mass, not on the sphere drawn: the puffs of
+                // one exhaust overlap along the column and share its air. After the jet, eddies grow it as a ball.
+                // Its water comes at the day's humidity, its heat at the day's temperature
+                const float aj = p.own * AZ::GetMax(0.2f, 0.22f * xj / D - 1.0f);
+                const float grow = r / AZ::GetMax(rj, 0.01f);
+                const float airNow = aj * grow * grow * grow;
                 if (airNow > p.air)
                 {
                     const float more = airNow - p.air;
@@ -708,6 +768,7 @@ namespace IronHorizon
 
     void Dust::Draw(const AZ::Vector3& camera, float dt)
     {
+        for (int kind = 0; kind < Kinds; ++kind) Settle(m_entities[kind], m_back[kind], m_pending[kind]);
         m_sinceDraw += dt;
         if (m_sinceDraw < 1.0f / 12.0f) return;
         m_sinceDraw = 0;
@@ -739,6 +800,9 @@ namespace IronHorizon
                 float alpha = 1.0f - std::exp(-thick);
                 if (!p.exhaust) alpha *= AZ::GetMin(1.0f, p.age / 0.4f);
                 alpha *= AZ::GetMin(1.0f, (p.life - p.age) / 4.0f);
+                // the eye inside or right by a puff sees through its thin edge, not a wall pressed to the lens
+                const float eyeGap = (p.p - camera).GetLength();
+                alpha *= AZ::GetClamp((eyeGap - 0.3f * p.r) / (1.5f * p.r + 1.0f), 0.0f, 1.0f);
                 const float mean = alpha * 3.14159f / (4.0f * 1.6f * 1.6f);
                 if (mean < 0.003f) continue;
                 const int frame = AZ::GetClamp(int(std::lround(15.0f * std::log(mean / 0.004f) / std::log(90.0f))), 0, 15);
@@ -773,25 +837,14 @@ namespace IronHorizon
             AZ::EntityId& id = m_entities[kind];
             if (mesh.indices.empty())
             {
-                if (id.IsValid()) AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, false);
+                Show(id, false);
+                Show(m_back[kind], false);
+                m_pending[kind] = AZ::Data::AssetId();
                 continue;
             }
-            if (!id.IsValid())
-            {
-                AZ::Entity* e = nullptr;
-                AzFramework::GameEntityContextRequestBus::BroadcastResult(e, &AzFramework::GameEntityContextRequests::CreateGameEntity, "Dust");
-                if (!e) continue;
-                if (e->GetState() == AZ::Entity::State::Constructed) e->Init();
-                if (e->GetState() == AZ::Entity::State::Active) e->Deactivate();
-                e->CreateComponent<AzFramework::TransformComponent>();
-                e->CreateComponent(AZ::Render::MeshComponentTypeId);
-                e->CreateComponent(AZ::Render::MaterialComponentTypeId);
-                e->Activate();
-                id = e->GetId();
-                AZ::TransformBus::Event(id, &AZ::TransformBus::Events::SetWorldTM, AZ::Transform::CreateIdentity());
-                AZ::Render::MaterialComponentRequestBus::Event(id, &AZ::Render::MaterialComponentRequests::SetMaterialAssetIdOnDefaultSlot,
-                    FindAsset(DustMaterial[kind]));
-            }
+            if (!id.IsValid()) id = MakeMeshEntity("Dust", AZ::Transform::CreateIdentity(), FindAsset(DustMaterial[kind]));
+            if (!m_back[kind].IsValid()) m_back[kind] = MakeMeshEntity("Dust", AZ::Transform::CreateIdentity(), FindAsset(DustMaterial[kind]));
+            if (!id.IsValid() || !m_back[kind].IsValid()) continue;
             const uint32_t verts = uint32_t(mesh.positions.size() / 3), count = uint32_t(mesh.indices.size());
             const AZ::Data::AssetId lodId = AZ::Uuid::CreateRandom();
             AZ::Data::Asset<AZ::RPI::ModelLodAsset> lod = AZ::Data::AssetManager::Instance().CreateAsset(lodId,
@@ -829,8 +882,7 @@ namespace IronHorizon
             modelCreator.AddMaterialSlot(slot);
             modelCreator.AddLodAsset(AZStd::move(lod));
             modelCreator.End(model);
-            AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetModelAsset, model);
-            AZ::Render::MeshComponentRequestBus::Event(id, &AZ::Render::MeshComponentRequests::SetVisibility, true);
+            SwapIn(m_back[kind], m_pending[kind], model);
         }
     }
 }

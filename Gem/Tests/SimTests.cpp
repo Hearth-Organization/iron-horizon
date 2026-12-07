@@ -582,6 +582,21 @@ int main()
         full.sand = true;
         Run(heavy, [&](double) { return full; }, [] { return false; }, 300);
         Check(heavy.HeadPosition() < 2600 + 150, "36 loaded cars stall her on the 2% (m)", heavy.HeadPosition() - 2600);
+
+        // down a 2% with the easy lever at 30 mph: she's held there on the train brake, not run away
+        {
+            const TrackSpline down({{0, 0, 0}, {6000, 0, -120}, {12000, 0, -240}});
+            Train fall(down);
+            fall.AddSteamLocomotive(ArticulatedSteam(), ArticulatedSteamSpec(), SteamTender());
+            for (int i = 0; i < 16; ++i) fall.AddCar(CoveredHopper(true));
+            fall.PlaceAt(1500);
+            EasyDriver lever;
+            double fastest = 0;
+            Run(fall, [&](double) { fastest = std::max(fastest, fall.Speed()); return lever.Drive(fall, 13.41, 0, 0.05); },
+                [&] { return fall.HeadPosition() > 9000; }, 1500);
+            Check(fastest < 13.41 + 3.6, "down the 2% the easy lever holds her near 30 mph on the train brake, never 8 mph over (top mph)", Mph(fastest));
+            Check(fall.HeadPosition() > 9000, "and she still gets down the hill (m)", fall.HeadPosition());
+        }
     }
 
     // ---- Real ground: materials pile, stand, collapse and pack like the real thing ----

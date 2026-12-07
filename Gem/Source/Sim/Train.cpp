@@ -484,6 +484,9 @@ namespace IronHorizon::Sim
             m_integral = 0;
             m_notch = 0;
             c.dynamicBrake = std::fabs(v) > 1.0 && std::fabs(targetSpeed) < 0.05 ? 1.0 : 0.0;
+            // asked to stop while running: a service application as well (a steam engine has no dynamic brake at all)
+            if (std::fabs(targetSpeed) < 0.05 && std::fabs(v) > 1.0)
+                c.trainBrake = std::max(c.trainBrake, train.Steam() ? 0.6 : 0.3);
             return c;
         }
         m_integral = std::clamp(m_integral + error * dt * 0.08, -3.0, 6.0);
@@ -511,6 +514,43 @@ namespace IronHorizon::Sim
             c.steam.cutoff = direction >= 0 ? cut : -cut;
             c.steam.regulator = std::clamp(want / 6.0, 0.0, 1.0);
             c.steam.autoFireman = true;
+        }
+        // Running away down a grade (a steam engine has no dynamic brake, and a diesel's can be too little for a heavy
+        // train): the engineer sets the train brake and holds it, adding a little more if she still gains, and lets it
+        // off once she's well under the speed asked for. Never let off and straight on again: the brake releases all
+        // at once and the cars' reservoirs need time to recharge, so fanning it would run them out of air.
+        const double over = std::fabs(v) - std::fabs(targetSpeed);
+        m_released += dt;
+        if (!m_holding && (over > 1.0 && (m_released > 40.0 || over > 2.0)))
+        {
+            m_holding = true;
+            m_holdBrake = 0.12;   // a light set first (the minimum reduction)
+        }
+        const double gaining = (std::fabs(v) - m_lastSpeed) / std::max(dt, 1e-3);
+        m_lastSpeed = std::fabs(v);
+        if (m_holding)
+        {
+            // more only while she's over and still gaining: it settles on just enough to hold her
+            if (over > 0.0 && gaining > 0.01) m_holdBrake = std::min(0.9, m_holdBrake + 0.008 * dt * (1.0 + 2.0 * over));
+            if (over < -2.2)
+            {
+                m_holding = false;
+                m_holdBrake = 0;
+                m_released = 0;
+            }
+        }
+        if (m_holding)
+        {
+            c.trainBrake = std::max(c.trainBrake, m_holdBrake);
+            c.throttle = 0;
+            c.steam.regulator = 0;
+        }
+        else if (m_released < 30.0 && over > -2.0)
+        {
+            // just let off: drift while the air recharges rather than open up again down the hill
+            c.throttle = 0;
+            c.steam.regulator = 0;
+            m_integral = std::min(m_integral, 0.0);
         }
         return c;
     }

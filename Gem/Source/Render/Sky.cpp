@@ -27,7 +27,7 @@ namespace IronHorizon::Sky
         struct Base
         {
             bool kept = false;
-            float light = 5.0f, sky = 0, sunDisc = 0, ambient = 1.0f, fogDensity = 0.35f;
+            float light = 5.0f, sky = 0, sunDisc = 0, sunRadius = 1.0f, ambient = 1.0f, fogDensity = 0.35f;
         };
         Base s_base;
         struct Tune { float light = 0.8f, sky = 0.2f, ambient = 0.8f;   // by eye for the green valley (the dawn snow tune was 0 0 0)
@@ -113,6 +113,8 @@ namespace IronHorizon::Sky
             AZ::Render::DirectionalLightRequestBus::EventResult(s_base.light, e.sun, &AZ::Render::DirectionalLightRequests::GetIntensity);
             AZ::Render::PhysicalSkyRequestBus::EventResult(s_base.sky, e.sun, GetSky);
             AZ::Render::PhysicalSkyRequestBus::EventResult(s_base.sunDisc, e.sun, GetSun);
+            AZ::Render::PhysicalSkyRequestBus::EventResult(s_base.sunRadius, e.sun, &AZ::Render::PhysicalSkyRequests::GetSunRadiusFactor);
+            if (!(s_base.sunRadius > 0.0f)) s_base.sunRadius = 1.0f;
             if (e.globalSky.IsValid())
             {
                 AZ::Render::ImageBasedLightComponentRequestBus::EventResult(
@@ -168,7 +170,14 @@ namespace IronHorizon::Sky
         const float own = float(std::log2(zenith(up) / zenith(3.0)));
         const float skyStops = (stops - own) * day - (1.0f - day) * 6.0f + s_tune.sky - 1.3f * s_cloud;
         AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSky, s_base.sky + skyStops);
-        AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSun, s_base.sunDisc + skyStops - (1.0f - day) * 6.0f - 8.0f * s_cloud);   // the disc hidden by cloud
+        // The disc behind cloud: it fades and shrinks away rather than going darker than the sky round it (turned
+        // down 8 stops it drew as a grey-black disc in front of an overcast or snowy sky). Never below the sky's own
+        // brightness while it shows.
+        const float hidden = Ramp(s_cloud, 0.25, 0.75);
+        AZ::Render::PhysicalSkyRequestBus::Event(e.sun, &AZ::Render::PhysicalSkyRequests::SetSunRadiusFactor,
+            s_base.sunRadius * AZ::GetMax(1.0f - hidden, 0.001f));
+        AZ::Render::PhysicalSkyRequestBus::Event(e.sun, SetSun,
+            s_base.sunDisc + skyStops - (1.0f - day) * 6.0f - 2.0f * AZ::GetMin(s_cloud, 0.5f));
         // Light from all round the sky (the image-based light): it follows the ground's light, so shade is lit at noon
         // and dark at night.
         if (e.globalSky.IsValid())

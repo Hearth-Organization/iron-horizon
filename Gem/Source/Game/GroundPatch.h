@@ -5,6 +5,7 @@
 // the drawing is plain shaded colour for now.
 #include "../Sim/Ground.h"
 
+#include <AzCore/Asset/AssetCommon.h>
 #include <AzCore/Component/EntityId.h>
 #include <AzCore/Math/Vector2.h>
 #include <AzCore/Math/Vector3.h>
@@ -72,6 +73,8 @@ namespace IronHorizon
         bool m_placed = false;
         AZ::Transform m_place = AZ::Transform::CreateIdentity();
         AZ::EntityId m_entities[Kinds];
+        AZ::EntityId m_back[Kinds];             // the next mesh, shown once loaded
+        AZ::Data::AssetId m_pending[Kinds];
         int m_builds = 0;
         float m_flowDue = 0.0f, m_sinceWaterBuild = 0.0f;
         double m_spring = 0.0;   // m^3/s of stream running onto the patch (ih_stream)
