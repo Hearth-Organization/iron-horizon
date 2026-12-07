@@ -1,0 +1,10 @@
+# Iron Horizon on the Rust Hearth Engine (Dec 7, 2026, the owner: "when its out we will port it over"). The C++ game
+# in ../Gem stays playable until this one matches it.
+[workspace]
+resolver = "2"
+members = ["crates/ih-sim"]
+
+[workspace.package]
+edition = "2021"
+version = "0.0.0"   # not a release: the owner picks every version number
+publish = false
