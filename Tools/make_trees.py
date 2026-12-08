@@ -868,6 +868,13 @@ def grow(kind, seed):
                         p = base + out * t
                         card(leaf, p, out, side, seg * 1.05, w, nrm)
                         card(leaf, p, out, side * 0.5 + np.array([0, 0, 0.85]), seg, w * 0.8, nrm)
+                        # fuller (the owner, Dec 7: thin and sparse up close): the other tilt, and side sprays
+                        # reaching forward off the branch, so a branch reads as a mass of needles from any side
+                        card(leaf, p, out, side * 0.5 - np.array([0, 0, 0.85]), seg * 0.9, w * 0.7, nrm)
+                        if rng.uniform() < 0.6 and t < L * 0.85:
+                            for sgn in (-1.0, 1.0):
+                                lat = out * 0.6 + side * sgn * 0.8 + np.array([0, 0, droop * 0.3])
+                                card(leaf, p, lat, np.cross(lat, [0, 0, 1]) + 1e-3, seg * 0.9, w * 0.7, nrm)
                         t += seg * 0.8
                     if s.get("tufts"):
                         # ponderosa: big tufts of long needles at the branch ends
