@@ -108,6 +108,16 @@ pub fn material(renderer: &mut Renderer, pictures: &mut Pictures, path: &Path) -
     if p["opacity.mode"].as_str() == Some("Cutout") {
         m.alpha_cutoff = num(&p["opacity.factor"]).unwrap_or(0.5).clamp(0.05, 0.95);
     }
+    // glowing (signal lenses, lamps): O3DE's emissive colour at an intensity in stops
+    if p["emissive.enable"].as_bool() == Some(true) {
+        if let Some(c) = p["emissive.color"].as_array() {
+            let c: Vec<f32> = c.iter().filter_map(num).collect();
+            let k = 2f32.powf(num(&p["emissive.intensity"]).unwrap_or(4.0) - 3.0);
+            if c.len() >= 3 {
+                m.emissive = [c[0] * k, c[1] * k, c[2] * k];
+            }
+        }
+    }
     if p["general.doubleSided"].as_bool() == Some(true) {
         m.double_sided = true;
     }

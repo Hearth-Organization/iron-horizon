@@ -16,7 +16,10 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use hearth_game::{Environment, Game, Model, MoreInstanced, MoreWater, ParticleEmitter, Settings, SunLight, Terrain, View};
 use hearth_render::{Fog, Instanced, Material, MeshData, Renderer, Vertex};
 use hearth_world::{Entity, Time, Transform, World};
-use ih_sim::line_data::test_line_points;
+use ih_sim::line_data::{test_line_points, test_line_sidings, test_line_spurs};
+use ih_sim::railway::{Movement, Railway};
+use ih_sim::signals::Aspect;
+use ih_sim::track::TrackNetwork;
 use ih_sim::steam::SteamSpec;
 use ih_sim::track::{Track, TrackSpline};
 use ih_sim::train::{covered_hopper, CarSpec, EasyDriver, Train, Weather};
@@ -183,6 +186,11 @@ fn main() {
 /// Everything the game keeps between frames (a world resource).
 struct State {
     line: TrackSpline,
+    /// The line with its sidings and spurs, its blocks and signals, and each signal's lamps.
+    net: TrackNetwork,
+    railway: Railway,
+    signals: Signals,
+    signal_clock: f64,
     train: Train,
     driver: EasyDriver,
     target: f64,
@@ -197,6 +205,10 @@ struct State {
     /// A view over the lake, and one from its south shore.
     lake: bool,
     shore: bool,
+    /// A view beside the tender and the first hopper.
+    cars_view: bool,
+    /// A view of the next signal ahead, from the cab's height.
+    signal_view: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -279,12 +291,20 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     }
     w.insert_resource(hearth_game::profile::Profile::default());
     let (train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
+    // the railway's blocks and signals (the C++ BuildSignals: a signal each way at every block boundary)
+    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
+    let railway = Railway::new(&net, 2400.0);
+    let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
     let shots = a.project.join("rust").join("shots");
     w.insert_resource(State {
         line,
+        net,
+        railway,
+        signals,
+        signal_clock: 0.0,
         train,
         driver: EasyDriver::new(),
         target: CHASE_SPEED,
@@ -294,6 +314,8 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         trees: a.variant.split('-').any(|p| p == "intrees"),
         lake: a.variant.split('-').any(|p| p == "lake"),
         shore: a.variant.split('-').any(|p| p == "shore"),
+        cars_view: a.variant.split('-').any(|p| p == "cars"),
+        signal_view: a.variant.split('-').any(|p| p == "signal"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -364,6 +386,84 @@ fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::
         }
     }
     notes
+}
+
+// ----------------------------------------------------------------------------------------------------------- signals
+
+/// Each signal's three lamps (green, yellow, red, top down; each a model's parts) and their materials.
+struct Signals {
+    lamps: Vec<[Vec<Entity>; 3]>,
+    /// Each signal's place on the main line and way (eastbound false), in the same order.
+    places: Vec<(f64, bool)>,
+    dark: Material,
+    lit: [Material; 3],
+}
+
+/// A model from Assets/Models (its parts, turned round as all our exported models load), placed at `at`.
+fn place_model(w: &mut World, r: &mut Renderer, path: &Path, material: Material, at: Mat4, notes: &mut Vec<String>) -> Vec<Entity> {
+    if w.resource::<hearth_game::ModelCache>().is_none() {
+        w.insert_resource(hearth_game::ModelCache::default());
+    }
+    let parts = {
+        let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { return Vec::new() };
+        match cache.get(r, path) {
+            Ok((up, n)) => {
+                notes.extend(n);
+                up.flat_parts()
+            }
+            Err(e) => {
+                notes.push(format!("{}: {e}", path.display()));
+                return Vec::new();
+            }
+        }
+    };
+    let turn = Mat4::from_quat(Quat::from_rotation_z(std::f32::consts::PI));
+    parts
+        .into_iter()
+        .map(|(model, local)| {
+            let (scale, rotation, translation) = (at * turn * local).to_scale_rotation_translation();
+            let e = w.spawn_named("Lineside", Transform { translation, rotation, scale });
+            w.insert(e, Model { mesh: model.mesh, material });
+            e
+        })
+        .collect()
+}
+
+/// The signals: at every block boundary one facing each way, on the engineer's right for that way (beside the
+/// siding when there's one on that side), a mast with green, yellow and red lamps (C++ BuildSignals).
+fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, railway: &Railway, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Signals {
+    let mat = |pictures: &mut o3de::Pictures, r: &mut Renderer, name: &str| o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material")));
+    let mast_mat = mat(pictures, r, "SignalMast");
+    let dark = mat(pictures, r, "SignalDark");
+    let lit = [mat(pictures, r, "SignalGreen"), mat(pictures, r, "SignalYellow"), mat(pictures, r, "SignalRed")];
+    let mast_path = assets.join("Models").join("Signals").join("SignalMast").join("SignalMast.fbx");
+    let lamp_path = assets.join("Models").join("Signals").join("SignalLamp").join("SignalLamp.fbx");
+    const LENS: [f32; 3] = [5.82, 5.52, 5.22];
+    let mut out = Signals { lamps: Vec::new(), places: Vec::new(), dark, lit };
+    for sig in railway.signals(&[]) {
+        let p = net.main().at(sig.main);
+        let mut forward = Vec3::new(p.forward.x as f32, p.forward.y as f32, 0.0).normalize_or(Vec3::X);
+        if sig.westbound {
+            forward = -forward;
+        }
+        let right = forward.cross(Vec3::Z).normalize_or(Vec3::Y);
+        let mut outward = 3.4f32;
+        if sig.zone_siding >= 0 {
+            let offset = net.siding(sig.zone_siding as usize).offset;
+            let siding_on_right = if sig.westbound { offset > 0.0 } else { offset < 0.0 };
+            if siding_on_right {
+                outward += offset.abs() as f32;
+            }
+        }
+        let base = Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward - Vec3::Z * 0.2;
+        let frame = Mat4::from_cols(forward.extend(0.0), Vec3::Z.cross(forward).extend(0.0), Vec3::Z.extend(0.0), base.extend(1.0));
+        place_model(w, r, &mast_path, mast_mat, frame, notes);
+        let lamps = LENS.map(|h| place_model(w, r, &lamp_path, dark, frame * Mat4::from_translation(Vec3::Z * h), notes));
+        out.lamps.push(lamps);
+        out.places.push((sig.main, sig.westbound));
+    }
+    println!("IH: {} signals", out.lamps.len());
+    out
 }
 
 // ------------------------------------------------------------------------------------------------------------- track
@@ -888,10 +988,14 @@ fn step(w: &mut World) {
     }
     // each car on the rails where the sim has it
     let mut loco = (Vec3::ZERO, Mat3::IDENTITY);
+    let mut tender = loco;
     for (k, car) in s.train.cars().iter().enumerate() {
         let (at, frame3) = frame_at(&s.line, car.position);
         if k == 0 {
             loco = (at, frame3);
+        }
+        if k == 1 {
+            tender = (at, frame3);
         }
         if let Some(t) = s.cars.get(k).and_then(|&e| w.get_mut::<Transform>(e)) {
             t.translation = at;
@@ -933,6 +1037,28 @@ fn step(w: &mut World) {
             }
         }
     }
+    // the signals: the railway sees where the train is, and each signal shows its aspect (twice a second)
+    s.signal_clock += dt as f64;
+    if s.signal_clock >= 0.5 || frame < 3 {
+        s.signal_clock = 0.0;
+        let moves = [Movement { train: &s.train, route: &s.net, westbound: false }];
+        s.railway.update(&moves);
+        let infos = s.railway.signals(&moves);
+        for (lamps, info) in s.signals.lamps.iter().zip(&infos) {
+            let lit = match info.aspect {
+                Aspect::Clear => 0,
+                Aspect::Approach => 1,
+                Aspect::Stop => 2,
+            };
+            for (k, lamp) in lamps.iter().enumerate() {
+                for &e in lamp {
+                    if let Some(m) = w.get_mut::<Model>(e) {
+                        m.material = if k == lit { s.signals.lit[k] } else { s.signals.dark };
+                    }
+                }
+            }
+        }
+    }
     // the exhaust follows how hard she's worked
     if let (Some(e), Some(engine)) = (s.steam, s.train.steam()) {
         if let Some(em) = w.get_mut::<ParticleEmitter>(e) {
@@ -941,7 +1067,17 @@ fn step(w: &mut World) {
     }
     // the chase view: behind and to the left of the engine, looking along her ("side": beside her drivers, low)
     let (at, f) = loco;
-    let (eye, target) = if s.shore {
+    let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
+    let (eye, target) = if s.signal_view && next_signal < f64::MAX {
+        // from the cab's height, 120 ft short of the next signal ahead
+        let (sp, sf) = frame_at(&s.line, next_signal - 36.0);
+        let (gp, gf) = frame_at(&s.line, next_signal);
+        (sp - sf.y_axis * 1.6 + Vec3::Z * 4.2, gp - gf.y_axis * 3.4 + Vec3::Z * 4.6)
+    } else if s.cars_view {
+        // beside the tender and the first hopper, from the right, low: the cars up close
+        let (t, tf) = tender;
+        (t - tf.y_axis * 9.0 - tf.x_axis * 9.0 + Vec3::Z * 2.5, t - tf.x_axis * 6.0 + Vec3::Z * 2.0)
+    } else if s.shore {
         (Vec3::new(-6500.0, 5500.0, 17.0), Vec3::new(-6400.0, 6300.0, -2.5))
     } else if s.lake {
         (Vec3::new(-6000.0, 5200.0, 165.0), Vec3::new(-5800.0, 6450.0, -2.5))
