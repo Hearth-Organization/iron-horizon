@@ -160,7 +160,8 @@ fn main() {
     let mut game = Game::new(TITLE);
     game.update.add("iron horizon", step);
     // A resolution scale from the test's name ("s67": 67%); else full size.
-    let scale = a.variant.split('-').find_map(|p| p.strip_prefix('s').and_then(|n| n.parse::<f32>().ok())).map(|n| n / 100.0).unwrap_or(1.0);
+    // (playing: 67%, the size that holds about 60 fps on the RTX 5070 with everything on)
+    let scale = a.variant.split('-').find_map(|p| p.strip_prefix('s').and_then(|n| n.parse::<f32>().ok())).map(|n| n / 100.0).unwrap_or(if a.bench { 1.0 } else { 0.67 });
     let settings = Settings { width: a.width, height: a.height, fullscreen: a.fullscreen, vsync: !a.bench, sound: false, render_scale: scale, ..Settings::default() };
     let started = Instant::now();
     let result = hearth_game::run(game, settings, move |g, r, _audio| {
@@ -310,11 +311,20 @@ fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::
         let b = first.and_then(|c| w.get::<Model>(c)).and_then(|m| r.mesh_bounds(m.mesh));
         println!("IH-DEBUG ground: {} chunks; the first at {:?}, its mesh {:?}", chunks.len(), t.map(|t| t.translation), b);
     }
-    if let Some(colour) = pictures.get(r, &dir.join("macro_basecolor.png"), true) {
+    // Winter: the snow's own picture and bumps laid on every 3 m of ground (the C++ game's summer colours from afar
+    // lie under the snow cover anyway), so the snow near the track has grain and drifts instead of a flat white.
+    let textures = project.join("Assets").join("Textures");
+    let colour = pictures.get(r, &textures.join("snow_basecolor.png"), true);
+    let bumps = pictures.get(r, &textures.join("snow_normal.png"), false);
+    if colour.is_some() {
         for c in chunks {
             if let Some(m) = w.get_mut::<Model>(c) {
-                m.material.texture = Some(colour);
-                m.material.roughness = 0.95;
+                m.material.texture = colour;
+                m.material.normal_map = bumps;
+                m.material.normal_strength = 1.4;
+                m.material.uv_scale = 3.0;
+                m.material.metal_rough_map = None;
+                m.material.roughness = 0.9;
             }
         }
     }
