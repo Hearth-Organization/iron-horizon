@@ -26,9 +26,9 @@ O3DE material files read as they are (`game/src/o3de.rs`).
     CARGO_TARGET_DIR=<engine>/target cargo build --release --manifest-path rust/game/Cargo.toml
 
 `--bench NAME --frames N` measures and saves a screenshot to rust/shots, then quits. NAME is `chase` (everything) or
-parts joined with dashes: `notrees`, `neartrees`, `noshadows`, `noground`, `notrack`, `nort` (no ray tracing), `s67`
+parts joined with dashes: `notrees`, `neartrees`, `noshadows`, `noground`, `notrack`, `rt` (the engine's ray-traced shadows: grainy for now, off unless asked), `s67`
 (draw at 67% of the window and stretch it). On the owner's PC (RTX 5070, a 2880 by 1620 scaled window) on Dec 7:
-chase-s67 23.5 fps (from 2.7 at first), notrees-s67 39 fps.
+chase-s67 23.5 fps (from 2.7 at first), notrees-s67 39 fps; with the far stand-ins (far_forest.bin, crossed pictures from far_winter.png past a mile) chase-s67 30.9 fps with ray tracing, 33.4 without.
 
 On the PC the game runs from `<project>/rust/bin/ironhorizon`, started by the Hearth agent (`rust_game_start`,
 `rust_game_stop`, `rust_game_status`; its log is `logs` `rust_game`).

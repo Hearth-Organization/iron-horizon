@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use hearth_game::{Environment, Game, Model, MoreInstanced, ParticleEmitter, Settings, SunLight, Terrain, View};
-use hearth_render::{Fog, Instanced, MeshData, Renderer, Vertex};
+use hearth_render::{Fog, Instanced, Material, MeshData, Renderer, Vertex};
 use hearth_world::{Entity, Time, Transform, World};
 use ih_sim::line_data::test_line_points;
 use ih_sim::steam::SteamSpec;
@@ -33,7 +33,7 @@ struct Args {
     fullscreen: bool,
     bench: bool,
     /// which test (the helper passes a name with --bench): chase (everything), or any of notrees, noshadows,
-    /// neartrees, noground, notrack, nort (no ray tracing) joined with dashes
+    /// neartrees, noground, notrack, rt (ray-traced shadows), s67 (67% resolution) joined with dashes
     variant: String,
     frames: u64,
     warmup: u64,
@@ -221,7 +221,8 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         env.exposure = 1.0;
         env.shadows = !a.variant.contains("noshadows");
         env.wind = [3.0, 1.5, 0.0];
-        env.ray_tracing = !a.variant.contains("nort");
+        // the engine's ray-traced sun shadows are grainy (no denoiser yet) and slower: on only when asked ("rt")
+        env.ray_tracing = a.variant.split('-').any(|p| p == "rt");
         env.weather.snow = 0.45;
         env.fog = Some(Fog { color: [0.62, 0.68, 0.78], density: 0.00025, height_falloff: 0.0015, base_height: 0.0, max: 0.85, ..Fog::default() });
     }
@@ -458,7 +459,7 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             }
         }
     }
-    let mut sets = Vec::new();
+    let mut sets: Vec<Instanced> = Vec::new();
     let mut copies = 0;
     for (kv, at) in places.iter().enumerate() {
         if at.is_empty() {
@@ -466,7 +467,8 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
         }
         let (kind, variant) = (KINDS[kv / 4], kv % 4);
         let low = matches!(kind, "Juniper" | "Serviceberry" | "Boulder" | "Log" | "Stump" | "Fern");
-        let reach = if low { 450.0 } else if near_only { 600.0 } else { 3500.0 };
+        // real trees out to about a mile (the simple ones past 800 ft); the far stand-ins take over from there
+        let reach = if low { 450.0 } else if near_only { 600.0 } else { FAR_FROM };
         for (part, material) in [("Foliage", format!("Foliage{kind}Winter")), ("Wood", format!("Bark{kind}"))] {
             let name = format!("{kind}{variant}_{part}");
             let path = assets.join("Models").join("Trees").join(&name).join(format!("{name}.fbx"));
@@ -490,7 +492,7 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             }
             match r.add_instances(at) {
                 Ok(set) => {
-                    let split = if far.is_some() && !low { 250.0 } else { reach };
+                    let split = if far.is_some() && !low { 250.0f32.min(reach) } else { reach };
                     sets.push(Instanced { mesh, material: mat, set, max_distance: split, min_distance: 0.0 });
                     if let (Some(f), false) = (far, low) {
                         sets.push(Instanced { mesh: f, material: mat, set, max_distance: reach, min_distance: split });
@@ -501,9 +503,96 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             }
         }
     }
-    println!("IH: forest: {} kinds and variants, {copies} copies", sets.len());
+    let (far_sets, far_copies) = far_forest(r, assets, pictures, &mut notes);
+    println!("IH: forest: {} kinds and variants, {copies} copies; {far_copies} far stand-ins", sets.len());
+    sets.extend(far_sets);
     w.insert_resource(MoreInstanced(sets));
     notes
+}
+
+/// Where the far stand-ins take over from the real trees (m), and how far they go.
+const FAR_FROM: f32 = 1600.0;
+const FAR_TO: f32 = 15000.0;
+
+/// The far forest (far_forest.bin: stand-ins over every mountainside, one for about nine real trees), each a pair of
+/// crossed pictures of its kind from the C++ game's winter atlas (far_winter.png, far_trees.json), cut out, both sides
+/// drawn: what the C++ game shows past its real trees.
+fn far_forest(r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, notes: &mut Vec<String>) -> (Vec<Instanced>, usize) {
+    let world = assets.join("World");
+    let (Ok(data), Some(meta)) = (std::fs::read(world.join("far_forest.bin")), std::fs::read_to_string(world.join("far_trees.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())) else {
+        notes.push("no far forest (far_forest.bin, far_trees.json)".into());
+        return (Vec::new(), 0);
+    };
+    if data.len() < 28 + 8 * KINDS.len() || &data[0..4] != b"IHFF" {
+        notes.push("far_forest.bin isn't one".into());
+        return (Vec::new(), 0);
+    }
+    let Some(atlas) = pictures.get(r, &assets.join("Textures").join("Trees").join("far_winter.png"), true) else {
+        return (Vec::new(), 0);
+    };
+    let f32_at = |p: usize| f32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+    let i32_at = |p: usize| i32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+    let (cell, ox, oy, nx, ny) = (f32_at(8), f32_at(12), f32_at(16), i32_at(20) as usize, i32_at(24) as usize);
+    let sizes: Vec<(f32, f32)> = (0..KINDS.len()).map(|k| (f32_at(28 + 8 * k), f32_at(32 + 8 * k))).collect();
+    let off0 = 28 + 8 * KINDS.len();
+    let offsets: Vec<u32> = (0..=nx * ny).map(|k| u32::from_le_bytes(data[off0 + 4 * k..off0 + 4 * k + 4].try_into().unwrap())).collect();
+    let trees = off0 + 4 * (nx * ny + 1);
+    let mut places: Vec<Vec<Mat4>> = vec![Vec::new(); KINDS.len()];
+    for cy in 0..ny {
+        for cx in 0..nx {
+            let c = cy * nx + cx;
+            for t in offsets[c]..offsets[c + 1] {
+                let p = trees + 8 * t as usize;
+                let u16_at = |q: usize| u16::from_le_bytes([data[q], data[q + 1]]) as f32;
+                let x = ox + (cx as f32 + u16_at(p) / 65535.0) * cell;
+                let y = oy + (cy as f32 + u16_at(p + 2) / 65535.0) * cell;
+                let z = u16_at(p + 4) / 50.0 - 100.0;
+                let kind = data[p + 6] as usize / 4;
+                let ys = data[p + 7];
+                let size = 0.55 + 0.04 * (ys & 15) as f32;
+                let yaw = (ys >> 4) as f32 / 16.0 * std::f32::consts::TAU;
+                if kind < places.len() {
+                    places[kind].push(Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_z(yaw), Vec3::new(x, y, z)));
+                }
+            }
+        }
+    }
+    let names: Vec<String> = meta["kinds"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(String::from)).collect();
+    let cols = meta["cols"].as_u64().unwrap_or(4) as usize;
+    let cellpx = [meta["cell"][0].as_f64().unwrap_or(256.0) as f32, meta["cell"][1].as_f64().unwrap_or(512.0) as f32];
+    let atlaspx = [meta["atlas"][0].as_f64().unwrap_or(1024.0) as f32, meta["atlas"][1].as_f64().unwrap_or(2048.0) as f32];
+    let material = Material { texture: Some(atlas), color: [1.0; 4], roughness: 0.95, alpha_cutoff: 0.5, double_sided: true, ..Material::default() };
+    let mut out = Vec::new();
+    let mut total = 0;
+    for (k, at) in places.iter().enumerate() {
+        let (width, height) = sizes[k];
+        let Some(slot) = names.iter().position(|n| n == KINDS[k]) else { continue };
+        if at.is_empty() || width <= 0.0 || height <= 0.0 {
+            continue;
+        }
+        let (col, row) = ((slot % cols) as f32, (slot / cols) as f32);
+        let (u0, v0) = (col * cellpx[0] / atlaspx[0], row * cellpx[1] / atlaspx[1]);
+        let (u1, v1) = (u0 + cellpx[0] / atlaspx[0], v0 + cellpx[1] / atlaspx[1]);
+        // two pictures crossed at right angles, standing on the ground
+        let mut mesh = MeshData::default();
+        for (dx, dy) in [(1.0f32, 0.0f32), (0.0, 1.0)] {
+            let base = mesh.vertices.len() as u32;
+            let h = width * 0.5;
+            let normal = [-dy, dx, 0.0];
+            for (sx, z, u, v) in [(-h, 0.0, u0, v1), (h, 0.0, u1, v1), (h, height, u1, v0), (-h, height, u0, v0)] {
+                mesh.vertices.push(Vertex { pos: [dx * sx, dy * sx, z], normal, uv: [u, v] });
+            }
+            mesh.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        match r.add_mesh(&mesh).and_then(|m| r.add_instances(at).map(|set| (m, set))) {
+            Ok((mesh, set)) => {
+                out.push(Instanced { mesh, material, set, max_distance: FAR_TO, min_distance: FAR_FROM });
+                total += at.len();
+            }
+            Err(e) => notes.push(format!("far {}: {e}", KINDS[k])),
+        }
+    }
+    (out, total)
 }
 
 // ---------------------------------------------------------------------------------------------------------- the train
