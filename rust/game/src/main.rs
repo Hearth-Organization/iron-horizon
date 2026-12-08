@@ -192,6 +192,8 @@ struct State {
     moving: Vec<Vec<Moving>>,
     /// The view beside the engine's drivers instead of the chase.
     side: bool,
+    /// A view into the trees beside the line (to see them up close).
+    trees: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -259,6 +261,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         cars,
         moving,
         side: a.variant.split('-').any(|p| p == "side"),
+        trees: a.variant.split('-').any(|p| p == "intrees"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -505,6 +508,12 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             let mut mat = o3de::material(r, pictures, &mat_path);
             if part == "Wood" {
                 mat.alpha_cutoff = 0.0;
+            } else {
+                // the winter needles are drawn with their snow on: the weather's snow on top of that turned whole
+                // trees pale blue-white, so the foliage keeps out of it
+                mat.sheltered = true;
+                // and a little darker and greener: under the bright winter sky they read pale blue
+                mat.color = [mat.color[0] * 0.72, mat.color[1] * 0.84, mat.color[2] * 0.66, mat.color[3]];
             }
             match r.add_instances(at) {
                 Ok(set) => {
@@ -898,7 +907,9 @@ fn step(w: &mut World) {
     }
     // the chase view: behind and to the left of the engine, looking along her ("side": beside her drivers, low)
     let (at, f) = loco;
-    let (eye, target) = if s.side {
+    let (eye, target) = if s.trees {
+        (at - f.y_axis * 30.0 + Vec3::Z * 3.0, at - f.y_axis * 60.0 + f.x_axis * 10.0 + Vec3::Z * 6.0)
+    } else if s.side {
         (at + f.x_axis * 2.0 + f.y_axis * 9.0 + Vec3::Z * 2.2, at + f.x_axis * 1.0 + Vec3::Z * 1.4)
     } else {
         (at - f.x_axis * 48.0 + f.y_axis * 16.0 + Vec3::Z * 11.0, at + f.x_axis * 12.0 + Vec3::Z * 2.0)
