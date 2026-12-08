@@ -12,7 +12,7 @@ mod o3de;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use hearth_game::{Environment, Game, Model, MoreInstanced, ParticleEmitter, Settings, SunLight, Terrain, View};
 use hearth_render::{Fog, Instanced, Material, MeshData, Renderer, Vertex};
 use hearth_world::{Entity, Time, Transform, World};
@@ -187,6 +187,10 @@ struct State {
     target: f64,
     /// each sim car's root entity
     cars: Vec<Entity>,
+    /// Each car's wheels and trucks.
+    moving: Vec<Vec<Moving>>,
+    /// The view beside the engine's drivers instead of the chase.
+    side: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -241,7 +245,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees")));
     }
     w.insert_resource(hearth_game::profile::Profile::default());
-    let (train, cars, steam) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
+    let (train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -252,6 +256,8 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         driver: EasyDriver::new(),
         target: CHASE_SPEED,
         cars,
+        moving,
+        side: a.variant.split('-').any(|p| p == "side"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -598,9 +604,66 @@ fn far_forest(r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, no
 // ---------------------------------------------------------------------------------------------------------- the train
 
 struct Part {
+    part: String,
+    kind: String,
+    /// The truck (by its part name) a wheelset rides in.
+    truck: Option<String>,
     model: String,
     material: String,
     pivot: Vec3,
+    /// Rods: their crank pin (from the axle at the wheel's turn 0), how they move ("" riding the pin, "link" the main
+    /// rod from pin to crosshead, "slide" the crosshead), the main axle, the crosshead's guide, and the wheels' radius.
+    rod: Option<Rod>,
+}
+
+#[derive(Clone, Copy)]
+struct Rod {
+    crank: Vec3,
+    motion: u8,
+    axle: Vec3,
+    guide: Vec3,
+    gain: f32,
+    radius: f32,
+}
+
+impl Rod {
+    /// Where the rod moves to with the wheels turned `angle` (C++ TestLineComponent's spin, the same rules).
+    fn moved(&self, angle: f32) -> Mat4 {
+        let turn = Quat::from_rotation_y(angle);
+        if self.motion == 0 {
+            return Mat4::from_translation(turn * self.crank - self.crank);
+        }
+        let pin0 = self.axle + self.crank;
+        let pin = self.axle + turn * self.crank;
+        let length = (self.guide - pin0).length();
+        let rise = self.guide.z - pin.z;
+        let along = (length * length - rise * rise).max(0.0).sqrt();
+        let end = Vec3::new(pin.x + if self.guide.x >= pin0.x { along } else { -along }, self.guide.y, self.guide.z);
+        let moved = end.x - self.guide.x;
+        if self.motion == 1 {
+            let swing = Quat::from_rotation_arc((self.guide - pin0).normalize_or_zero(), (end - pin).normalize_or_zero());
+            return Mat4::from_translation(pin) * Mat4::from_quat(swing) * Mat4::from_translation(-pin0);
+        }
+        Mat4::from_translation(Vec3::new(self.gain * moved, 0.0, 0.0))
+    }
+}
+
+/// A piece of a car that moves on it: wheels turning, trucks swinging under the body on curves.
+struct Moving {
+    entity: Entity,
+    /// Its place and turn on the car as it stands (pivot included).
+    base_t: Vec3,
+    base_r: Quat,
+    pivot: Vec3,
+    /// Wheels: their radius (feet in the files are metres here: the axle's height).
+    radius: Option<f32>,
+    /// Added to the wheels' turn: the left drivers lead the right by a quarter turn, as their rods do (the roster
+    /// draws every driver with its crank pin at the top).
+    phase: f32,
+    /// A truck itself, or the truck (its pivot) the wheels are in.
+    is_truck: bool,
+    in_truck: Option<Vec3>,
+    rod: Option<Rod>,
 }
 
 struct Vehicle {
@@ -619,9 +682,27 @@ fn vehicle(assets: &Path, id: &str) -> Result<Vehicle, String> {
         .into_iter()
         .flatten()
         .map(|p| Part {
+            part: p["part"].as_str().unwrap_or("").to_string(),
+            kind: p["kind"].as_str().unwrap_or("").to_string(),
+            truck: p["truck"].as_str().map(str::to_string),
             model: p["model"].as_str().unwrap_or("").to_string(),
             material: p["material"].as_str().unwrap_or("").to_string(),
             pivot: Vec3::new(n(&p["pivot"][0]), n(&p["pivot"][1]), n(&p["pivot"][2])),
+            rod: (p["kind"] == "rod").then(|| {
+                let v3 = |x: &serde_json::Value| Vec3::new(n(&x[0]), n(&x[1]), n(&x[2]));
+                Rod {
+                    crank: v3(&p["crank"]),
+                    motion: match p["motion"].as_str().unwrap_or("") {
+                        "link" => 1,
+                        "slide" => 2,
+                        _ => 0,
+                    },
+                    axle: v3(&p["axle"]),
+                    guide: v3(&p["guide"]),
+                    gain: p["gain"].as_f64().unwrap_or(1.0) as f32,
+                    radius: n(&p["wheel_radius"]),
+                }
+            }),
         })
         .collect();
     Ok(Vehicle { length: v["length"].as_f64().unwrap_or(15.0), parts })
@@ -630,7 +711,7 @@ fn vehicle(assets: &Path, id: &str) -> Result<Vehicle, String> {
 /// Our 4-8-8-4, its tender and `cars` loaded covered hoppers: the sim's train (each car as long as its model) and an
 /// entity for each car with its parts as children.
 #[allow(clippy::too_many_arguments)]
-fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, cars: usize, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> (Train, Vec<Entity>, Option<Entity>) {
+fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, cars: usize, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> (Train, Vec<Entity>, Option<Entity>, Vec<Vec<Moving>>) {
     let ids: Vec<&str> = ["ih_st_4884_ihr", "ih_st_4884_ihr_tender"].into_iter().chain(std::iter::repeat("ih_chop54_2").take(cars)).collect();
     let mut vehicles = Vec::new();
     for id in &ids {
@@ -657,10 +738,13 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
         w.insert_resource(hearth_game::ModelCache::default());
     }
     let mut roots = Vec::new();
+    let mut moving_all = Vec::new();
     let mut steam = None;
     for (k, (id, v)) in ids.iter().zip(&vehicles).enumerate() {
         let root = w.spawn_named(id, Transform::default());
+        let mut moving = Vec::new();
         for p in &v.parts {
+            let truck_pivot = p.truck.as_ref().and_then(|t| v.parts.iter().find(|q| &q.part == t)).map(|q| q.pivot);
             let path = assets.join("Content").join(id).join(&p.model).join(format!("{}.fbx", p.model));
             let parts = {
                 let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { continue };
@@ -684,6 +768,19 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
                 let e = w.spawn_named(&p.model, Transform { translation: p.pivot + turn * translation, rotation: turn * rotation, scale });
                 w.insert(e, Model { mesh: model.mesh, material });
                 let _ = w.set_parent(e, Some(root));
+                if p.kind == "wheels" || p.kind == "truck" || p.rod.is_some_and(|r| r.radius > 0.1) {
+                    moving.push(Moving {
+                        entity: e,
+                        base_t: turn * translation,
+                        base_r: turn * rotation,
+                        pivot: p.pivot,
+                        radius: (p.kind == "wheels" && p.pivot.z > 0.1).then_some(p.pivot.z),
+                        is_truck: p.kind == "truck",
+                        in_truck: truck_pivot,
+                        rod: p.rod,
+                        phase: if p.part.starts_with("driver") && p.part.ends_with("_l") { std::f32::consts::FRAC_PI_2 } else { 0.0 },
+                    });
+                }
             }
         }
         if k == 0 {
@@ -711,9 +808,10 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
             steam = Some(stack);
         }
         roots.push(root);
+        moving_all.push(moving);
     }
     let _ = line;
-    (train, roots, steam)
+    (train, roots, steam, moving_all)
 }
 
 // ---------------------------------------------------------------------------------------------------------- each frame
@@ -746,6 +844,41 @@ fn step(w: &mut World) {
             t.translation = at;
             t.rotation = Quat::from_mat3(&frame3);
         }
+        // its trucks on the rails under it (swung and shifted on curves), its wheels rolling
+        let body = Quat::from_mat3(&frame3).inverse();
+        let on_car = |x: f32| {
+            let (p, f) = frame_at(&s.line, car.position + x as f64);
+            let local = body * (p - at);
+            let dir = body * f.x_axis;
+            (Vec2::new(local.x, local.y), dir.y.atan2(dir.x))
+        };
+        for m in s.moving.get(k).into_iter().flatten() {
+            if let Some(rod) = m.rod {
+                let angle = ((car.position / rod.radius as f64) % std::f64::consts::TAU) as f32;
+                let mv = rod.moved(angle);
+                let (_, turn, _) = mv.to_scale_rotation_translation();
+                if let Some(t) = w.get_mut::<Transform>(m.entity) {
+                    t.translation = mv.transform_point3(m.pivot + m.base_t);
+                    t.rotation = turn * m.base_r;
+                }
+                continue;
+            }
+            let spin = m.radius.map(|r| Quat::from_rotation_y(((car.position / r as f64) % std::f64::consts::TAU) as f32 + m.phase)).unwrap_or(Quat::IDENTITY);
+            let truck = if m.is_truck { Some(m.pivot) } else { m.in_truck };
+            let (translation, rotation) = match truck {
+                Some(tp) => {
+                    let (xy, yaw) = on_car(tp.x);
+                    let swing = Quat::from_rotation_z(yaw);
+                    let at_truck = Vec3::new(xy.x, xy.y, tp.z);
+                    (at_truck + swing * (m.pivot - tp + spin * m.base_t), swing * spin * m.base_r)
+                }
+                None => (m.pivot + spin * m.base_t, spin * m.base_r),
+            };
+            if let Some(t) = w.get_mut::<Transform>(m.entity) {
+                t.translation = translation;
+                t.rotation = rotation;
+            }
+        }
     }
     // the exhaust follows how hard she's worked
     if let (Some(e), Some(engine)) = (s.steam, s.train.steam()) {
@@ -753,10 +886,13 @@ fn step(w: &mut World) {
             em.rate = 40.0 + (engine.steam_use() as f32 * 25.0).min(300.0);
         }
     }
-    // the chase view: behind and to the left of the engine, looking along her
+    // the chase view: behind and to the left of the engine, looking along her ("side": beside her drivers, low)
     let (at, f) = loco;
-    let eye = at - f.x_axis * 48.0 + f.y_axis * 16.0 + Vec3::Z * 11.0;
-    let target = at + f.x_axis * 12.0 + Vec3::Z * 2.0;
+    let (eye, target) = if s.side {
+        (at + f.x_axis * 2.0 + f.y_axis * 9.0 + Vec3::Z * 2.2, at + f.x_axis * 1.0 + Vec3::Z * 1.4)
+    } else {
+        (at - f.x_axis * 48.0 + f.y_axis * 16.0 + Vec3::Z * 11.0, at + f.x_axis * 12.0 + Vec3::Z * 2.0)
+    };
     if let Some(t) = w.get_mut::<Transform>(s.camera) {
         t.translation = eye;
         t.rotation = look_at(eye, target);
