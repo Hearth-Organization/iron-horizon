@@ -365,18 +365,25 @@ def leaf_card(shape, season, rng, n=512):
     """A cluster of leaves on twigs, or (winter) the bare twigs."""
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    twig = (78, 66, 56, 255) if season != "Winter" else (112, 100, 90, 255)
+    twig = (78, 66, 56, 255) if season != "Winter" else (84, 74, 66, 255)
     tips = []
-    for _ in range(9 if season != "Winter" else 5):
+    for _ in range(9 if season != "Winter" else 7):
         a = rng.uniform(-2.7, -0.45)
         L = rng.uniform(0.28, 0.5) * n
         x1, y1 = n / 2 + L * math.cos(a), n * 0.95 + L * math.sin(a) * 1.6
-        d.line([(n / 2, n * 0.97), (x1, y1)], fill=twig, width=3 if season == "Winter" else 4)
-        if season == "Winter":      # finer twigs forking off each
-            for s in np.linspace(0.45, 0.9, 2):
-                px, py = n / 2 + (x1 - n / 2) * s, n * 0.97 + (y1 - n * 0.97) * s
-                b = a + rng.choice([-0.6, 0.6])
-                d.line([(px, py), (px + 50 * math.cos(b), py + 50 * math.sin(b))], fill=twig, width=2)
+        d.line([(n / 2, n * 0.97), (x1, y1)], fill=twig, width=6 if season == "Winter" else 4)
+        if season == "Winter":      # finer twigs forking off each, and off those (the owner, Dec 7: bare trees
+            # read thin up close; a real bare crown is a haze of fine twigs)
+            def fork(x, y, a, L, w, depth):
+                for s in np.linspace(0.35, 0.9, 3 if depth == 0 else 2):
+                    px, py = x + L * math.cos(a) * s, y + L * math.sin(a) * s
+                    b = a + rng.choice([-1.0, 1.0]) * rng.uniform(0.35, 0.8)
+                    l2 = L * rng.uniform(0.35, 0.55)
+                    d.line([(px, py), (px + l2 * math.cos(b), py + l2 * math.sin(b))], fill=twig, width=w)
+                    if depth < 2:
+                        fork(px, py, b, l2, max(2, w - 1), depth + 1)
+            # thick enough to survive the picture's smaller copies far off (thin lines vanish under the cut-out)
+            fork(n / 2, n * 0.97, a, math.hypot(x1 - n / 2, y1 - n * 0.97), 4, 0)
         tips += [(n / 2 + (x1 - n / 2) * s, n * 0.97 + (y1 - n * 0.97) * s) for s in np.linspace(0.3, 1, 5)]
     if season == "Winter":
         return img
