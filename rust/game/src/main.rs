@@ -211,6 +211,8 @@ struct Bench {
 }
 
 fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
+    // the sharp sun shadow out to 200 ft round the view, so the trees beside the line shade the snow
+    r.near_shadow_radius = 60.0;
     let mut notes = Vec::new();
     let assets = a.project.join("Assets");
     let mut pictures = o3de::Pictures::default();
