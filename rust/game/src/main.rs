@@ -508,6 +508,8 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             let mut mat = o3de::material(r, pictures, &mat_path);
             if part == "Wood" {
                 mat.alpha_cutoff = 0.0;
+                // the bark read bright orange in the low winter sun: browner and a touch darker
+                mat.color = [mat.color[0] * 0.72, mat.color[1] * 0.74, mat.color[2] * 0.8, mat.color[3]];
             } else {
                 // the winter needles are drawn with their snow on: the weather's snow on top of that turned whole
                 // trees pale blue-white, so the foliage keeps out of it
