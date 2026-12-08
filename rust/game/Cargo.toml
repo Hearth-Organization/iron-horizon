@@ -1,0 +1,28 @@
+# Iron Horizon on the Rust Hearth Engine: the game program, `ironhorizon`. Its own workspace (the sim's tests in
+# ../crates build without the engine); the engine is the hearth-engine repo checked out beside this one
+# (../../../hearth-engine/hearth-rust).
+[package]
+name = "ih-game"
+version = "0.0.0"  # the owner picks version numbers; this isn't shipped on its own
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "ironhorizon"
+path = "src/main.rs"
+
+[dependencies]
+ih-sim = { path = "../crates/ih-sim" }
+hearth-game = { path = "../../../hearth-engine/hearth-rust/hearth-game" }
+hearth-render = { path = "../../../hearth-engine/hearth-rust/hearth-render" }
+hearth-world = { path = "../../../hearth-engine/hearth-rust/hearth-world" }
+hearth-assets = { path = "../../../hearth-engine/hearth-rust/hearth-assets" }
+glam = "0.34"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff"] }
+serde_json = "1"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"

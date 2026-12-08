@@ -1,0 +1,709 @@
+//! Iron Horizon on the Rust Hearth Engine: the first scene (Dec 7, 2026). The mountain line's real ground (the C++
+//! game's heightmap and colour), its track laid along the ported sim's own spline, the forest from forest.bin (every
+//! tree, drawn as copies on the graphics card), and our 4-8-8-4 with its tender and loaded covered hoppers, driven by
+//! the ported sim (ih-sim: the boiler, air brakes, couplers, the easy driver) at 40 mph, under a winter sky, with a
+//! chase camera and a steam plume. With `--bench` it measures the frame rate and saves a screenshot, then quits.
+//!
+//!     ironhorizon [--project DIR] [--windowed | --fullscreen] [--width W --height H] [--bench --frames N]
+//!                 [--warmup N] [--cars N] [--no-trees] [--inspect FILE.fbx]
+
+mod o3de;
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use glam::{Mat3, Mat4, Quat, Vec3};
+use hearth_game::{Environment, Game, Model, MoreInstanced, ParticleEmitter, Settings, SunLight, Terrain, View};
+use hearth_render::{Fog, Instanced, MeshData, Renderer, Vertex};
+use hearth_world::{Entity, Time, Transform, World};
+use ih_sim::line_data::test_line_points;
+use ih_sim::steam::SteamSpec;
+use ih_sim::track::{Track, TrackSpline};
+use ih_sim::train::{covered_hopper, CarSpec, EasyDriver, Train, Weather};
+
+const TITLE: &str = "Iron Horizon";
+/// 40 mph
+const CHASE_SPEED: f64 = 17.88;
+
+#[derive(Clone, Debug)]
+struct Args {
+    project: PathBuf,
+    width: u32,
+    height: u32,
+    fullscreen: bool,
+    bench: bool,
+    /// which test (the helper passes a name with --bench): chase (everything), or any of notrees, noshadows,
+    /// neartrees, noground, notrack, nort (no ray tracing) joined with dashes
+    variant: String,
+    frames: u64,
+    warmup: u64,
+    cars: usize,
+    trees: bool,
+    inspect: Option<PathBuf>,
+}
+
+fn args() -> Args {
+    // The program sits in <project>/rust/bin: the project (its Assets) is three folders up.
+    let exe_project = std::env::current_exe().ok().and_then(|e| e.parent()?.parent()?.parent().map(Path::to_path_buf));
+    let mut a = Args {
+        project: std::env::var_os("IH_PROJECT").map(PathBuf::from).or(exe_project).unwrap_or_else(|| PathBuf::from(".")),
+        width: 1920,
+        height: 1080,
+        fullscreen: false,
+        bench: false,
+        variant: "chase".into(),
+        frames: 1800,
+        warmup: 240,
+        cars: 30,
+        trees: true,
+        inspect: None,
+    };
+    let list: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    let value = |i: usize| list.get(i + 1).cloned().unwrap_or_default();
+    while i < list.len() {
+        match list[i].as_str() {
+            "--project" => {
+                a.project = PathBuf::from(value(i));
+                i += 1;
+            }
+            "--width" => {
+                a.width = value(i).parse().unwrap_or(a.width);
+                i += 1;
+            }
+            "--height" => {
+                a.height = value(i).parse().unwrap_or(a.height);
+                i += 1;
+            }
+            "--frames" => {
+                a.frames = value(i).parse().unwrap_or(a.frames);
+                i += 1;
+            }
+            "--warmup" => {
+                a.warmup = value(i).parse().unwrap_or(a.warmup);
+                i += 1;
+            }
+            "--cars" => {
+                a.cars = value(i).parse().unwrap_or(a.cars);
+                i += 1;
+            }
+            "--inspect" => {
+                a.inspect = Some(PathBuf::from(value(i)));
+                i += 1;
+            }
+            // the helper's level and console port: not used yet
+            "--level" | "--console-port" => i += 1,
+            "--fullscreen" => a.fullscreen = true,
+            "--windowed" => a.fullscreen = false,
+            "--bench" => {
+                a.bench = true;
+                // the helper passes a name with it (which test): only the chase view so far
+                if let Some(n) = list.get(i + 1).filter(|n| !n.starts_with("--")) {
+                    a.variant = n.clone();
+                    i += 1;
+                }
+            }
+            "--no-trees" => a.trees = false,
+            other => eprintln!("ironhorizon: \"{other}\" isn't something it takes (ignored)"),
+        }
+        i += 1;
+    }
+    a
+}
+
+/// Prints what a model file holds and where its meshes lie (no graphics card needed): for checking how the C++ game's
+/// FBX files come in.
+fn inspect(path: &Path) {
+    let file = match hearth_assets::load(path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    println!("{}: {} meshes, {} materials, {} pictures, {} nodes", path.display(), file.meshes.len(), file.materials.len(), file.images.len(), file.nodes.len());
+    for n in &file.notes {
+        println!("  note: {n}");
+    }
+    let mut todo: Vec<(usize, Mat4)> = file.roots.iter().map(|&r| (r, Mat4::IDENTITY)).collect();
+    while let Some((n, parent)) = todo.pop() {
+        let node = &file.nodes[n];
+        let m = parent * Mat4::from_scale_rotation_translation(node.scale, node.rotation, node.translation);
+        if let Some(k) = node.mesh {
+            for (mesh, mat) in &file.meshes[k].parts {
+                let (lo, hi) = bounds(mesh, m);
+                println!("  node \"{}\" mesh \"{}\" ({} triangles, material {:?}): {:?} .. {:?}", node.name, file.meshes[k].name, mesh.indices.len() / 3, mat, lo, hi);
+            }
+        }
+        todo.extend(node.children.iter().map(|&c| (c, m)));
+    }
+}
+
+fn bounds(mesh: &MeshData, m: Mat4) -> (Vec3, Vec3) {
+    mesh.vertices.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| {
+        let p = m.transform_point3(Vec3::from(v.pos));
+        (lo.min(p), hi.max(p))
+    })
+}
+
+fn main() {
+    let a = args();
+    if let Some(file) = &a.inspect {
+        inspect(file);
+        return;
+    }
+    let assets = a.project.join("Assets");
+    if !assets.join("World").join("forest.bin").exists() {
+        eprintln!("ironhorizon: no Iron Horizon project at {} (give --project, or set IH_PROJECT)", a.project.display());
+        std::process::exit(1);
+    }
+    let mut game = Game::new(TITLE);
+    game.update.add("iron horizon", step);
+    // A resolution scale from the test's name ("s67": 67%); else full size.
+    let scale = a.variant.split('-').find_map(|p| p.strip_prefix('s').and_then(|n| n.parse::<f32>().ok())).map(|n| n / 100.0).unwrap_or(1.0);
+    let settings = Settings { width: a.width, height: a.height, fullscreen: a.fullscreen, vsync: !a.bench, sound: false, render_scale: scale, ..Settings::default() };
+    let started = Instant::now();
+    let result = hearth_game::run(game, settings, move |g, r, _audio| {
+        let notes = setup(&mut g.world, r, &a);
+        for n in notes.iter().take(40) {
+            eprintln!("note: {n}");
+        }
+        if notes.len() > 40 {
+            eprintln!("note: ... and {} more", notes.len() - 40);
+        }
+        println!("IH: the scene was ready in {:.1} s", started.elapsed().as_secs_f32());
+    });
+    if let Err(e) = result {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+/// Everything the game keeps between frames (a world resource).
+struct State {
+    line: TrackSpline,
+    train: Train,
+    driver: EasyDriver,
+    target: f64,
+    /// each sim car's root entity
+    cars: Vec<Entity>,
+    camera: Entity,
+    steam: Option<Entity>,
+    bench: Option<Bench>,
+    shots: PathBuf,
+    last_report: f64,
+    frames_since: u32,
+}
+
+struct Bench {
+    warmup: u64,
+    frames: u64,
+    times: Vec<f32>,
+    done: bool,
+    quit_at: Option<u64>,
+}
+
+fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
+    let mut notes = Vec::new();
+    let assets = a.project.join("Assets");
+    let mut pictures = o3de::Pictures::default();
+    // The map is about 12 miles across: plain f32 places are good to a few hundredths of an inch anywhere on it, so
+    // the engine's floating origin (which moves the world under the camera) stays off until the train, the camera and
+    // the forest's copies follow it.
+    w.insert_resource(hearth_game::FloatingOrigin { on: false, ..Default::default() });
+
+    // A clear winter afternoon: low sun, snow on what faces up, the air hazy down the valleys.
+    if let Some(env) = w.resource_mut::<Environment>() {
+        if let Some(sky) = env.sky.as_mut() {
+            sky.physical = true;
+            sky.clouds = 0.25;
+        }
+        env.exposure = 1.0;
+        env.shadows = !a.variant.contains("noshadows");
+        env.wind = [3.0, 1.5, 0.0];
+        env.ray_tracing = !a.variant.contains("nort");
+        env.weather.snow = 0.45;
+        env.fog = Some(Fog { color: [0.62, 0.68, 0.78], density: 0.00025, height_falloff: 0.0015, base_height: 0.0, max: 0.85, ..Fog::default() });
+    }
+    let sun = w.spawn_named("Sun", Transform { rotation: Quat::from_rotation_z(0.9) * Quat::from_rotation_x(-1.1), ..Transform::default() });
+    w.insert(sun, SunLight { intensity: 5.0, ..SunLight::default() });
+
+    println!("IH: test \"{}\"", a.variant);
+    if !a.variant.contains("noground") {
+        notes.extend(ground(w, r, &a.project, &mut pictures));
+    }
+    let line = TrackSpline::new(test_line_points(), 0.5);
+    if !a.variant.contains("notrack") {
+        notes.extend(track(w, r, &assets, &line, &mut pictures));
+    }
+    if a.trees && !a.variant.contains("notrees") {
+        notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees")));
+    }
+    w.insert_resource(hearth_game::profile::Profile::default());
+    let (train, cars, steam) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
+
+    let camera = w.spawn_named("Camera", Transform::default());
+    w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
+    let shots = a.project.join("rust").join("shots");
+    w.insert_resource(State {
+        line,
+        train,
+        driver: EasyDriver::new(),
+        target: CHASE_SPEED,
+        cars,
+        camera,
+        steam,
+        bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
+        shots,
+        last_report: 0.0,
+        frames_since: 0,
+    });
+    notes.extend(pictures.notes.drain(..));
+    println!("IH: {} pictures on the graphics card", pictures.count());
+    notes
+}
+
+// ------------------------------------------------------------------------------------------------------------ ground
+
+/// The mountain line's heightmap (Assets/Terrain/mountainline, made by Tools/make_heightmap.py) as the engine's
+/// terrain, wearing the C++ game's ground colour from afar.
+fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::Pictures) -> Vec<String> {
+    let mut notes = Vec::new();
+    let dir = project.join("Assets").join("Terrain").join("mountainline");
+    let meta: serde_json::Value = match std::fs::read_to_string(dir.join("terrain.json")).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+        Some(m) => m,
+        None => return vec![format!("no {}: no ground", dir.join("terrain.json").display())],
+    };
+    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
+    let (min, size) = ([f(&meta["min"][0]), f(&meta["min"][1])], f(&meta["size"][0]));
+    let (lo, hi) = (f(&meta["height_min"]), f(&meta["height_max"]));
+    // The engine reads 16-bit PNG heights; the C++ game's are a TIFF. Made once, kept beside the program.
+    let cache = project.join("rust").join("cache");
+    let png = cache.join("mountainline-height16.png");
+    if !png.exists() {
+        let _ = std::fs::create_dir_all(&cache);
+        match image::open(dir.join("height_gsi16.tif")) {
+            Ok(img) => {
+                if let Err(e) = img.into_luma16().save(&png) {
+                    notes.push(format!("the heights couldn't be saved as {}: {e}", png.display()));
+                }
+            }
+            Err(e) => notes.push(format!("the heightmap couldn't be read: {e}")),
+        }
+    }
+    let t = Terrain { size, spacing: size / 2048.0, height: hi - lo, heightmap: png.to_string_lossy().into_owned(), rock_slope: 90.0, ..Terrain::default() };
+    let e = w.spawn_named("Ground", Transform::at(Vec3::new(min[0] + size * 0.5, min[1] + size * 0.5, lo)));
+    w.insert(e, t);
+    notes.extend(hearth_game::terrain::build(w, r, project));
+    // the C++ game's colour from afar (snow, rock, forest floor) over the whole map
+    let chunks: Vec<Entity> = w.get::<hearth_world::Children>(e).map(|c| c.0.clone()).unwrap_or_default();
+    {
+        let first = chunks.first().copied();
+        let t = first.and_then(|c| w.get::<Transform>(c).copied());
+        let b = first.and_then(|c| w.get::<Model>(c)).and_then(|m| r.mesh_bounds(m.mesh));
+        println!("IH-DEBUG ground: {} chunks; the first at {:?}, its mesh {:?}", chunks.len(), t.map(|t| t.translation), b);
+    }
+    if let Some(colour) = pictures.get(r, &dir.join("macro_basecolor.png"), true) {
+        for c in chunks {
+            if let Some(m) = w.get_mut::<Model>(c) {
+                m.material.texture = Some(colour);
+                m.material.roughness = 0.95;
+            }
+        }
+    }
+    notes
+}
+
+// ------------------------------------------------------------------------------------------------------------- track
+
+/// A model file's meshes as one mesh, upright (the C++ game's FBX files are Y-up: turned Z-up as the engine imports
+/// them), from the nodes `keep` takes (a tree file holds its three levels of detail as nodes `X`, `X_lod1`, `X_lod2`).
+fn whole_mesh(path: &Path, keep: impl Fn(&str) -> bool) -> Result<MeshData, String> {
+    let file = hearth_assets::load(path)?;
+    let mut out = MeshData::default();
+    let up = Mat4::from_quat(hearth_assets::ModelFile::UP_FIX);
+    let mut todo: Vec<(usize, Mat4)> = file.roots.iter().map(|&r| (r, up)).collect();
+    while let Some((n, parent)) = todo.pop() {
+        let node = &file.nodes[n];
+        let m = parent * Mat4::from_scale_rotation_translation(node.scale, node.rotation, node.translation);
+        if let Some(k) = node.mesh.filter(|_| keep(&node.name)) {
+            for (mesh, _) in &file.meshes[k].parts {
+                let base = out.vertices.len() as u32;
+                let normal = Mat3::from_mat4(m).inverse().transpose();
+                out.vertices.extend(mesh.vertices.iter().map(|v| Vertex { pos: m.transform_point3(Vec3::from(v.pos)).to_array(), normal: (normal * Vec3::from(v.normal)).normalize_or_zero().to_array(), uv: v.uv }));
+                out.indices.extend(mesh.indices.iter().map(|i| i + base));
+            }
+        }
+        todo.extend(node.children.iter().map(|&c| (c, m)));
+    }
+    Ok(out)
+}
+
+/// The rails, ties and ballast along the whole main line: each piece (Assets/Models/Track, 30 m) bent along the sim's
+/// own spline and its banking, in 600 m stretches (each its own mesh, so the ones out of view aren't drawn).
+fn track(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, pictures: &mut o3de::Pictures) -> Vec<String> {
+    let mut notes = Vec::new();
+    let pieces = [("TrackBallast30", "BallastGranite"), ("TrackTies30", "TieWood"), ("TrackRails30", "TrackRails")];
+    for (model, material) in pieces {
+        let path = assets.join("Models").join("Track").join(model).join(format!("{model}.fbx"));
+        let piece = match whole_mesh(&path, |_| true) {
+            Ok(m) => m,
+            Err(e) => {
+                notes.push(format!("{model}: {e}"));
+                continue;
+            }
+        };
+        let mat = o3de::material(r, pictures, &assets.join("Materials").join(format!("{material}.material")));
+        let (lo, hi) = bounds(&piece, Mat4::IDENTITY);
+        let length = (hi.x - lo.x).max(1.0) as f64;
+        let stretch = (600.0 / length).round().max(1.0) * length;
+        let mut from = 0.0;
+        let total = line.length();
+        while from < total {
+            let to = (from + stretch).min(total);
+            let mesh = bend(&piece, lo.x, length, line, from, to);
+            let mid = line.at((from + to) * 0.5).position;
+            let mid = Vec3::new(mid.x as f32, mid.y as f32, mid.z as f32);
+            let mut local = mesh;
+            for v in &mut local.vertices {
+                v.pos = (Vec3::from(v.pos) - mid).to_array();
+            }
+            match r.add_mesh(&local) {
+                Ok(id) => {
+                    let e = w.spawn_named(model, Transform::at(mid));
+                    w.insert(e, Model { mesh: id, material: mat });
+                }
+                Err(err) => notes.push(format!("{model}: {err}")),
+            }
+            from = to;
+        }
+    }
+    notes
+}
+
+/// `piece` (running along +X from `lo_x`, `length` long, Y across, Z up) laid end to end from `from` to `to` along the
+/// line, each corner bent onto the curve and its banking.
+fn bend(piece: &MeshData, lo_x: f32, length: f64, line: &TrackSpline, from: f64, to: f64) -> MeshData {
+    let mut out = MeshData::default();
+    let count = ((to - from) / length).ceil().max(1.0) as usize;
+    for k in 0..count {
+        let start = from + k as f64 * length;
+        let base = out.vertices.len() as u32;
+        for v in &piece.vertices {
+            let d = (start + (v.pos[0] - lo_x) as f64).min(to);
+            let (at, frame) = frame_at(line, d);
+            let p = at + frame * Vec3::new(0.0, v.pos[1], v.pos[2]);
+            let n = (frame * Vec3::from(v.normal)).normalize_or_zero();
+            out.vertices.push(Vertex { pos: p.to_array(), normal: n.to_array(), uv: [v.uv[0] + k as f32, v.uv[1]] });
+        }
+        out.indices.extend(piece.indices.iter().map(|i| i + base));
+    }
+    out
+}
+
+/// Where the line is at a distance, and its frame there: x along it, y to the left, z up through the banking.
+fn frame_at(line: &TrackSpline, d: f64) -> (Vec3, Mat3) {
+    let p = line.at(d);
+    let fwd = Vec3::new(p.forward.x as f32, p.forward.y as f32, p.forward.z as f32).normalize_or_zero();
+    let left0 = Vec3::Z.cross(fwd).normalize_or(Vec3::Y);
+    let up0 = fwd.cross(left0).normalize_or(Vec3::Z);
+    // banked: the outer rail higher (TrackPoint::bank, positive raising the right rail)
+    let (s, c) = (p.bank as f32).sin_cos();
+    let up = up0 * c + left0 * s;
+    let left = up.cross(fwd).normalize_or(left0);
+    (Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32), Mat3::from_cols(fwd, left, up))
+}
+
+// ------------------------------------------------------------------------------------------------------------ forest
+
+const KINDS: [&str; 17] = [
+    "Lodgepole", "Ponderosa", "Spruce", "DouglasFir", "Aspen", "Birch", "RedOak", "WhiteOak", "SugarMaple", "RedMaple",
+    "Cottonwood", "Juniper", "Serviceberry", "Boulder", "Log", "Stump", "Fern",
+];
+
+/// Every tree in forest.bin (Tools/make_forest.py: 1.5 million within a mile of the line), each kind and variant's
+/// foliage and wood as a set of copies on the graphics card, culled there to the ones in view.
+fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, near_only: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    let data = match std::fs::read(assets.join("World").join("forest.bin")) {
+        Ok(d) => d,
+        Err(e) => return vec![format!("forest.bin: {e}")],
+    };
+    if data.len() < 28 || &data[0..4] != b"IHFR" {
+        return vec!["forest.bin isn't one".into()];
+    }
+    let f32_at = |p: usize| f32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+    let i32_at = |p: usize| i32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+    let (cell, ox, oy, nx, ny) = (f32_at(8), f32_at(12), f32_at(16), i32_at(20) as usize, i32_at(24) as usize);
+    let offsets: Vec<u32> = (0..=nx * ny).map(|k| u32::from_le_bytes(data[28 + 4 * k..32 + 4 * k].try_into().unwrap())).collect();
+    let trees = 28 + 4 * (nx * ny + 1);
+    // places by kind and variant
+    let mut places: Vec<Vec<Mat4>> = vec![Vec::new(); KINDS.len() * 4];
+    for cy in 0..ny {
+        for cx in 0..nx {
+            let c = cy * nx + cx;
+            for t in offsets[c]..offsets[c + 1] {
+                let p = trees + 8 * t as usize;
+                let u16_at = |q: usize| u16::from_le_bytes([data[q], data[q + 1]]) as f32;
+                let x = ox + (cx as f32 + u16_at(p) / 65535.0) * cell;
+                let y = oy + (cy as f32 + u16_at(p + 2) / 65535.0) * cell;
+                let z = u16_at(p + 4) / 50.0 - 100.0;
+                let kv = data[p + 6] as usize;
+                let ys = data[p + 7];
+                let yaw = (ys >> 4) as f32 / 16.0 * std::f32::consts::TAU;
+                let size = 0.55 + 0.04 * (ys & 15) as f32;
+                if kv < places.len() {
+                    places[kv].push(Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_z(yaw), Vec3::new(x, y, z)));
+                }
+            }
+        }
+    }
+    let mut sets = Vec::new();
+    let mut copies = 0;
+    for (kv, at) in places.iter().enumerate() {
+        if at.is_empty() {
+            continue;
+        }
+        let (kind, variant) = (KINDS[kv / 4], kv % 4);
+        let low = matches!(kind, "Juniper" | "Serviceberry" | "Boulder" | "Log" | "Stump" | "Fern");
+        let reach = if low { 450.0 } else if near_only { 600.0 } else { 3500.0 };
+        for (part, material) in [("Foliage", format!("Foliage{kind}Winter")), ("Wood", format!("Bark{kind}"))] {
+            let name = format!("{kind}{variant}_{part}");
+            let path = assets.join("Models").join("Trees").join(&name).join(format!("{name}.fbx"));
+            if !path.exists() {
+                continue;
+            }
+            // full detail near, the file's simplest level far away
+            let near = whole_mesh(&path, |n| !n.contains("_lod")).and_then(|m| r.add_mesh(&m));
+            let far = whole_mesh(&path, |n| n.ends_with("_lod2")).ok().filter(|m| !m.indices.is_empty()).and_then(|m| r.add_mesh(&m).ok());
+            let mesh = match near {
+                Ok(m) => m,
+                Err(e) => {
+                    notes.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            let mat_path = assets.join("Materials").join("Trees").join(format!("{material}.material"));
+            let mut mat = o3de::material(r, pictures, &mat_path);
+            if part == "Wood" {
+                mat.alpha_cutoff = 0.0;
+            }
+            match r.add_instances(at) {
+                Ok(set) => {
+                    let split = if far.is_some() && !low { 250.0 } else { reach };
+                    sets.push(Instanced { mesh, material: mat, set, max_distance: split, min_distance: 0.0 });
+                    if let (Some(f), false) = (far, low) {
+                        sets.push(Instanced { mesh: f, material: mat, set, max_distance: reach, min_distance: split });
+                    }
+                    copies += at.len();
+                }
+                Err(e) => notes.push(format!("{name}: {e}")),
+            }
+        }
+    }
+    println!("IH: forest: {} kinds and variants, {copies} copies", sets.len());
+    w.insert_resource(MoreInstanced(sets));
+    notes
+}
+
+// ---------------------------------------------------------------------------------------------------------- the train
+
+struct Part {
+    model: String,
+    material: String,
+    pivot: Vec3,
+}
+
+struct Vehicle {
+    length: f64,
+    parts: Vec<Part>,
+}
+
+/// A vehicle from Assets/Content/<id>/vehicle.json (Tools/roster: our own designs): its length and its parts.
+fn vehicle(assets: &Path, id: &str) -> Result<Vehicle, String> {
+    let path = assets.join("Content").join(id).join("vehicle.json");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let n = |x: &serde_json::Value| x.as_f64().unwrap_or(0.0) as f32;
+    let parts = v["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| Part {
+            model: p["model"].as_str().unwrap_or("").to_string(),
+            material: p["material"].as_str().unwrap_or("").to_string(),
+            pivot: Vec3::new(n(&p["pivot"][0]), n(&p["pivot"][1]), n(&p["pivot"][2])),
+        })
+        .collect();
+    Ok(Vehicle { length: v["length"].as_f64().unwrap_or(15.0), parts })
+}
+
+/// Our 4-8-8-4, its tender and `cars` loaded covered hoppers: the sim's train (each car as long as its model) and an
+/// entity for each car with its parts as children.
+#[allow(clippy::too_many_arguments)]
+fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, cars: usize, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> (Train, Vec<Entity>, Option<Entity>) {
+    let ids: Vec<&str> = ["ih_st_4884_ihr", "ih_st_4884_ihr_tender"].into_iter().chain(std::iter::repeat("ih_chop54_2").take(cars)).collect();
+    let mut vehicles = Vec::new();
+    for id in &ids {
+        match vehicle(assets, id) {
+            Ok(v) => vehicles.push(v),
+            Err(e) => {
+                notes.push(e);
+                vehicles.push(Vehicle { length: 15.0, parts: Vec::new() });
+            }
+        }
+    }
+    let mut train = Train::new();
+    let engine = CarSpec { length: vehicles[0].length, ..ih_sim::train::articulated_steam() };
+    let tender = CarSpec { length: vehicles[1].length, ..ih_sim::train::steam_tender() };
+    train.add_steam_locomotive(engine, SteamSpec::default(), tender);
+    for v in &vehicles[2..] {
+        train.add_car(CarSpec { length: v.length, ..covered_hopper(true) });
+    }
+    // on the open main, about three miles out of the yard, already rolling at 40 mph
+    train.place_at(5200.0);
+    train.set_speed(CHASE_SPEED);
+
+    if w.resource::<hearth_game::ModelCache>().is_none() {
+        w.insert_resource(hearth_game::ModelCache::default());
+    }
+    let mut roots = Vec::new();
+    let mut steam = None;
+    for (k, (id, v)) in ids.iter().zip(&vehicles).enumerate() {
+        let root = w.spawn_named(id, Transform::default());
+        for p in &v.parts {
+            let path = assets.join("Content").join(id).join(&p.model).join(format!("{}.fbx", p.model));
+            let parts = {
+                let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { continue };
+                match cache.get(r, &path) {
+                    Ok((up, n)) => {
+                        notes.extend(n);
+                        up.flat_parts()
+                    }
+                    Err(e) => {
+                        notes.push(format!("{id} {}: {e}", p.model));
+                        continue;
+                    }
+                }
+            };
+            let material = o3de::material(r, pictures, &assets.join("Content").join(id).join("materials").join(format!("{}.material", p.material)));
+            for (model, local) in parts {
+                let (scale, rotation, translation) = local.to_scale_rotation_translation();
+                let e = w.spawn_named(&p.model, Transform { translation: translation + p.pivot, rotation, scale });
+                w.insert(e, Model { mesh: model.mesh, material });
+                let _ = w.set_parent(e, Some(root));
+            }
+        }
+        if k == 0 {
+            // the stack, on the front engine's smokebox: the exhaust, worked harder the more steam she uses
+            let stack = w.spawn_named("Stack", Transform::at(Vec3::new(9.6, 0.0, 5.0)));
+            w.insert(stack, ParticleEmitter {
+                gpu: true,
+                rate: 220.0,
+                max: 60000,
+                lifetime: [5.0, 9.0],
+                speed: [7.0, 12.0],
+                spread: 8.0,
+                gravity: -0.6,
+                drag: 0.9,
+                size: [0.9, 7.0],
+                color_start: [0.92, 0.92, 0.94, 0.5],
+                color_end: [0.85, 0.86, 0.9, 0.0],
+                lit: true,
+                radius: 0.3,
+                wind: 1.0,
+                soft: 2.0,
+                ..ParticleEmitter::smoke()
+            });
+            let _ = w.set_parent(stack, Some(root));
+            steam = Some(stack);
+        }
+        roots.push(root);
+    }
+    let _ = line;
+    (train, roots, steam)
+}
+
+// ---------------------------------------------------------------------------------------------------------- each frame
+
+fn look_at(eye: Vec3, target: Vec3) -> Quat {
+    // the camera looks along its +Y with +Z up
+    let fwd = (target - eye).normalize_or(Vec3::Y);
+    let right = fwd.cross(Vec3::Z).normalize_or(Vec3::X);
+    let up = right.cross(fwd);
+    Quat::from_mat3(&Mat3::from_cols(right, fwd, up))
+}
+
+fn step(w: &mut World) {
+    let (dt, frame) = w.resource::<Time>().map(|t| (t.delta, t.frame)).unwrap_or((1.0 / 60.0, 0));
+    let Some(mut s) = w.remove_resource::<State>() else { return };
+    // the sim: the easy driver holds 40 mph; up to a tenth of a second a frame (a long frame doesn't run away)
+    let sim_dt = (dt as f64).clamp(0.0, 0.1);
+    if sim_dt > 0.0 {
+        let c = s.driver.drive(&s.train, s.target, 0.0, sim_dt);
+        s.train.step(&s.line, sim_dt, &c, &Weather::default());
+    }
+    // each car on the rails where the sim has it
+    let mut loco = (Vec3::ZERO, Mat3::IDENTITY);
+    for (k, car) in s.train.cars().iter().enumerate() {
+        let (at, frame3) = frame_at(&s.line, car.position);
+        if k == 0 {
+            loco = (at, frame3);
+        }
+        if let Some(t) = s.cars.get(k).and_then(|&e| w.get_mut::<Transform>(e)) {
+            t.translation = at;
+            t.rotation = Quat::from_mat3(&frame3);
+        }
+    }
+    // the exhaust follows how hard she's worked
+    if let (Some(e), Some(engine)) = (s.steam, s.train.steam()) {
+        if let Some(em) = w.get_mut::<ParticleEmitter>(e) {
+            em.rate = 40.0 + (engine.steam_use() as f32 * 25.0).min(300.0);
+        }
+    }
+    // the chase view: behind and to the left of the engine, looking along her
+    let (at, f) = loco;
+    let eye = at - f.x_axis * 48.0 + f.y_axis * 16.0 + Vec3::Z * 11.0;
+    let target = at + f.x_axis * 12.0 + Vec3::Z * 2.0;
+    if let Some(t) = w.get_mut::<Transform>(s.camera) {
+        t.translation = eye;
+        t.rotation = look_at(eye, target);
+    }
+    // the frame rate: said every 5 s; with --bench, measured over its frames, then a screenshot and the program ends
+    s.frames_since += 1;
+    let now = w.resource::<Time>().map(|t| t.elapsed).unwrap_or(0.0);
+    if now - s.last_report >= 5.0 {
+        let fps = s.frames_since as f64 / (now - s.last_report).max(1e-6);
+        println!("IH: {fps:.1} fps, {:.1} mph", s.train.speed() * 2.23694);
+        if let Some(p) = w.resource::<hearth_game::profile::Profile>() {
+            let parts: Vec<String> = p.parts.iter().filter(|(_, ms)| *ms >= 0.2).map(|(n, ms)| format!("{n} {ms:.1}")).collect();
+            println!("IH-PARTS triangles {} | {}", p.triangles, parts.join(" | "));
+        }
+        s.last_report = now;
+        s.frames_since = 0;
+    }
+    if let Some(b) = s.bench.as_mut() {
+        if frame > b.warmup && !b.done {
+            b.times.push(dt * 1000.0);
+            if b.times.len() as u64 >= b.frames {
+                b.done = true;
+                let mut sorted = b.times.clone();
+                sorted.sort_by(|x, y| x.total_cmp(y));
+                let mean = sorted.iter().sum::<f32>() / sorted.len() as f32;
+                let worst1 = sorted[(sorted.len() as f32 * 0.99) as usize..].iter().sum::<f32>() / (sorted.len() - (sorted.len() as f32 * 0.99) as usize).max(1) as f32;
+                println!("IH-BENCH fps={:.1} low1pct={:.1} mean_ms={:.2} worst_ms={:.2} frames={}", 1000.0 / mean, 1000.0 / worst1, mean, sorted.last().copied().unwrap_or(0.0), sorted.len());
+                let _ = std::fs::create_dir_all(&s.shots);
+                let shot = s.shots.join(format!("bench-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)));
+                println!("IH-SHOT {}", shot.display());
+                w.insert_resource(hearth_game::automation::ScreenshotRequest(Some(shot)));
+                b.quit_at = Some(frame + 3);
+            }
+        }
+        if b.quit_at.is_some_and(|q| frame >= q) {
+            let mut p = hearth_game::playtest::Playtest::new(Path::new("bench"));
+            p.quit = true;
+            w.insert_resource(p);
+        }
+    }
+    w.insert_resource(s);
+}

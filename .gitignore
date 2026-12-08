@@ -10,3 +10,8 @@ imgui.ini
 
 # Imported from other train games (Tools/ihcontent); remade from the downloads in Content/Downloads on the PC
 Assets/Content/
+# the Rust game's own folders on the PC: the built program, its caches and screenshots
+rust/bin/
+rust/cache/
+rust/shots/
+rust/game/target/

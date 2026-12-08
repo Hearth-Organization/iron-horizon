@@ -17,8 +17,18 @@ floods and snow; industries and the economy; defect detectors. Every SimTests ch
 Two shapes differ from the C++: a `Train` doesn't hold its track (`step` is handed it), and the `Railway` doesn't hold
 the trains (each call is handed the movements, in the same order every time).
 
-Next: the game itself on the engine (the world, the trains drawn, the camera), starting with a test scene to measure
-against the C++ game.
+`game/`: the game program, `ironhorizon` (its own workspace: it needs the hearth-engine repo checked out beside this
+one, `../hearth-engine/hearth-rust`). The first scene (Dec 7): the mountain line's heightmap and ground colour, the
+track bent along the sim's own spline, every tree in forest.bin as copies on the graphics card, our 4-8-8-4, its
+tender and covered hoppers driven by ih-sim at 40 mph, a steam plume and a chase camera; the C++ game's FBX models and
+O3DE material files read as they are (`game/src/o3de.rs`).
+
+    CARGO_TARGET_DIR=<engine>/target cargo build --release --manifest-path rust/game/Cargo.toml
+
+`--bench NAME --frames N` measures and saves a screenshot to rust/shots, then quits. NAME is `chase` (everything) or
+parts joined with dashes: `notrees`, `neartrees`, `noshadows`, `noground`, `notrack`, `nort` (no ray tracing), `s67`
+(draw at 67% of the window and stretch it). On the owner's PC (RTX 5070, a 2880 by 1620 scaled window) on Dec 7:
+chase-s67 23.5 fps (from 2.7 at first), notrees-s67 39 fps.
 
 On the PC the game runs from `<project>/rust/bin/ironhorizon`, started by the Hearth agent (`rust_game_start`,
 `rust_game_stop`, `rust_game_status`; its log is `logs` `rust_game`).
