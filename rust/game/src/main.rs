@@ -207,8 +207,9 @@ struct State {
     shore: bool,
     /// A view beside the tender and the first hopper.
     cars_view: bool,
-    /// A view of the next signal ahead, from the cab's height.
+    /// A view of the next signal ahead, from the cab's height, and of the next milepost.
     signal_view: bool,
+    milepost_view: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -295,6 +296,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
     let railway = Railway::new(&net, 2400.0);
     let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
+    signs(w, r, &assets, &net, &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -316,6 +318,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         shore: a.variant.split('-').any(|p| p == "shore"),
         cars_view: a.variant.split('-').any(|p| p == "cars"),
         signal_view: a.variant.split('-').any(|p| p == "signal"),
+        milepost_view: a.variant.split('-').any(|p| p == "milepost"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -464,6 +467,52 @@ fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, r
     }
     println!("IH: {} signals", out.lamps.len());
     out
+}
+
+/// The lineside signs (C++ PostSpeedBoards and the mileposts): a speed board where each limit starts, each way, on
+/// the engineer's right (the limits from the track's class and its curves, ih-sim's posted_speeds); a milepost every
+/// mile, its number on both faces.
+fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+    const METRES_PER_MILE: f64 = 1609.344;
+    let main = net.main();
+    let model = |name: &str| assets.join("Models").join("Signs").join(name).join(format!("{name}.fbx"));
+    let mut mats: std::collections::HashMap<String, Material> = std::collections::HashMap::new();
+    let mut mat = |r: &mut Renderer, pictures: &mut o3de::Pictures, name: &str| *mats.entry(name.to_string()).or_insert_with(|| o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material"))));
+    // standing on the way's right (outward > 0) or left, facing the trains coming that way
+    let frame = |metres: f64, westbound: bool, outward: f32| {
+        let p = main.at(metres.clamp(0.0, main.length()));
+        let mut forward = Vec3::new(p.forward.x as f32, p.forward.y as f32, 0.0).normalize_or(Vec3::X);
+        if westbound {
+            forward = -forward;
+        }
+        let right = forward.cross(Vec3::Z).normalize_or(Vec3::Y);
+        let at = Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward - Vec3::Z * 0.2;
+        Mat4::from_cols(forward.extend(0.0), Vec3::Z.cross(forward).extend(0.0), Vec3::Z.extend(0.0), at.extend(1.0))
+    };
+    let plan = ih_sim::line_plan::test_line_plan(main.length(), &test_line_sidings());
+    let zones = ih_sim::line_plan::posted_speeds(main, &plan, false);
+    let post = mat(r, pictures, "SignPost");
+    let mut boards = 0;
+    for pair in zones.windows(2) {
+        for (westbound, mph) in [(false, pair[1].mph), (true, pair[0].mph)] {
+            let at = frame(pair[0].to, westbound, 3.6);
+            let face = mat(r, pictures, &format!("SpeedBoard{}", mph.round() as i32));
+            place_model(w, r, &model("SpeedBoardPost"), post, at, notes);
+            place_model(w, r, &model("SpeedBoard"), face, at, notes);
+            boards += 1;
+        }
+    }
+    let mut posts = 0;
+    let end = main.length() / METRES_PER_MILE;
+    for mile in 0..=(end as i32).min(25) {
+        let face = mat(r, pictures, &format!("MilePost{mile}"));
+        let m = mile as f64 * METRES_PER_MILE;
+        place_model(w, r, &model("MilePostPost"), post, frame(m, false, 4.2), notes);
+        place_model(w, r, &model("MilePost"), face, frame(m, false, 4.2), notes);
+        place_model(w, r, &model("MilePost"), face, frame(m, true, -4.2), notes);
+        posts += 1;
+    }
+    println!("IH: {boards} speed boards, {posts} mileposts");
 }
 
 // ------------------------------------------------------------------------------------------------------------- track
@@ -1068,7 +1117,13 @@ fn step(w: &mut World) {
     // the chase view: behind and to the left of the engine, looking along her ("side": beside her drivers, low)
     let (at, f) = loco;
     let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
-    let (eye, target) = if s.signal_view && next_signal < f64::MAX {
+    let next_mile = ((s.train.head_position() + 60.0) / 1609.344).ceil() * 1609.344;
+    let (eye, target) = if s.milepost_view {
+        // beside the line just short of the next milepost
+        let (sp, sf) = frame_at(&s.line, next_mile - 14.0);
+        let (gp, gf) = frame_at(&s.line, next_mile);
+        (sp - sf.y_axis * 1.2 + Vec3::Z * 2.4, gp - gf.y_axis * 4.2 + Vec3::Z * 1.6)
+    } else if s.signal_view && next_signal < f64::MAX {
         // from the cab's height, 120 ft short of the next signal ahead
         let (sp, sf) = frame_at(&s.line, next_signal - 36.0);
         let (gp, gf) = frame_at(&s.line, next_signal);
