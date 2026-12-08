@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
-use hearth_game::{Environment, Game, Model, MoreInstanced, ParticleEmitter, Settings, SunLight, Terrain, View};
+use hearth_game::{Environment, Game, Model, MoreInstanced, MoreWater, ParticleEmitter, Settings, SunLight, Terrain, View};
 use hearth_render::{Fog, Instanced, Material, MeshData, Renderer, Vertex};
 use hearth_world::{Entity, Time, Transform, World};
 use ih_sim::line_data::test_line_points;
@@ -194,6 +194,8 @@ struct State {
     side: bool,
     /// A view into the trees beside the line (to see them up close).
     trees: bool,
+    /// A view over the lake.
+    lake: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -213,6 +215,19 @@ struct Bench {
 fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     // the sharp sun shadow out to 200 ft round the view, so the trees beside the line shade the snow
     r.near_shadow_radius = 60.0;
+    // the lake (the C++ game's Models/Water/Lake, which loads turned round like the roster's models: its surface
+    // 8 ft below the datum, about 4 by 1.7 miles); the ground hides it wherever the land is above it
+    w.insert_resource(MoreWater(vec![hearth_render::water::Water {
+        center: Vec3::new(-8030.0, 5610.0, -2.5),
+        size: [6820.0, 2700.0],
+        color: [0.02, 0.05, 0.055],
+        absorb: [0.45, 0.12, 0.08],
+        roughness: 0.06,
+        waves: 0.15,
+        wave_length: 18.0,
+        foam: 0.4,
+        ..Default::default()
+    }]));
     let mut notes = Vec::new();
     let assets = a.project.join("Assets");
     let mut pictures = o3de::Pictures::default();
@@ -264,6 +279,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         moving,
         side: a.variant.split('-').any(|p| p == "side"),
         trees: a.variant.split('-').any(|p| p == "intrees"),
+        lake: a.variant.split('-').any(|p| p == "lake"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -911,7 +927,9 @@ fn step(w: &mut World) {
     }
     // the chase view: behind and to the left of the engine, looking along her ("side": beside her drivers, low)
     let (at, f) = loco;
-    let (eye, target) = if s.trees {
+    let (eye, target) = if s.lake {
+        (Vec3::new(-8030.0, 5000.0, 135.0), Vec3::new(-7000.0, 6300.0, -2.5))
+    } else if s.trees {
         (at - f.y_axis * 30.0 + Vec3::Z * 3.0, at - f.y_axis * 60.0 + f.x_axis * 10.0 + Vec3::Z * 6.0)
     } else if s.side {
         (at + f.x_axis * 2.0 + f.y_axis * 9.0 + Vec3::Z * 2.2, at + f.x_axis * 1.0 + Vec3::Z * 1.4)
