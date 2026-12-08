@@ -461,7 +461,7 @@ namespace IronHorizon
             if (std::abs(bx - int(fx)) > reach || std::abs(by - int(fy)) > reach) changes.push_back({-1.0f, block, false, 0});
         }
         AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
-        const int most = m_updates < 600 ? 30 : m_impPerFrame;
+        const int most = m_updates < 600 ? 30 : m_impPerFrame * 2;   // (every few frames, a couple more at a time)
         int done = 0;
         for (const Want& w : changes)
         {
@@ -727,7 +727,7 @@ namespace IronHorizon
         }
         AZStd::sort(changes.begin(), changes.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
         // a couple a frame (each is one mesh to the renderer, ~1 ms); more while the game is loading
-        const int most = m_updates < 600 ? 40 : m_midPerFrame;
+        const int most = m_updates < 600 ? 40 : m_midPerFrame * 2;   // (on batch frames: a couple more at a time)
         int done = 0;
         for (const Want& w : changes)
         {
@@ -1145,8 +1145,11 @@ namespace IronHorizon
             Restyle();
         }
         if (!(m_hold & 4)) UpdateFar(camera);
-        if (!(m_hold & 4)) UpdateMid(camera);
-        if (!(m_hold & 4)) UpdateImpostors(camera);
+        // the middle-distance cells and the impostor blocks change with the near trees (whose ring they fill in round):
+        // on the same batch frames, so the renderer's price for new meshes is paid once there, not every frame
+        const bool batchFrame = m_updates < 600 || m_catchUp > 0 || m_updates % AZStd::max(1, m_treeEvery) == 0;
+        if (!(m_hold & 4) && batchFrame) UpdateMid(camera);
+        if (!(m_hold & 4) && batchFrame) UpdateImpostors(camera);
         if (!(m_hold & 2))
         {
             // moving along: the grass gets a bigger share (a clump costs the renderer ~0.05 ms; a tree ~1 ms)

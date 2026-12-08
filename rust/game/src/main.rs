@@ -677,15 +677,18 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
             };
             let material = o3de::material(r, pictures, &assets.join("Content").join(id).join("materials").join(format!("{}.material", p.material)));
             for (model, local) in parts {
+                // The roster's pieces come in facing backwards (made front-at-+X, they load front-at--X): turned
+                // round here, about their own pivot (vehicle.json's pivots are front-at-+X already).
                 let (scale, rotation, translation) = local.to_scale_rotation_translation();
-                let e = w.spawn_named(&p.model, Transform { translation: translation + p.pivot, rotation, scale });
+                let turn = Quat::from_rotation_z(std::f32::consts::PI);
+                let e = w.spawn_named(&p.model, Transform { translation: p.pivot + turn * translation, rotation: turn * rotation, scale });
                 w.insert(e, Model { mesh: model.mesh, material });
                 let _ = w.set_parent(e, Some(root));
             }
         }
         if k == 0 {
             // the stack, on the front engine's smokebox: the exhaust, worked harder the more steam she uses
-            let stack = w.spawn_named("Stack", Transform::at(Vec3::new(9.6, 0.0, 5.0)));
+            let stack = w.spawn_named("Stack", Transform::at(Vec3::new(11.4, 0.0, 5.4)));
             w.insert(stack, ParticleEmitter {
                 gpu: true,
                 rate: 220.0,
@@ -765,8 +768,9 @@ fn step(w: &mut World) {
         let fps = s.frames_since as f64 / (now - s.last_report).max(1e-6);
         println!("IH: {fps:.1} fps, {:.1} mph", s.train.speed() * 2.23694);
         if let Some(p) = w.resource::<hearth_game::profile::Profile>() {
-            let parts: Vec<String> = p.parts.iter().filter(|(_, ms)| *ms >= 0.2).map(|(n, ms)| format!("{n} {ms:.1}")).collect();
-            println!("IH-PARTS triangles {} | {}", p.triangles, parts.join(" | "));
+            let parts: Vec<String> = p.parts.iter().filter(|(_, ms)| *ms >= 0.05).map(|(n, ms)| format!("{n} {ms:.2}")).collect();
+            let card: f32 = p.parts.iter().filter(|(n, _)| n.starts_with("graphics card:")).map(|(_, ms)| ms).sum();
+            println!("IH-PARTS triangles {} | draw calls {} | window {} | graphics card in all {card:.1} | {}", p.triangles, p.draw_calls, p.present, parts.join(" | "));
         }
         s.last_report = now;
         s.frames_since = 0;
