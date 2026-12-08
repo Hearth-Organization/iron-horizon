@@ -191,6 +191,7 @@ struct State {
     railway: Railway,
     signals: Signals,
     signal_clock: f64,
+    crossings: Crossings,
     train: Train,
     driver: EasyDriver,
     target: f64,
@@ -210,6 +211,8 @@ struct State {
     /// A view of the next signal ahead, from the cab's height, and of the next milepost.
     signal_view: bool,
     milepost_view: bool,
+    /// A view from the road at the next crossing ahead.
+    crossing_view: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -297,6 +300,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     let railway = Railway::new(&net, 2400.0);
     let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
     signs(w, r, &assets, &net, &mut notes, &mut pictures);
+    let crossings = crossings(w, r, &assets, &net, &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -307,6 +311,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         railway,
         signals,
         signal_clock: 0.0,
+        crossings,
         train,
         driver: EasyDriver::new(),
         target: CHASE_SPEED,
@@ -319,6 +324,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         cars_view: a.variant.split('-').any(|p| p == "cars"),
         signal_view: a.variant.split('-').any(|p| p == "signal"),
         milepost_view: a.variant.split('-').any(|p| p == "milepost"),
+        crossing_view: a.variant.split('-').any(|p| p == "crossing"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -400,6 +406,37 @@ struct Signals {
     places: Vec<(f64, bool)>,
     dark: Material,
     lit: [Material; 3],
+}
+
+/// The same, keeping each part's own place in the model (turned round) so it can be moved later (gate arms).
+fn place_parts(w: &mut World, r: &mut Renderer, path: &Path, material: Material, at: Mat4, notes: &mut Vec<String>) -> Vec<(Entity, Mat4)> {
+    if w.resource::<hearth_game::ModelCache>().is_none() {
+        w.insert_resource(hearth_game::ModelCache::default());
+    }
+    let parts = {
+        let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { return Vec::new() };
+        match cache.get(r, path) {
+            Ok((up, n)) => {
+                notes.extend(n);
+                up.flat_parts()
+            }
+            Err(e) => {
+                notes.push(format!("{}: {e}", path.display()));
+                return Vec::new();
+            }
+        }
+    };
+    let turn = Mat4::from_quat(Quat::from_rotation_z(std::f32::consts::PI));
+    parts
+        .into_iter()
+        .map(|(model, local)| {
+            let own = turn * local;
+            let (scale, rotation, translation) = (at * own).to_scale_rotation_translation();
+            let e = w.spawn_named("Lineside", Transform { translation, rotation, scale });
+            w.insert(e, Model { mesh: model.mesh, material });
+            (e, own)
+        })
+        .collect()
 }
 
 /// A model from Assets/Models (its parts, turned round as all our exported models load), placed at `at`.
@@ -513,6 +550,244 @@ fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, not
         posts += 1;
     }
     println!("IH: {boards} speed boards, {posts} mileposts");
+}
+
+// --------------------------------------------------------------------------------------------------------- crossings
+
+/// The ground's height anywhere on the map, from the same heights the terrain is built from (rust/cache's 16-bit
+/// picture of the C++ game's heights): for laying things on it.
+struct GroundHeights {
+    img: image::ImageBuffer<image::Luma<u16>, Vec<u16>>,
+    min: [f32; 2],
+    size: f32,
+    lo: f32,
+    hi: f32,
+}
+
+impl GroundHeights {
+    fn load(project: &Path) -> Option<GroundHeights> {
+        let dir = project.join("Assets").join("Terrain").join("mountainline");
+        let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("terrain.json")).ok()?).ok()?;
+        let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
+        let img = image::open(project.join("rust").join("cache").join("mountainline-height16.png")).ok()?.into_luma16();
+        Some(GroundHeights { img, min: [f(&meta["min"][0]), f(&meta["min"][1])], size: f(&meta["size"][0]), lo: f(&meta["height_min"]), hi: f(&meta["height_max"]) })
+    }
+
+    /// Metres up at (x, y), smoothly between the picture's points (its row 0 is the map's high-y edge).
+    fn at(&self, x: f32, y: f32) -> f32 {
+        let (w, h) = self.img.dimensions();
+        let u = ((x - self.min[0]) / self.size).clamp(0.0, 1.0) * (w - 1) as f32;
+        let v = (1.0 - (y - self.min[1]) / self.size).clamp(0.0, 1.0) * (h - 1) as f32;
+        let (i, j) = ((u as u32).min(w - 2), (v as u32).min(h - 2));
+        let (fx, fy) = (u - i as f32, v - j as f32);
+        let p = |a: u32, b: u32| self.img.get_pixel(a, b).0[0] as f32 / 65535.0;
+        let t = p(i, j) * (1.0 - fx) * (1.0 - fy) + p(i + 1, j) * fx * (1.0 - fy) + p(i, j + 1) * (1.0 - fx) * fy + p(i + 1, j + 1) * fx * fy;
+        self.lo + t * (self.hi - self.lo)
+    }
+}
+
+/// A crossing's live parts: where it is, how far out a train starts its warning, its lamps (left and right of each
+/// approach, flashing in turn) and its gate arms (each part, the hub it turns on and its stretch).
+struct CrossingView {
+    station: f64,
+    warn: f64,
+    lamps: [Vec<Entity>; 2],
+    arms: Vec<(Vec<(Entity, Mat4)>, Mat4, Mat4)>,
+    /// How far down the arms are (0 up, 1 across the road).
+    down: f32,
+}
+
+struct Crossings {
+    views: Vec<CrossingView>,
+    dark: Material,
+    lit: Material,
+}
+
+/// A rotation from a forward and an up (C++ Frame): x forward, z as near `up` as it can be, y to the left.
+fn frame_of(forward: Vec3, up: Vec3, at: Vec3) -> Mat4 {
+    let x = forward.normalize_or(Vec3::X);
+    let y = up.cross(x).normalize_or(Vec3::Y);
+    let z = x.cross(y);
+    Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), at.extend(1.0))
+}
+
+/// The county road crossings (C++ LayCrossings): the crossing's concrete panels, the road's blacktop, lines and
+/// gravel shoulders out both ways along its profile, and the protection its kind calls for on each approach, on the
+/// road's right (crossbucks; flashing lights; lights and a gate; a cantilever and a gate), and a whistle post a quarter
+/// mile out each way. In a crossing's frame x runs with the track, y along the road (to the track's left), z up.
+fn crossings(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Crossings {
+    use ih_sim::world_data::{CROSSING_HEIGHTS, CROSSING_STEP};
+    let main = net.main();
+    let model = |name: &str| assets.join("Models").join("Crossings").join(name).join(format!("{name}.fbx"));
+    let sign = |name: &str| assets.join("Models").join("Signs").join(name).join(format!("{name}.fbx"));
+    let mut mats: std::collections::HashMap<String, Material> = std::collections::HashMap::new();
+    let mut mat = |r: &mut Renderer, pictures: &mut o3de::Pictures, name: &str| *mats.entry(name.to_string()).or_insert_with(|| o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material"))));
+    let dark = mat(r, pictures, "CrossingLampDark");
+    let lit = mat(r, pictures, "CrossingLampLit");
+    let plan = ih_sim::line_plan::test_line_plan(main.length(), &test_line_sidings());
+    let zones = ih_sim::line_plan::posted_speeds(main, &plan, false);
+    let ground = GroundHeights::load(assets.parent().unwrap_or(assets));
+    let mut views = Vec::new();
+    for c in ih_sim::world_data::crossings() {
+        if c.station <= 0.0 || c.station >= main.length() {
+            continue;
+        }
+        let p = main.at(c.station);
+        let f = Vec3::new(p.forward.x as f32, p.forward.y as f32, 0.0).normalize_or(Vec3::X);
+        let n = Vec3::Z.cross(f).normalize_or(Vec3::Y);
+        let origin = Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32);
+        let frame = frame_of(f, Vec3::Z, origin);
+        let hw = (c.width * 0.5) as f32;
+        let panels = mat(r, pictures, "CrossingConcrete");
+        place_model(w, r, &model("CrossingPanels"), panels, frame * Mat4::from_scale(Vec3::new(c.width as f32 + 0.6, 1.0, 1.0)), notes);
+        let road_z = |y: f64| {
+            let k = ((y + c.length) / CROSSING_STEP).clamp(0.0, (CROSSING_HEIGHTS - 1) as f64);
+            let i = (k as usize).min(CROSSING_HEIGHTS - 2);
+            c.profile[i] + (c.profile[i + 1] - c.profile[i]) * (k - i as f64)
+        };
+        // the county keeps the road plowed: its blacktop and lines out of the weather's snow (the shoulders keep it)
+        let plowed = |mut m: Material| {
+            m.sheltered = true;
+            m
+        };
+        let (asphalt, white, yellow, gravel) = (plowed(mat(r, pictures, "Asphalt")), plowed(mat(r, pictures, "RoadPaintWhite")), plowed(mat(r, pictures, "RoadPaintYellow")), mat(r, pictures, "RoadGravel"));
+        for side in [-1.0f32, 1.0] {
+            let mut ys = vec![2.16f64];
+            let mut y = CROSSING_STEP;
+            while y <= c.length + 0.01 {
+                ys.push(y);
+                y += CROSSING_STEP;
+            }
+            for k in 0..ys.len().saturating_sub(1) {
+                let a = origin + n * (side * ys[k] as f32);
+                let b = origin + n * (side * ys[k + 1] as f32);
+                // the Rust ground isn't cut flat round the road as the C++ game's is (GroundPatch): the road keeps to
+                // its profile, but never under the ground
+                let z = |p: Vec3, y: f64| road_z(y) as f32 + 0.12f32.max(ground.as_ref().map(|g| g.at(p.x, p.y) - road_z(y) as f32 + 0.25).unwrap_or(0.0));
+                let pa = Vec3::new(a.x, a.y, z(a, side as f64 * ys[k]));
+                let pb = Vec3::new(b.x, b.y, z(b, side as f64 * ys[k + 1]));
+                let dir = (pb - pa).normalize_or(n * side);
+                let mut up = dir.cross(f * -side).normalize_or(Vec3::Z) * if side > 0.0 { -1.0 } else { 1.0 };
+                if up.z < 0.0 {
+                    up = -up;
+                }
+                let start = if k == 0 { pa } else { pa - dir * 0.05 };
+                let tm = frame_of(dir, up, start);
+                let len = (pb - pa).length() + 0.1;
+                let stretched = tm * Mat4::from_scale(Vec3::new(len, c.width as f32, 1.0));
+                place_model(w, r, &model("RoadSegment"), asphalt, stretched, notes);
+                place_model(w, r, &model("RoadPaintWhite"), white, stretched, notes);
+                place_model(w, r, &model("RoadPaintYellow"), yellow, stretched, notes);
+                let one = Mat4::from_scale(Vec3::new(len, 1.0, 1.0));
+                place_model(w, r, &model("RoadShoulder"), gravel, tm * Mat4::from_translation(Vec3::new(0.0, hw, 0.0)) * one, notes);
+                place_model(w, r, &model("RoadShoulder"), gravel, tm * Mat4::from_translation(Vec3::new(len, -hw, 0.0)) * Mat4::from_rotation_z(std::f32::consts::PI) * one, notes);
+            }
+        }
+        let mph = ih_sim::line_plan::zone_mph(&zones, c.station);
+        let mut view = CrossingView { station: c.station, warn: (mph * 0.44704 * 30.0).max(305.0), lamps: [Vec::new(), Vec::new()], arms: Vec::new(), down: 0.0 };
+        for side in [-1.0f32, 1.0] {
+            let x = (hw + 1.0) * -side;
+            let y = 4.6 * side;
+            let ground = road_z(y as f64) as f32 - origin.z;
+            let mut at = frame * Mat4::from_translation(Vec3::new(x, y, ground));
+            if side > 0.0 {
+                at *= Mat4::from_rotation_z(std::f32::consts::PI);
+            }
+            if c.kind == 0 {
+                for (m, ma) in [("CrossbuckPost", "CrossingSteel"), ("CrossbuckRailroad", "CrossbuckRailroad"), ("CrossbuckCrossing", "CrossbuckCrossing")] {
+                    let material = mat(r, pictures, ma);
+                    place_model(w, r, &model(m), material, at, notes);
+                }
+                continue;
+            }
+            let canti = c.kind == 3;
+            let parts: [(&str, &str); 3] = if canti {
+                [("CantileverMast", "CrossingBlack"), ("CantileverBuckRailroad", "CantileverBuckRailroad"), ("CantileverBuckCrossing", "CantileverBuckCrossing")]
+            } else {
+                [("FlasherMast", "CrossingBlack"), ("FlasherBuckRailroad", "FlasherBuckRailroad"), ("FlasherBuckCrossing", "FlasherBuckCrossing")]
+            };
+            for (m, ma) in parts {
+                let material = mat(r, pictures, ma);
+                place_model(w, r, &model(m), material, at, notes);
+            }
+            for lr in 0..2 {
+                let lens = match (canti, lr) {
+                    (true, 0) => "CantileverLampL",
+                    (true, _) => "CantileverLampR",
+                    (false, 0) => "FlasherLampL",
+                    (false, _) => "FlasherLampR",
+                };
+                view.lamps[lr].extend(place_model(w, r, &model(lens), dark, at, notes));
+            }
+            if c.kind == 2 || canti {
+                let black = mat(r, pictures, "CrossingBlack");
+                place_model(w, r, &model("GateMechanism"), black, at, notes);
+                // the arm reaches back across the approach lane to the road's centre line
+                let hub = at * Mat4::from_translation(Vec3::new(0.0, -0.31, 0.95)) * Mat4::from_rotation_z(std::f32::consts::PI);
+                let stretch = Mat4::from_scale(Vec3::new(((hw + 0.7) / 9.75).max(0.3), 1.0, 1.0));
+                let raised = hub * Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2) * stretch;
+                let stripes = mat(r, pictures, "GateStripes");
+                let arm = place_parts(w, r, &model("GateArm"), stripes, raised, notes);
+                let lamps = place_parts(w, r, &model("GateLamps"), dark, raised, notes);
+                view.lamps[0].extend(lamps.iter().map(|(e, _)| *e));
+                view.arms.push((arm, hub, stretch));
+                view.arms.push((lamps, hub, stretch));
+            }
+        }
+        // whistle posts a quarter mile out, on the engineer's right each way, facing the trains
+        let (post, whistle) = (mat(r, pictures, "SignPost"), mat(r, pictures, "WhistlePost"));
+        for west in [false, true] {
+            let at = c.station + if west { 402.3 } else { -402.3 };
+            if at <= 0.0 || at >= main.length() {
+                continue;
+            }
+            let q = main.at(at);
+            let mut fw = Vec3::new(q.forward.x as f32, q.forward.y as f32, 0.0).normalize_or(Vec3::X);
+            if west {
+                fw = -fw;
+            }
+            let right = fw.cross(Vec3::Z).normalize_or(Vec3::Y);
+            let tm = frame_of(fw, Vec3::Z, Vec3::new(q.position.x as f32, q.position.y as f32, q.position.z as f32) + right * 3.6 - Vec3::Z * 0.2);
+            place_model(w, r, &sign("WhistlePostPost"), post, tm, notes);
+            place_model(w, r, &sign("WhistlePost"), whistle, tm, notes);
+        }
+        views.push(view);
+    }
+    println!("IH: {} crossings", views.len());
+    Crossings { views, dark, lit }
+}
+
+/// Each crossing's warning as the train comes: lights flashing in turn from when it's `warn` out until its rear is
+/// past, the gates coming down a few seconds after the lights start (about 10 s to come down) and up once it's gone.
+fn step_crossings(w: &mut World, c: &mut Crossings, head: f64, rear: f64, time: f64, dt: f32) {
+    let flash = ((time * 1.5) as i64 % 2) as usize;
+    for v in &mut c.views {
+        let coming = head > v.station - v.warn && rear < v.station + 3.0;
+        for (lr, lamps) in v.lamps.iter().enumerate() {
+            for &e in lamps {
+                if let Some(m) = w.get_mut::<Model>(e) {
+                    m.material = if coming && lr == flash { c.lit } else { c.dark };
+                }
+            }
+        }
+        // down after the lights have flashed a few seconds (the gates start 3 s in), up once it's clear
+        let want = if coming && head > v.station - v.warn + 3.0 * 17.9 { 1.0 } else { 0.0 };
+        let before = v.down;
+        v.down = if want > v.down { (v.down + dt / 10.0).min(1.0) } else { (v.down - dt / 8.0).max(0.0) };
+        if (v.down - before).abs() < 1e-6 {
+            continue;
+        }
+        let angle = -std::f32::consts::FRAC_PI_2 * (1.0 - v.down);
+        for (parts, hub, stretch) in &v.arms {
+            let place = *hub * Mat4::from_rotation_y(angle) * *stretch;
+            for (e, own) in parts {
+                let (scale, rotation, translation) = (place * *own).to_scale_rotation_translation();
+                if let Some(t) = w.get_mut::<Transform>(*e) {
+                    *t = Transform { translation, rotation, scale };
+                }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------- track
@@ -1108,6 +1383,13 @@ fn step(w: &mut World) {
             }
         }
     }
+    // the crossings warn the road as the train comes
+    {
+        let head = s.train.head_position();
+        let rear = s.train.cars().last().map(|c| c.position).unwrap_or(head);
+        let time = w.resource::<Time>().map(|t| t.elapsed).unwrap_or(0.0);
+        step_crossings(w, &mut s.crossings, head, rear.min(head), time, dt);
+    }
     // the exhaust follows how hard she's worked
     if let (Some(e), Some(engine)) = (s.steam, s.train.steam()) {
         if let Some(em) = w.get_mut::<ParticleEmitter>(e) {
@@ -1118,7 +1400,12 @@ fn step(w: &mut World) {
     let (at, f) = loco;
     let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
     let next_mile = ((s.train.head_position() + 60.0) / 1609.344).ceil() * 1609.344;
-    let (eye, target) = if s.milepost_view {
+    let next_crossing = s.crossings.views.iter().map(|v| v.station).filter(|&m| m > s.train.head_position() + 30.0).fold(f64::MAX, f64::min);
+    let (eye, target) = if s.crossing_view && next_crossing < f64::MAX {
+        // on the road 80 ft back from the crossing ahead, on the track's left, looking at it
+        let (cp, cf) = frame_at(&s.line, next_crossing);
+        (cp + cf.y_axis * 24.0 - cf.x_axis * 6.0 + Vec3::Z * 2.0, cp + Vec3::Z * 1.5)
+    } else if s.milepost_view {
         // beside the line just short of the next milepost
         let (sp, sf) = frame_at(&s.line, next_mile - 14.0);
         let (gp, gf) = frame_at(&s.line, next_mile);
