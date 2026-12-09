@@ -206,6 +206,11 @@ struct State {
     train: Train,
     driver: EasyDriver,
     sound: Option<Sounds>,
+    /// the clock (hours, 0-24), the sun, and whether the street lights are on
+    hour: f64,
+    sun: Entity,
+    lamps_lit: Option<bool>,
+    daylight_base: Option<([f32; 3], [f32; 3])>,
     target: f64,
     /// driving it yourself (or the "play" test: the same, on autopilot)
     playing: bool,
@@ -383,6 +388,10 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         train,
         driver: EasyDriver::new(),
         sound: None,
+        hour: a.variant.split('-').find_map(|p| match p { "dusk" => Some(16.9), "night" => Some(20.0), "dawn" => Some(7.2), _ => p.strip_prefix('h')?.parse().ok() }).unwrap_or(15.5),
+        sun,
+        lamps_lit: None,
+        daylight_base: None,
         target: if playing { 0.0 } else { CHASE_SPEED },
         playing,
         play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None, time_scale: 1, next_signal: None },
@@ -979,7 +988,7 @@ fn street_level(gz: &dyn Fn(f32, f32) -> f32, at: Vec3, left: Vec3, half: f32) -
 /// street, one at each corner (on the corner of the sidewalk) and every 150 ft between, on alternate sides. Made here
 /// (the old game had none): a tapered pole, the arm and the head, one mesh for all of them.
 #[allow(clippy::too_many_arguments)]
-fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, gz: &dyn Fn(f32, f32) -> f32, corner_at: &dyn Fn([f64; 2]) -> Option<f32>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, gz: &dyn Fn(f32, f32) -> f32, corner_at: &dyn Fn([f64; 2]) -> Option<f32>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Vec<Entity> {
     // the light, standing at the origin, its arm reaching along +x
     let mut pole = MeshData::default();
     let mut head = MeshData::default();
@@ -1024,17 +1033,20 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
     // the arm: up and out over the street, rising a little
     tube(&mut pole, Vec3::new(0.0, 0.0, height - 0.5), Vec3::new(2.45, 0.0, height - 0.15), 0.045, 0.04, 8);
     tube(&mut pole, Vec3::new(0.0, 0.0, height - 1.1), Vec3::new(1.2, 0.0, height - 0.45), 0.025, 0.025, 6);
-    // the cobra head: a long low hood, its lens underneath
+    // the cobra head: a long low hood, its lens underneath (lit from dusk to dawn)
     boxed(&mut head, Vec3::new(2.3, -0.22, height - 0.32), Vec3::new(3.05, 0.22, height - 0.08));
-    boxed(&mut head, Vec3::new(2.4, -0.17, height - 0.38), Vec3::new(2.95, 0.17, height - 0.32));
+    let mut lens = MeshData::default();
+    boxed(&mut lens, Vec3::new(2.4, -0.17, height - 0.38), Vec3::new(2.95, 0.17, height - 0.32));
     let steel = o3de::material(r, pictures, &assets.join("Materials").join("BridgeGalvanised.material"));
-    let (pole_id, head_id) = match (r.add_mesh(&pole), r.add_mesh(&head)) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => {
+    let (pole_id, head_id, lens_id) = match (r.add_mesh(&pole), r.add_mesh(&head), r.add_mesh(&lens)) {
+        (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
             notes.push(format!("street lights: {e}"));
-            return;
+            return Vec::new();
         }
     };
+    let dark = Material { color: [0.55, 0.56, 0.55, 1.0], metallic: 0.0, roughness: 0.3, ..Material::default() };
+    let mut lenses = Vec::new();
     let mut count = 0;
     let mut place = |w: &mut World, at: Vec3, out: Vec3| {
         let z = gz(at.x, at.y);
@@ -1044,6 +1056,10 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         let h = w.spawn_named("StreetLightHead", Transform::default());
         w.insert(h, Model { mesh: head_id, material: steel });
         let _ = w.set_parent(h, Some(e));
+        let l = w.spawn_named("StreetLightLens", Transform::default());
+        w.insert(l, Model { mesh: lens_id, material: dark });
+        let _ = w.set_parent(l, Some(e));
+        lenses.push(l);
         count += 1;
     };
     for road in &plan.world.roads {
@@ -1082,6 +1098,58 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         }
     }
     println!("IH: {count} street lights");
+    lenses
+}
+
+/// The street lights' lenses (lit from dusk to dawn).
+struct LampLenses(Vec<Entity>);
+
+/// The time of day: the sun's height and bearing for a December day in the mountains (up about 7:15, 27 degrees up
+/// at noon, down about 4:45), its light warmer and dimmer low down and gone at night, the picture brighter after dark
+/// (eyes adjust), and the street lights on while the sun is under 4 degrees.
+fn set_time(w: &mut World, sun: Entity, hour: f64, lamps_lit: &mut Option<bool>, base: &mut Option<([f32; 3], [f32; 3])>) {
+    use std::f64::consts::PI;
+    let (rise, set) = (7.25, 16.75);
+    let day = (hour - rise) / (set - rise);
+    let elevation = if (0.0..=1.0).contains(&day) { 27.0 * (PI * day).sin() } else {
+        // under the horizon: down to about 60 degrees at midnight
+        let night = ((hour - set).rem_euclid(24.0)) / (24.0 - (set - rise));
+        -60.0 * (PI * night).sin()
+    };
+    let bearing = 0.9 + (hour - 15.5) * 0.25;
+    let e = (elevation as f32).to_radians();
+    if let Some(t) = w.get_mut::<Transform>(sun) {
+        t.rotation = Quat::from_rotation_z(bearing as f32) * Quat::from_rotation_x(-(std::f32::consts::FRAC_PI_2 - e));
+    }
+    let up = ((elevation + 2.0) / 12.0).clamp(0.0, 1.0) as f32;
+    if let Some(l) = w.get_mut::<SunLight>(sun) {
+        l.intensity = 5.0 * up;
+        let low = 1.0 - ((elevation as f32) / 20.0).clamp(0.0, 1.0);
+        l.color = [1.0, 0.95 - 0.25 * low, 0.85 - 0.45 * low];
+    }
+    if let Some(env) = w.resource_mut::<Environment>() {
+        // the sky's light and the haze dim with the day, to a moonlit night's
+        let (ambient, fog) = *base.get_or_insert((env.ambient, env.fog.as_ref().map(|f| f.color).unwrap_or([0.6, 0.65, 0.75])));
+        let light = (((elevation as f32) + 8.0) / 14.0).clamp(0.04, 1.0);
+        env.ambient = ambient.map(|c| c * light);
+        if let Some(f) = env.fog.as_mut() {
+            f.color = [fog[0] * light * 0.8, fog[1] * light * 0.85, fog[2] * light];
+        }
+        // only once the sky itself has darkened (the sun well under the horizon): at sunset the sky is still bright
+        env.exposure = 1.0 + 4.0 * (((-elevation - 3.0) / 12.0).clamp(0.0, 1.0) as f32);
+    }
+    let lit = elevation < 4.0;
+    if *lamps_lit != Some(lit) {
+        *lamps_lit = Some(lit);
+        let lenses = w.resource::<LampLenses>().map(|l| l.0.clone()).unwrap_or_default();
+        for e in lenses {
+            if let Some(m) = w.get_mut::<Model>(e) {
+                // high-pressure sodium: warm orange-white
+                m.material.emissive = if lit { [6.0, 3.6, 1.5] } else { [0.0; 3] };
+                m.material.color = if lit { [1.0, 0.85, 0.6, 1.0] } else { [0.55, 0.56, 0.55, 1.0] };
+            }
+        }
+    }
 }
 
 /// The streets' paint, laid on the blacktop as US towns paint theirs: a dashed yellow centre line on a 30 ft street
@@ -1247,7 +1315,12 @@ fn street_marks(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
         }
     }
     println!("IH: street paint: {corners} corners");
-    street_lights(w, r, assets, plan, &gz, &corner_at, notes, pictures);
+    let lenses = street_lights(w, r, assets, plan, &gz, &corner_at, notes, pictures);
+    if let Some(l) = w.resource_mut::<LampLenses>() {
+        l.0 = lenses;
+    } else {
+        w.insert_resource(LampLenses(lenses));
+    }
     meets.values().filter(|m| m.0 >= 3).map(|m| (Vec3::new(m.1[0] as f32, m.1[1] as f32, gz(m.1[0] as f32, m.1[1] as f32)), m.3)).collect()
 }
 
@@ -2452,7 +2525,9 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
         painter.rect_filled(r, 12.0 * k, panel);
         painter.text(r.min + vec2(26.0, 20.0) * k, Align2::LEFT_TOP, job, font(24.0), Color32::WHITE);
         let extra = if s.play.time_scale > 1 { format!("   Time x{}", s.play.time_scale) } else { String::new() };
-        painter.text(r.min + vec2(26.0, 56.0) * k, Align2::LEFT_TOP, format!("Grade {grade:+.1}%   Milepost {:.2}{extra}", miles(head)), font(20.0), dim);
+        let (hh, mm) = ((s.hour.floor() as u32), ((s.hour.fract() * 60.0) as u32));
+        let clock = format!("{}:{mm:02} {}", if hh % 12 == 0 { 12 } else { hh % 12 }, if hh < 12 { "am" } else { "pm" });
+        painter.text(r.min + vec2(26.0, 56.0) * k, Align2::LEFT_TOP, format!("{clock}   Grade {grade:+.1}%   Milepost {:.2}{extra}", miles(head)), font(20.0), dim);
     }
 
     // top right: limit, signal, junction
@@ -2629,7 +2704,7 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
         }
         let keys = Rect::from_center_size(pos2(screen.center().x, bar.top() - 26.0 * k), vec2(640.0, 30.0) * k);
         painter.rect_filled(keys, 8.0 * k, panel);
-        painter.text(keys.center(), Align2::CENTER_CENTER, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(17.0), Color32::from_gray(235));
+        painter.text(keys.center(), Align2::CENTER_CENTER, "W/S speed   Space brake   A autopilot   H whistle   T time   N +1 hour   C camera", font(17.0), Color32::from_gray(235));
     }
     w.insert_resource(s);
 }
@@ -2681,6 +2756,9 @@ fn step(w: &mut World) {
                 s.play.auto = !s.play.auto;
             }
             whistle = tap(KeyCode::KeyH);
+            if tap(KeyCode::KeyN) {
+                s.hour = (s.hour + 1.0).rem_euclid(24.0);
+            }
             if tap(KeyCode::KeyT) {
                 s.play.time_scale = match s.play.time_scale { 1 => 2, 2 => 4, _ => 1 };
             }
@@ -2716,6 +2794,12 @@ fn step(w: &mut World) {
         }
     }
     step_sounds(w, &mut s, sim_dt, whistle);
+    // the clock: running with the game while playing (N: an hour on), held in the tests
+    if s.playing {
+        s.hour = (s.hour + sim_dt * s.play.time_scale.max(1) as f64 / 3600.0).rem_euclid(24.0);
+    }
+    let (sun, hour) = (s.sun, s.hour);
+    set_time(w, sun, hour, &mut s.lamps_lit, &mut s.daylight_base);
     // each car on the rails where the sim has it
     let mut loco = (Vec3::ZERO, Mat3::IDENTITY);
     let mut tender = loco;
