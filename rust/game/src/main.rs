@@ -344,11 +344,13 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     w.insert_resource(hearth_game::profile::Profile::default());
     // playing: the whole drive, from the yard at the bottom of the line (level: the main climbs at 2% from the
     // first mile, too steep to start a loaded train on), standing, to the end of the line. One engine's tonnage up
-    // 11 miles of 2%: 12 loaded hoppers (about 1,700 tons; she climbs at 10 mph, the whole line in about 1 h 25 min;
-    // 20 stall on the grade, as they would without a helper). --cars sets another train.
+    // 11 miles of 2%: about 12 loaded hoppers (1,700 tons; 20 stall). So the drive's train is 24 with a helper
+    // pushing on the rear, as mountain railroads ran them: she climbs at about 10 mph, the whole line in about
+    // 1 h 25 min. --cars sets another train (a helper with more than 12).
     let playing = !a.bench || a.variant.split('-').any(|p| p == "play");
-    let car_count = if playing && !a.cars_given { 12 } else { a.cars };
-    let (mut train, cars, steam, moving) = consist(w, r, &assets, &line, car_count, &mut notes, &mut pictures);
+    let car_count = if playing && !a.cars_given { 24 } else { a.cars };
+    let helper = playing && car_count > 12;
+    let (mut train, cars, steam, moving) = consist(w, r, &assets, &line, car_count, helper, &mut notes, &mut pictures);
     if playing {
         let length: f64 = train.cars().iter().map(|c| c.spec.length).sum();
         train.place_at((length + 40.0).min(line.length()));
@@ -2093,8 +2095,10 @@ fn vehicle(assets: &Path, id: &str) -> Result<Vehicle, String> {
 /// Our 4-8-8-4, its tender and `cars` loaded covered hoppers: the sim's train (each car as long as its model) and an
 /// entity for each car with its parts as children.
 #[allow(clippy::too_many_arguments)]
-fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, cars: usize, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> (Train, Vec<Entity>, Option<Entity>, Vec<Vec<Moving>>) {
-    let ids: Vec<&str> = ["ih_st_4884_ihr", "ih_st_4884_ihr_tender"].into_iter().chain(std::iter::repeat("ih_chop54_2").take(cars)).collect();
+fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, cars: usize, helper: bool, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> (Train, Vec<Entity>, Option<Entity>, Vec<Vec<Moving>>) {
+    // a helper: a second engine pushing on the rear (her pilot against the last car, her tender at the back)
+    let pusher: &[&str] = if helper { &["ih_st_4884_ihr", "ih_st_4884_ihr_tender"] } else { &[] };
+    let ids: Vec<&str> = ["ih_st_4884_ihr", "ih_st_4884_ihr_tender"].into_iter().chain(std::iter::repeat("ih_chop54_2").take(cars)).chain(pusher.iter().copied()).collect();
     let mut vehicles = Vec::new();
     for id in &ids {
         match vehicle(assets, id) {
@@ -2109,8 +2113,14 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
     let engine = CarSpec { length: vehicles[0].length, ..ih_sim::train::articulated_steam() };
     let tender = CarSpec { length: vehicles[1].length, ..ih_sim::train::steam_tender() };
     train.add_steam_locomotive(engine, SteamSpec::default(), tender);
-    for v in &vehicles[2..] {
+    for v in &vehicles[2..2 + cars] {
         train.add_car(CarSpec { length: v.length, ..covered_hopper(true) });
+    }
+    if helper {
+        let n = vehicles.len();
+        let engine = CarSpec { length: vehicles[n - 2].length, ..ih_sim::train::articulated_steam() };
+        let tender = CarSpec { length: vehicles[n - 1].length, ..ih_sim::train::steam_tender() };
+        train.add_steam_locomotive(engine, SteamSpec::default(), tender);
     }
     // on the open main, about three miles out of the yard, already rolling at 40 mph
     train.place_at(5200.0);
