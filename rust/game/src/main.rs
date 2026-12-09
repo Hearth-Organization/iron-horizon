@@ -975,6 +975,115 @@ fn street_level(gz: &dyn Fn(f32, f32) -> f32, at: Vec3, left: Vec3, half: f32) -
     ((gz(at.x, at.y).max((zl + zr) * 0.5)) + 0.12, (zl - zr) / (2.0 * half))
 }
 
+/// A US town's street lights: a galvanized steel pole 30 ft tall with a 8 ft mast arm and a cobra-head lamp over the
+/// street, one at each corner (on the corner of the sidewalk) and every 150 ft between, on alternate sides. Made here
+/// (the old game had none): a tapered pole, the arm and the head, one mesh for all of them.
+#[allow(clippy::too_many_arguments)]
+fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, gz: &dyn Fn(f32, f32) -> f32, corner_at: &dyn Fn([f64; 2]) -> Option<f32>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+    // the light, standing at the origin, its arm reaching along +x
+    let mut pole = MeshData::default();
+    let mut head = MeshData::default();
+    let tube = |m: &mut MeshData, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize| {
+        let axis = (b - a).normalize();
+        let side = if axis.z.abs() > 0.9 { Vec3::X } else { Vec3::Z };
+        let u = axis.cross(side).normalize();
+        let v = axis.cross(u);
+        let first = m.vertices.len() as u32;
+        for i in 0..=sides {
+            let t = i as f32 / sides as f32 * std::f32::consts::TAU;
+            let n = u * t.cos() + v * t.sin();
+            for (c, rad, y) in [(a, ra, 0.0), (b, rb, 1.0)] {
+                m.vertices.push(Vertex { pos: (c + n * rad).to_array(), normal: n.to_array(), uv: [i as f32 / sides as f32, y] });
+            }
+        }
+        for i in 0..sides as u32 {
+            let k = first + i * 2;
+            m.indices.extend([k, k + 2, k + 1, k + 1, k + 2, k + 3]);
+        }
+    };
+    let boxed = |m: &mut MeshData, lo: Vec3, hi: Vec3| {
+        let faces: [(Vec3, [Vec3; 4]); 6] = [
+            (Vec3::Z, [Vec3::new(lo.x, lo.y, hi.z), Vec3::new(hi.x, lo.y, hi.z), Vec3::new(hi.x, hi.y, hi.z), Vec3::new(lo.x, hi.y, hi.z)]),
+            (-Vec3::Z, [Vec3::new(lo.x, hi.y, lo.z), Vec3::new(hi.x, hi.y, lo.z), Vec3::new(hi.x, lo.y, lo.z), Vec3::new(lo.x, lo.y, lo.z)]),
+            (Vec3::X, [Vec3::new(hi.x, lo.y, lo.z), Vec3::new(hi.x, hi.y, lo.z), Vec3::new(hi.x, hi.y, hi.z), Vec3::new(hi.x, lo.y, hi.z)]),
+            (-Vec3::X, [Vec3::new(lo.x, hi.y, lo.z), Vec3::new(lo.x, lo.y, lo.z), Vec3::new(lo.x, lo.y, hi.z), Vec3::new(lo.x, hi.y, hi.z)]),
+            (Vec3::Y, [Vec3::new(hi.x, hi.y, lo.z), Vec3::new(lo.x, hi.y, lo.z), Vec3::new(lo.x, hi.y, hi.z), Vec3::new(hi.x, hi.y, hi.z)]),
+            (-Vec3::Y, [Vec3::new(lo.x, lo.y, lo.z), Vec3::new(hi.x, lo.y, lo.z), Vec3::new(hi.x, lo.y, hi.z), Vec3::new(lo.x, lo.y, hi.z)]),
+        ];
+        for (n, q) in faces {
+            let first = m.vertices.len() as u32;
+            for (i, p) in q.iter().enumerate() {
+                m.vertices.push(Vertex { pos: p.to_array(), normal: n.to_array(), uv: [(i == 1 || i == 2) as u8 as f32, (i >= 2) as u8 as f32] });
+            }
+            m.indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+        }
+    };
+    let height = 9.1;
+    tube(&mut pole, Vec3::new(0.0, 0.0, -0.3), Vec3::new(0.0, 0.0, height), 0.11, 0.065, 12);
+    boxed(&mut pole, Vec3::new(-0.2, -0.2, -0.3), Vec3::new(0.2, 0.2, 0.25));
+    // the arm: up and out over the street, rising a little
+    tube(&mut pole, Vec3::new(0.0, 0.0, height - 0.5), Vec3::new(2.45, 0.0, height - 0.15), 0.045, 0.04, 8);
+    tube(&mut pole, Vec3::new(0.0, 0.0, height - 1.1), Vec3::new(1.2, 0.0, height - 0.45), 0.025, 0.025, 6);
+    // the cobra head: a long low hood, its lens underneath
+    boxed(&mut head, Vec3::new(2.3, -0.22, height - 0.32), Vec3::new(3.05, 0.22, height - 0.08));
+    boxed(&mut head, Vec3::new(2.4, -0.17, height - 0.38), Vec3::new(2.95, 0.17, height - 0.32));
+    let steel = o3de::material(r, pictures, &assets.join("Materials").join("BridgeGalvanised.material"));
+    let (pole_id, head_id) = match (r.add_mesh(&pole), r.add_mesh(&head)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            notes.push(format!("street lights: {e}"));
+            return;
+        }
+    };
+    let mut count = 0;
+    let mut place = |w: &mut World, at: Vec3, out: Vec3| {
+        let z = gz(at.x, at.y);
+        let turn = Quat::from_rotation_z(out.y.atan2(out.x));
+        let e = w.spawn_named("StreetLight", Transform { translation: Vec3::new(at.x, at.y, z), rotation: turn, scale: Vec3::ONE });
+        w.insert(e, Model { mesh: pole_id, material: steel });
+        let h = w.spawn_named("StreetLightHead", Transform::default());
+        w.insert(h, Model { mesh: head_id, material: steel });
+        let _ = w.set_parent(h, Some(e));
+        count += 1;
+    };
+    for road in &plan.world.roads {
+        if road.points.len() < 2 {
+            continue;
+        }
+        let half = road.width as f32 * 0.5;
+        let pts: Vec<Vec3> = road.points.iter().map(|p| Vec3::new(p[0] as f32, p[1] as f32, 0.0)).collect();
+        let mut along = 0.0f32;
+        let mut next = 22.0f32;
+        let mut side = 1.0f32;
+        for k in 0..pts.len() - 1 {
+            let seg = pts[k + 1] - pts[k];
+            let l = seg.length();
+            if l < 0.1 {
+                continue;
+            }
+            let dir = seg / l;
+            let left = Vec3::new(-dir.y, dir.x, 0.0);
+            // at a corner: on the corner of the sidewalk, reaching over the crossing
+            if k == 0 && corner_at(road.points[0]).is_some() {
+                place(w, pts[0] + dir * (half + 1.2) + left * (half + 1.0), -left);
+            }
+            while next < along + l {
+                let t = next - along;
+                // not in a crossing street
+                let p = pts[k] + dir * t;
+                let near_corner = road.points.iter().any(|q| corner_at(*q).is_some() && (Vec3::new(q[0] as f32, q[1] as f32, 0.0) - p).length() < half + 6.0);
+                if !near_corner {
+                    place(w, p + left * side * (half + 0.9), -left * side);
+                    side = -side;
+                }
+                next += 45.7;
+            }
+            along += l;
+        }
+    }
+    println!("IH: {count} street lights");
+}
+
 /// The streets' paint, laid on the blacktop as US towns paint theirs: a dashed yellow centre line on a 30 ft street
 /// (10 ft dashes, 30 ft gaps), a double yellow one on an avenue, white edge lines a foot in from the curbs, and at every
 /// corner a white stop bar across the near lane and a zebra crosswalk across the street, the lines stopping short of
@@ -1138,6 +1247,7 @@ fn street_marks(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
         }
     }
     println!("IH: street paint: {corners} corners");
+    street_lights(w, r, assets, plan, &gz, &corner_at, notes, pictures);
     meets.values().filter(|m| m.0 >= 3).map(|m| (Vec3::new(m.1[0] as f32, m.1[1] as f32, gz(m.1[0] as f32, m.1[1] as f32)), m.3)).collect()
 }
 
@@ -2347,7 +2457,7 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
 
     // top right: limit, signal, junction
     {
-        let col = Rect::from_min_size(pos2(screen.right() - 178.0 * k, 32.0 * k), vec2(146.0, 440.0) * k);
+        let col = Rect::from_min_size(pos2(screen.right() - 178.0 * k, 32.0 * k), vec2(146.0, 472.0) * k);
         painter.rect_filled(col, 14.0 * k, panel);
         let sign = Rect::from_center_size(pos2(col.center().x, col.top() + 82.0 * k), vec2(92.0, 116.0) * k);
         let over = mph.abs() > s.play.limit_mph + 2.0;
@@ -2517,7 +2627,9 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
                 }
             }
         }
-        painter.text(pos2(screen.center().x, bar.top() - 10.0 * k), Align2::CENTER_BOTTOM, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(17.0), Color32::from_gray(235));
+        let keys = Rect::from_center_size(pos2(screen.center().x, bar.top() - 26.0 * k), vec2(640.0, 30.0) * k);
+        painter.rect_filled(keys, 8.0 * k, panel);
+        painter.text(keys.center(), Align2::CENTER_CENTER, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(17.0), Color32::from_gray(235));
     }
     w.insert_resource(s);
 }
