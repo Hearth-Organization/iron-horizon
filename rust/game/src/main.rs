@@ -1190,9 +1190,9 @@ fn street_trees(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
             match r.add_instances(at) {
                 Ok(set) => {
                     // full detail within 400 ft, the simplest level out to about a quarter mile
-                    sets.push(Instanced { mesh, material: mat, set, max_distance: if far.is_some() { 120.0 } else { 450.0 }, min_distance: 0.0 });
+                    sets.push(Instanced { mesh, material: mat, set, max_distance: if far.is_some() { 80.0 } else { 300.0 }, min_distance: 0.0 });
                     if let Some(f) = far {
-                        sets.push(Instanced { mesh: f, material: mat, set, max_distance: 450.0, min_distance: 120.0 });
+                        sets.push(Instanced { mesh: f, material: mat, set, max_distance: 300.0, min_distance: 80.0 });
                     }
                     copies += at.len();
                 }
