@@ -168,10 +168,13 @@ fn main() {
     // A resolution scale from the test's name ("s67": 67%); else full size.
     // (playing: 67%, the size that holds about 60 fps on the RTX 5070 with everything on)
     let scale = a.variant.split('-').find_map(|p| p.strip_prefix('s').and_then(|n| n.parse::<f32>().ok())).map(|n| n / 100.0).unwrap_or(if a.bench { 1.0 } else { 0.67 });
-    let settings = Settings { width: a.width, height: a.height, fullscreen: a.fullscreen, vsync: !a.bench, sound: false, render_scale: scale, ..Settings::default() };
+    let settings = Settings { width: a.width, height: a.height, fullscreen: a.fullscreen, vsync: !a.bench, sound: !a.bench || a.variant.split('-').any(|p| p == "play"), render_scale: scale, ..Settings::default() };
     let started = Instant::now();
-    let result = hearth_game::run(game, settings, move |g, r, _audio| {
-        let notes = setup(&mut g.world, r, &a);
+    let result = hearth_game::run(game, settings, move |g, r, audio| {
+        let mut notes = setup(&mut g.world, r, &a);
+        if let Some(audio) = audio {
+            notes.extend(sounds(&mut g.world, audio, &a.project));
+        }
         for n in notes.iter().take(40) {
             eprintln!("note: {n}");
         }
@@ -199,6 +202,7 @@ struct State {
     town_centres: Vec<Vec3>,
     train: Train,
     driver: EasyDriver,
+    sound: Option<Sounds>,
     target: f64,
     /// driving it yourself (or the "play" test: the same, on autopilot)
     playing: bool,
@@ -248,6 +252,7 @@ struct Play {
     limit_mph: f64,
     /// the trackside camera's post (where along the line), moved on ahead once the train is by
     trackside: Option<f64>,
+    time_scale: u32,
 }
 
 // (no cab view until there is a proper inside of the cab: the owner, Dec 3)
@@ -367,9 +372,10 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         town_centres: town_plan.world.towns.iter().map(|t| Vec3::new(t.x as f32, t.y as f32, ground_heights.as_ref().map(|g| g.at(t.x as f32, t.y as f32)).unwrap_or(0.0))).collect(),
         train,
         driver: EasyDriver::new(),
+        sound: None,
         target: if playing { 0.0 } else { CHASE_SPEED },
         playing,
-        play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None },
+        play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None, time_scale: 1 },
         cars,
         moving,
         side: a.variant.split('-').any(|p| p == "side"),
@@ -2186,6 +2192,111 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
 
 // ---------------------------------------------------------------------------------------------------------- each frame
 
+/// The sounds (the C++ game's, Assets/Sounds): the engine's exhaust beats, the wheels on the rails, the brakes, the
+/// whistle, the crossings' bells and the wind, heard from the camera.
+fn sounds<B: kira::backend::Backend>(w: &mut World, audio: &mut hearth_audio::Audio<B>, project: &Path) -> Vec<String> {
+    use hearth_audio::events::SoundEvent;
+    use hearth_audio::{Emitter, Listener};
+    let mut notes = Vec::new();
+    let dir = project.join("Assets").join("Sounds");
+    for name in ["chuff1", "chuff2", "chuff3", "chuff4", "rail", "joint", "brakes", "hiss", "whistle", "bell", "country", "wind_strong"] {
+        if let Err(e) = audio.load(name, &dir.join(format!("{name}.wav"))) {
+            notes.push(format!("sound {name}: {e}"));
+        }
+    }
+    let event = |name: &str, sounds: &[&str], volume: [f32; 2], pitch: [f32; 2], range: f32| SoundEvent { name: name.into(), sounds: sounds.iter().map(|s| s.to_string()).collect(), volume, pitch, range, ..SoundEvent::default() };
+    audio.add_event(event("chuff", &["chuff1", "chuff2", "chuff3", "chuff4"], [-3.0, 0.0], [0.94, 1.06], 2500.0));
+    audio.add_event(event("whistle", &["whistle"], [0.0, 0.0], [1.0, 1.0], 6000.0));
+    audio.add_event(event("joint", &["joint"], [-10.0, -6.0], [0.95, 1.05], 400.0));
+    let Some(mut s) = w.remove_resource::<State>() else { return notes };
+    w.insert(s.camera, Listener);
+    // the wind over the snow, all round
+    w.insert(s.camera, Emitter { sound: "country".into(), volume: -14.0, looping: true, range: 1.0e6, ..Emitter::default() });
+    // on the engine: the rails under her, and her brakes
+    let engine = s.cars.first().copied();
+    let mut loops = Vec::new();
+    for (sound, range) in [("rail", 500.0), ("brakes", 600.0)] {
+        let e = w.spawn_named(sound, Transform::default());
+        w.insert(e, Emitter { sound: sound.into(), volume: -60.0, looping: true, range, ..Emitter::default() });
+        loops.push(e);
+    }
+    // each crossing's bell
+    let mut bells = Vec::new();
+    for v in &s.crossings.views {
+        let (p, _) = frame_at(&s.line, v.station);
+        let e = w.spawn_named("CrossingBell", Transform::at(p + Vec3::Z * 3.0));
+        w.insert(e, Emitter { sound: "bell".into(), volume: -60.0, looping: true, range: 700.0, ..Emitter::default() });
+        bells.push(e);
+    }
+    s.sound = Some(Sounds { engine, rail: loops[0], brakes: loops[1], bells, beat: 0.0, whistled: f64::MIN, last_joint: 0.0 });
+    w.insert_resource(s);
+    notes
+}
+
+/// The sound's live parts (see `sounds`).
+struct Sounds {
+    engine: Option<Entity>,
+    rail: Entity,
+    brakes: Entity,
+    bells: Vec<Entity>,
+    /// how far through the drivers' turn to the next exhaust beat
+    beat: f64,
+    /// the crossing last whistled for
+    whistled: f64,
+    /// where along the line the last rail joint clicked
+    last_joint: f64,
+}
+
+/// Each frame: the exhaust beats with the drivers (four a turn of her 70 in. drivers, louder the harder she works),
+/// the rails' roar and the joints' click with speed, the brakes' squeal, the whistle for each crossing (a quarter mile
+/// out) or on H, and the crossings' bells while they warn.
+fn step_sounds(w: &mut World, s: &mut State, dt: f64, whistle_key: bool) {
+    use hearth_audio::Emitter;
+    let Some(snd) = s.sound.as_mut() else { return };
+    let v = s.train.speed().abs();
+    let head = s.train.head_position();
+    let at = |e: Entity, w: &World| w.get::<Transform>(e).map(|t| t.translation);
+    let engine_at = snd.engine.and_then(|e| at(e, w)).unwrap_or(Vec3::ZERO);
+    // the beats
+    let circumference = 1.778 * std::f64::consts::PI;
+    snd.beat += v * dt / (circumference / 4.0);
+    if snd.beat >= 1.0 {
+        snd.beat = snd.beat.fract();
+        hearth_audio::events::play_later(w, "chuff", engine_at + Vec3::Z * 4.5);
+    }
+    // a rail joint every 39 ft under the engine (the cars' clicks blur into the roar)
+    if v > 0.5 && (head - snd.last_joint).abs() >= 11.89 {
+        snd.last_joint = head;
+        hearth_audio::events::play_later(w, "joint", engine_at);
+    }
+    let roar = if v < 0.3 { -60.0 } else { (-22.0 + 20.0 * (v / 25.0).min(1.0)) as f32 };
+    let squeal = if s.play.brake > 0.0 && v > 0.5 { (-14.0 + 8.0 * (v / 20.0).min(1.0)) as f32 } else { -60.0 };
+    for (e, vol) in [(snd.rail, roar), (snd.brakes, squeal)] {
+        if let Some(t) = w.get_mut::<Transform>(e) {
+            t.translation = engine_at;
+        }
+        if let Some(em) = w.get_mut::<Emitter>(e) {
+            em.volume = vol;
+        }
+    }
+    // the whistle: for the next crossing a quarter mile out, or on H
+    let next = s.crossings.views.iter().map(|c| c.station).filter(|&c| c > head).fold(f64::MAX, f64::min);
+    if whistle_key || (next < f64::MAX && next - head < 400.0 && v > 2.0 && (snd.whistled - next).abs() > 1.0) {
+        if !whistle_key {
+            snd.whistled = next;
+        }
+        hearth_audio::events::play_later(w, "whistle", engine_at + Vec3::Z * 5.0);
+    }
+    // the bells ring while their lights flash
+    let rear = s.train.cars().last().map(|c| c.position).unwrap_or(head).min(head);
+    for (c, &e) in s.crossings.views.iter().zip(&snd.bells) {
+        let coming = head > c.station - c.warn && rear < c.station + 3.0;
+        if let Some(em) = w.get_mut::<Emitter>(e) {
+            em.volume = if coming { -4.0 } else { -60.0 };
+        }
+    }
+}
+
 /// The driving panel: speed, the speed set, the posted limit, the autopilot, where on the line, the next depot, and
 /// the keys.
 fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
@@ -2210,7 +2321,7 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
             )).font(small.clone()).color(egui::Color32::WHITE));
             let next = next.map(|st| format!("Next: {} in {:.1} mi", st.name, miles(st.along - head))).unwrap_or_else(|| "No more depots".into());
             ui.label(egui::RichText::new(format!("Mile {:.1} of {:.1}   {}   ({:.1} mi to go)", miles(head), miles(s.line.length()), next, miles(left))).font(small.clone()).color(egui::Color32::from_gray(220)));
-            ui.label(egui::RichText::new(format!("W/S or arrows: speed   Space: brake   A: autopilot   C: camera ({})", CAMERAS[s.play.camera as usize])).font(egui::FontId::proportional(13.0)).color(egui::Color32::from_gray(180)));
+            ui.label(egui::RichText::new(format!("W/S or arrows: speed   Space: brake   A: autopilot   H: whistle   T: time x{}   C: camera ({})", s.play.time_scale, CAMERAS[s.play.camera as usize])).font(egui::FontId::proportional(13.0)).color(egui::Color32::from_gray(180)));
         });
     });
 }
@@ -2228,6 +2339,7 @@ fn step(w: &mut World) {
     let Some(mut s) = w.remove_resource::<State>() else { return };
     // the sim: the easy driver holds 40 mph; up to a tenth of a second a frame (a long frame doesn't run away)
     let sim_dt = (dt as f64).clamp(0.0, 0.1);
+    let mut whistle = false;
     if s.playing {
         use hearth_game::input::KeyCode;
         use hearth_game::Control;
@@ -2260,6 +2372,10 @@ fn step(w: &mut World) {
             if tap(KeyCode::KeyA) {
                 s.play.auto = !s.play.auto;
             }
+            whistle = tap(KeyCode::KeyH);
+            if tap(KeyCode::KeyT) {
+                s.play.time_scale = match s.play.time_scale { 1 => 2, 2 => 4, _ => 1 };
+            }
             if tap(KeyCode::KeyC) {
                 s.play.camera = (s.play.camera + 1) % CAMERAS.len() as u8;
                 s.play.trackside = None;
@@ -2284,10 +2400,14 @@ fn step(w: &mut World) {
     if s.playing && s.target < 0.2 && s.train.speed().abs() < 1.0 {
         s.play.brake = s.play.brake.max(0.6);
     }
-    if sim_dt > 0.0 {
-        let c = s.driver.drive(&s.train, s.target, s.play.brake, sim_dt);
-        s.train.step(&s.line, sim_dt, &c, &Weather::default());
+    // T: the clock run 1, 2 or 4 times as fast (the sim stepped that many times a frame)
+    for _ in 0..s.play.time_scale.max(1) {
+        if sim_dt > 0.0 {
+            let c = s.driver.drive(&s.train, s.target, s.play.brake, sim_dt);
+            s.train.step(&s.line, sim_dt, &c, &Weather::default());
+        }
     }
+    step_sounds(w, &mut s, sim_dt, whistle);
     // each car on the rails where the sim has it
     let mut loco = (Vec3::ZERO, Mat3::IDENTITY);
     let mut tender = loco;

@@ -18,6 +18,8 @@ hearth-game = { path = "../../../hearth-engine/hearth-rust/hearth-game" }
 hearth-render = { path = "../../../hearth-engine/hearth-rust/hearth-render" }
 hearth-world = { path = "../../../hearth-engine/hearth-rust/hearth-world" }
 hearth-assets = { path = "../../../hearth-engine/hearth-rust/hearth-assets" }
+hearth-audio = { path = "../../../hearth-engine/hearth-rust/hearth-audio" }
+kira = { version = "0.12", default-features = false, features = ["cpal", "ogg", "vorbis", "wav", "mp3", "flac", "pcm"] }
 glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff"] }
 serde = { version = "1", features = ["derive"] }
