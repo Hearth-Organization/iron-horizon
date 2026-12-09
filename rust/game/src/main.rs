@@ -211,6 +211,8 @@ struct State {
     sun: Entity,
     lamps_lit: Option<bool>,
     daylight_base: Option<([f32; 3], [f32; 3])>,
+    lamp_check: f64,
+    sun_hour: Option<f64>,
     target: f64,
     /// driving it yourself (or the "play" test: the same, on autopilot)
     playing: bool,
@@ -325,6 +327,9 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         // the engine's ray-traced sun shadows are grainy (no denoiser yet) and slower: on only when asked ("rt")
         env.ray_tracing = a.variant.split('-').any(|p| p == "rt");
         env.weather.snow = 0.45;
+        // the soft shading where things meet and the light bounced off the snow are worked out from a few scattered
+        // samples a pixel: alone they're grainy. Blended over the last frames (temporal smoothing) they're smooth.
+        env.post.temporal = !a.variant.split('-').any(|p| p == "notaa");
         env.fog = Some(Fog { color: [0.62, 0.68, 0.78], density: 0.00025, height_falloff: 0.0015, base_height: 0.0, max: 0.85, ..Fog::default() });
     }
     let sun = w.spawn_named("Sun", Transform { rotation: Quat::from_rotation_z(0.9) * Quat::from_rotation_x(-1.1), ..Transform::default() });
@@ -392,6 +397,8 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         sun,
         lamps_lit: None,
         daylight_base: None,
+        lamp_check: 0.0,
+        sun_hour: None,
         target: if playing { 0.0 } else { CHASE_SPEED },
         playing,
         play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None, time_scale: 1, next_signal: None },
@@ -1048,6 +1055,7 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
     let dark = Material { color: [0.55, 0.56, 0.55, 1.0], metallic: 0.0, roughness: 0.3, ..Material::default() };
     let mut lenses = Vec::new();
     let mut poles: Vec<Vec3> = Vec::new();
+    let mut glows: Vec<(Entity, Vec3)> = Vec::new();
     let mut count = 0;
     let mut place = |w: &mut World, at: Vec3, out: Vec3| {
         let z = gz(at.x, at.y);
@@ -1065,6 +1073,7 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         let glow = w.spawn_named("StreetLightGlow", Transform::at(Vec3::new(2.65, 0.0, height - 0.6)));
         let _ = w.set_parent(glow, Some(e));
         lenses.push(glow);
+        glows.push((glow, Vec3::new(at.x, at.y, z) + turn * Vec3::new(2.65, 0.0, height - 0.6)));
         poles.push(at);
         count += 1;
     };
@@ -1104,6 +1113,7 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         }
     }
     println!("IH: {count} street lights");
+    w.insert_resource(GlowSpots(glows));
     street_trees(w, r, assets, plan, gz, corner_at, &poles, notes, pictures);
     lenses
 }
@@ -1201,6 +1211,27 @@ fn street_trees(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
 /// The street lights' lenses (lit from dusk to dawn).
 struct LampLenses(Vec<Entity>);
 
+/// The street lights' light on the street: only those within 800 ft of the camera get a lamp (all 792 at once cost
+/// about 10 fps over a town), looked at twice a second.
+fn street_lamps_near(w: &mut World, eye: Vec3, lit: bool) {
+    let glows: Vec<(Entity, Vec3)> = w.resource::<GlowSpots>().map(|g| g.0.clone()).unwrap_or_default();
+    for (e, at) in glows {
+        let near = lit && at.distance(eye) < 250.0;
+        let has = w.get::<hearth_game::Lamp>(e).is_some();
+        if near && !has {
+            w.insert(e, hearth_game::Lamp { color: [1.0, 0.72, 0.42], intensity: 40.0, range: 24.0, cone: None, shadows: false, size: 0.4, length: 0.0, width: 0.0 });
+        } else if !near && has {
+            w.remove::<hearth_game::Lamp>(e);
+        }
+    }
+}
+
+/// Where each street light's glow hangs (its entity, its place).
+struct GlowSpots(Vec<(Entity, Vec3)>);
+
+/// The town windows lit after dark (their places in MoreInstanced).
+struct NightWindows(Vec<usize>);
+
 /// The time of day: the sun's height and bearing for a December day in the mountains (up about 7:15, 27 degrees up
 /// at noon, down about 4:45), its light warmer and dimmer low down and gone at night, the picture brighter after dark
 /// (eyes adjust), and the street lights on while the sun is under 4 degrees.
@@ -1238,15 +1269,22 @@ fn set_time(w: &mut World, sun: Entity, hour: f64, lamps_lit: &mut Option<bool>,
     let lit = elevation < 4.0;
     if *lamps_lit != Some(lit) {
         *lamps_lit = Some(lit);
+        // the windows: a warm lamp-lit glow from inside
+        let windows = w.resource::<NightWindows>().map(|n| n.0.clone()).unwrap_or_default();
+        if let Some(more) = w.resource_mut::<MoreInstanced>() {
+            for i in windows {
+                if let Some(set) = more.0.get_mut(i) {
+                    set.material.emissive = if lit { [1.6, 1.05, 0.5] } else { [0.0; 3] };
+                }
+            }
+        }
         let lenses = w.resource::<LampLenses>().map(|l| l.0.clone()).unwrap_or_default();
         for e in lenses {
             if let Some(m) = w.get_mut::<Model>(e) {
                 // high-pressure sodium: warm orange-white
                 m.material.emissive = if lit { [6.0, 3.6, 1.5] } else { [0.0; 3] };
                 m.material.color = if lit { [1.0, 0.85, 0.6, 1.0] } else { [0.55, 0.56, 0.55, 1.0] };
-            } else if lit {
-                w.insert(e, hearth_game::Lamp { color: [1.0, 0.72, 0.42], intensity: 40.0, range: 24.0, cone: None, shadows: false, size: 0.4, length: 0.0, width: 0.0 });
-            } else {
+            } else if !lit {
                 w.remove::<hearth_game::Lamp>(e);
             }
         }
@@ -1494,6 +1532,9 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
                 None => part.material.clone(),
             };
             let far = part.model.ends_with("Walls") || part.model.ends_with("Roof") || part.model.ends_with("Glass");
+            // about two homes and shops in three have their lights on after dark: their windows in a set of their own
+            let lit = (part.model.ends_with("Glass") || part.model.ends_with("ShopGlass")) && (buildings as u64).wrapping_mul(2_654_435_761) % 100 < 65;
+            let material = if lit { format!("{material}#lit") } else { material };
             put(&part.model, &material, tm, if far { 1700.0 } else { 550.0 });
         }
         let drop = z - lo + 0.4;
@@ -1545,7 +1586,12 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
     let turn = Mat4::from_quat(Quat::from_rotation_z(std::f32::consts::PI));
     let mut mats: std::collections::HashMap<String, Material> = std::collections::HashMap::new();
     let mut sets = Vec::new();
+    let mut lit_sets = Vec::new();
     for ((model, material), (places, reach)) in copies {
+        let (material, lit) = match material.strip_suffix("#lit") {
+            Some(m) => (m.to_string(), true),
+            None => (material, false),
+        };
         let path = assets.join("Models").join("Town").join(&model).join(format!("{model}.fbx"));
         let parts = {
             let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { break };
@@ -1574,13 +1620,20 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
             for chunk in places.chunks(hearth_render::instancing::MAX_COPIES) {
                 let at: Vec<Mat4> = chunk.iter().map(|p| *p * own).collect();
                 match r.add_instances(&at) {
-                    Ok(set) => sets.push(Instanced { mesh: part.mesh, material: m, set, max_distance: reach, min_distance: 0.0 }),
+                    Ok(set) => {
+                        if lit {
+                            lit_sets.push(sets.len());
+                        }
+                        sets.push(Instanced { mesh: part.mesh, material: m, set, max_distance: reach, min_distance: 0.0 })
+                    }
                     Err(e) => notes.push(format!("{model}: {e}")),
                 }
             }
         }
     }
     let n = sets.len();
+    let before = w.resource::<MoreInstanced>().map(|m| m.0.len()).unwrap_or(0);
+    w.insert_resource(NightWindows(lit_sets.into_iter().map(|i| before + i).collect()));
     match w.resource_mut::<MoreInstanced>() {
         Some(more) => more.0.extend(sets),
         None => w.insert_resource(MoreInstanced(sets)),
@@ -2899,8 +2952,19 @@ fn step(w: &mut World) {
     if s.playing {
         s.hour = (s.hour + sim_dt * s.play.time_scale.max(1) as f64 / 3600.0).rem_euclid(24.0);
     }
-    let (sun, hour) = (s.sun, s.hour);
-    set_time(w, sun, hour, &mut s.lamps_lit, &mut s.daylight_base);
+    // the sun moved on in 2-minute steps of the clock: turned a hair every frame, its shadow maps came out a little
+    // different each frame and the shadows crawled and jumped
+    let (sun, hour) = (s.sun, (s.hour * 30.0).floor() / 30.0);
+    if s.sun_hour != Some(hour) {
+        s.sun_hour = Some(hour);
+        set_time(w, sun, hour, &mut s.lamps_lit, &mut s.daylight_base);
+    }
+    s.lamp_check -= dt as f64;
+    if s.lamp_check <= 0.0 {
+        s.lamp_check = 0.5;
+        let eye = w.get::<Transform>(s.camera).map(|t| t.translation).unwrap_or(Vec3::ZERO);
+        street_lamps_near(w, eye, s.lamps_lit == Some(true));
+    }
     // each car on the rails where the sim has it
     let mut loco = (Vec3::ZERO, Mat3::IDENTITY);
     let mut tender = loco;
