@@ -1047,6 +1047,7 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
     };
     let dark = Material { color: [0.55, 0.56, 0.55, 1.0], metallic: 0.0, roughness: 0.3, ..Material::default() };
     let mut lenses = Vec::new();
+    let mut poles: Vec<Vec3> = Vec::new();
     let mut count = 0;
     let mut place = |w: &mut World, at: Vec3, out: Vec3| {
         let z = gz(at.x, at.y);
@@ -1064,6 +1065,7 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         let glow = w.spawn_named("StreetLightGlow", Transform::at(Vec3::new(2.65, 0.0, height - 0.6)));
         let _ = w.set_parent(glow, Some(e));
         lenses.push(glow);
+        poles.push(at);
         count += 1;
     };
     for road in &plan.world.roads {
@@ -1102,7 +1104,98 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         }
     }
     println!("IH: {count} street lights");
+    street_trees(w, r, assets, plan, gz, corner_at, &poles, notes, pictures);
     lenses
+}
+
+/// Street trees: maples and red oaks (bare for winter) in the sidewalks' tree lawns, every 40 ft along both sides of
+/// each street, clear of the corners (for the sight lines) and of the street lights. Young city trees, a bit over half
+/// the forest's size; from our own tree generator (Assets/Models/Trees).
+#[allow(clippy::too_many_arguments)]
+fn street_trees(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, gz: &dyn Fn(f32, f32) -> f32, corner_at: &dyn Fn([f64; 2]) -> Option<f32>, poles: &[Vec3], notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+    let kinds = ["RedMaple", "SugarMaple", "RedOak"];
+    let mut places: Vec<Vec<Mat4>> = vec![Vec::new(); kinds.len() * 3];
+    let mut n = 0u32;
+    for road in &plan.world.roads {
+        if road.points.len() < 2 {
+            continue;
+        }
+        let half = road.width as f32 * 0.5;
+        let corners: Vec<Vec3> = road.points.iter().filter(|q| corner_at(**q).is_some()).map(|q| Vec3::new(q[0] as f32, q[1] as f32, 0.0)).collect();
+        for k in 0..road.points.len() - 1 {
+            let a = Vec3::new(road.points[k][0] as f32, road.points[k][1] as f32, 0.0);
+            let b = Vec3::new(road.points[k + 1][0] as f32, road.points[k + 1][1] as f32, 0.0);
+            let l = (b - a).length();
+            if l < 1.0 {
+                continue;
+            }
+            let dir = (b - a) / l;
+            let left = Vec3::new(-dir.y, dir.x, 0.0);
+            let mut t = 6.0;
+            while t < l {
+                for side in [-1.0f32, 1.0] {
+                    let p = a + dir * t + left * side * (half + 1.6);
+                    let clear = corners.iter().all(|c| (*c - (a + dir * t)).length() > half + 10.0) && poles.iter().all(|q| (Vec3::new(q.x, q.y, 0.0) - p).length() > 5.0);
+                    if clear {
+                        n = n.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                        let pick = (n >> 16) as usize % places.len();
+                        let size = 0.5 + ((n >> 8) & 31) as f32 / 31.0 * 0.2;
+                        let yaw = ((n >> 3) & 63) as f32 / 64.0 * std::f32::consts::TAU;
+                        places[pick].push(Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_z(yaw), Vec3::new(p.x, p.y, gz(p.x, p.y) - 0.05)));
+                    }
+                }
+                t += 12.2;
+            }
+        }
+    }
+    let mut sets = Vec::new();
+    let mut copies = 0;
+    for (kv, at) in places.iter().enumerate() {
+        if at.is_empty() {
+            continue;
+        }
+        let (kind, variant) = (kinds[kv / 3], kv % 3);
+        for (part, material) in [("Foliage", format!("Foliage{kind}Winter")), ("Wood", format!("Bark{kind}"))] {
+            let name = format!("{kind}{variant}_{part}");
+            let path = assets.join("Models").join("Trees").join(&name).join(format!("{name}.fbx"));
+            if !path.exists() {
+                continue;
+            }
+            let mesh = match whole_mesh(&path, |n| !n.contains("_lod")).and_then(|m| r.add_mesh(&m)) {
+                Ok(m) => m,
+                Err(e) => {
+                    notes.push(format!("street tree {name}: {e}"));
+                    continue;
+                }
+            };
+            let far = whole_mesh(&path, |n| n.ends_with("_lod2")).ok().filter(|m| !m.indices.is_empty()).and_then(|m| r.add_mesh(&m).ok());
+            let mut mat = o3de::material(r, pictures, &assets.join("Materials").join("Trees").join(format!("{material}.material")));
+            if part == "Wood" {
+                mat.alpha_cutoff = 0.0;
+                mat.color = [mat.color[0] * 0.72, mat.color[1] * 0.74, mat.color[2] * 0.8, mat.color[3]];
+            } else {
+                mat.sheltered = true;
+                mat.color = [mat.color[0] * 0.72, mat.color[1] * 0.84, mat.color[2] * 0.66, mat.color[3]];
+            }
+            match r.add_instances(at) {
+                Ok(set) => {
+                    // full detail within 400 ft, the simplest level out to about a quarter mile
+                    sets.push(Instanced { mesh, material: mat, set, max_distance: if far.is_some() { 120.0 } else { 450.0 }, min_distance: 0.0 });
+                    if let Some(f) = far {
+                        sets.push(Instanced { mesh: f, material: mat, set, max_distance: 450.0, min_distance: 120.0 });
+                    }
+                    copies += at.len();
+                }
+                Err(e) => notes.push(format!("street tree {name}: {e}")),
+            }
+        }
+    }
+    println!("IH: {} street trees", copies / 2);
+    if let Some(m) = w.resource_mut::<MoreInstanced>() {
+        m.0.extend(sets);
+    } else {
+        w.insert_resource(MoreInstanced(sets));
+    }
 }
 
 /// The street lights' lenses (lit from dusk to dawn).
