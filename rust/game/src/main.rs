@@ -311,8 +311,8 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     let (train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
     // the railway's blocks and signals (the C++ BuildSignals: a signal each way at every block boundary)
     let railway = Railway::new(&net, 2400.0);
-    let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
-    signs(w, r, &assets, &net, &mut notes, &mut pictures);
+    let signals = signals(w, r, &assets, &net, &railway, ground_heights.as_ref(), &mut notes, &mut pictures);
+    signs(w, r, &assets, &net, ground_heights.as_ref(), &mut notes, &mut pictures);
     let crossings = crossings(w, r, &assets, &net, &mut notes, &mut pictures);
     stations(w, r, &assets, &net, &mut notes, &mut pictures);
     draw_towns(w, r, &assets, &town_plan, ground_heights.as_ref(), &mut notes, &mut pictures);
@@ -663,7 +663,7 @@ fn place_model(w: &mut World, r: &mut Renderer, path: &Path, material: Material,
 
 /// The signals: at every block boundary one facing each way, on the engineer's right for that way (beside the
 /// siding when there's one on that side), a mast with green, yellow and red lamps (C++ BuildSignals).
-fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, railway: &Railway, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Signals {
+fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, railway: &Railway, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Signals {
     let mat = |pictures: &mut o3de::Pictures, r: &mut Renderer, name: &str| o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material")));
     let mast_mat = mat(pictures, r, "SignalMast");
     let dark = mat(pictures, r, "SignalDark");
@@ -687,7 +687,7 @@ fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, r
                 outward += offset.abs() as f32;
             }
         }
-        let base = Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward - Vec3::Z * 0.2;
+        let base = on_ground(ground, Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward);
         let frame = Mat4::from_cols(forward.extend(0.0), Vec3::Z.cross(forward).extend(0.0), Vec3::Z.extend(0.0), base.extend(1.0));
         place_model(w, r, &mast_path, mast_mat, frame, notes);
         let lamps = LENS.map(|h| place_model(w, r, &lamp_path, dark, frame * Mat4::from_translation(Vec3::Z * h), notes));
@@ -701,7 +701,19 @@ fn signals(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, r
 /// The lineside signs (C++ PostSpeedBoards and the mileposts): a speed board where each limit starts, each way, on
 /// the engineer's right (the limits from the track's class and its curves, ih-sim's posted_speeds); a milepost every
 /// mile, its number on both faces.
-fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+/// A lineside post's foot, beside the track at rail height: on the ground there (the shoulder drops away from the
+/// ballast, so at rail height a post stood in the air), or a little under the rails where the ground is far below or
+/// above (on a bridge, against a wall).
+fn on_ground(ground: Option<&GroundHeights>, at: Vec3) -> Vec3 {
+    let rail = at.z;
+    let z = match ground.map(|g| g.at(at.x, at.y)) {
+        Some(g) if g > rail - 3.0 && g < rail + 0.5 => g - 0.05,
+        _ => rail - 0.2,
+    };
+    Vec3::new(at.x, at.y, z)
+}
+
+fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
     const METRES_PER_MILE: f64 = 1609.344;
     let main = net.main();
     let model = |name: &str| assets.join("Models").join("Signs").join(name).join(format!("{name}.fbx"));
@@ -715,7 +727,7 @@ fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, not
             forward = -forward;
         }
         let right = forward.cross(Vec3::Z).normalize_or(Vec3::Y);
-        let at = Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward - Vec3::Z * 0.2;
+        let at = on_ground(ground, Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32) + right * outward);
         Mat4::from_cols(forward.extend(0.0), Vec3::Z.cross(forward).extend(0.0), Vec3::Z.extend(0.0), at.extend(1.0))
     };
     let plan = ih_sim::line_plan::test_line_plan(main.length(), &test_line_sidings());
@@ -1353,7 +1365,7 @@ fn crossings(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork,
                 fw = -fw;
             }
             let right = fw.cross(Vec3::Z).normalize_or(Vec3::Y);
-            let tm = frame_of(fw, Vec3::Z, Vec3::new(q.position.x as f32, q.position.y as f32, q.position.z as f32) + right * 3.6 - Vec3::Z * 0.2);
+            let tm = frame_of(fw, Vec3::Z, on_ground(ground.as_ref(), Vec3::new(q.position.x as f32, q.position.y as f32, q.position.z as f32) + right * 3.6));
             place_model(w, r, &sign("WhistlePostPost"), post, tm, notes);
             place_model(w, r, &sign("WhistlePost"), whistle, tm, notes);
         }
