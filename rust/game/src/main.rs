@@ -192,6 +192,8 @@ struct State {
     signals: Signals,
     signal_clock: f64,
     crossings: Crossings,
+    /// Each town's middle (its depot), for the town view.
+    town_centres: Vec<Vec3>,
     train: Train,
     driver: EasyDriver,
     target: f64,
@@ -213,8 +215,9 @@ struct State {
     milepost_view: bool,
     /// A view from the road at the next crossing ahead.
     crossing_view: bool,
-    /// A view of the nearest station.
+    /// A view of the nearest station, and over the nearest town.
     station_view: bool,
+    town_view: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -292,18 +295,22 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     if !a.variant.contains("notrack") {
         notes.extend(track(w, r, &assets, &line, &mut pictures));
     }
+    // the towns round the main line's depots (laid out now: the woods are cleared round each before they're planted)
+    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
+    let ground_heights = GroundHeights::load(&a.project);
+    let town_plan = towns_plan(&net, ground_heights.as_ref());
     if a.trees && !a.variant.contains("notrees") {
-        notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees")));
+        notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees"), &town_plan.clearings));
     }
     w.insert_resource(hearth_game::profile::Profile::default());
     let (train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
     // the railway's blocks and signals (the C++ BuildSignals: a signal each way at every block boundary)
-    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
     let railway = Railway::new(&net, 2400.0);
     let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
     signs(w, r, &assets, &net, &mut notes, &mut pictures);
     let crossings = crossings(w, r, &assets, &net, &mut notes, &mut pictures);
     stations(w, r, &assets, &net, &mut notes, &mut pictures);
+    draw_towns(w, r, &assets, &town_plan, ground_heights.as_ref(), &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -315,6 +322,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         signals,
         signal_clock: 0.0,
         crossings,
+        town_centres: town_plan.world.towns.iter().map(|t| Vec3::new(t.x as f32, t.y as f32, ground_heights.as_ref().map(|g| g.at(t.x as f32, t.y as f32)).unwrap_or(0.0))).collect(),
         train,
         driver: EasyDriver::new(),
         target: CHASE_SPEED,
@@ -329,6 +337,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         milepost_view: a.variant.split('-').any(|p| p == "milepost"),
         crossing_view: a.variant.split('-').any(|p| p == "crossing"),
         station_view: a.variant.split('-').any(|p| p == "station"),
+        town_view: a.variant.split('-').any(|p| p == "town"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -556,6 +565,269 @@ fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, not
         posts += 1;
     }
     println!("IH: {boards} speed boards, {posts} mileposts");
+}
+
+// ------------------------------------------------------------------------------------------------------------- towns
+
+/// The town buildings' models (Tools/make_town_buildings.py, through the C++ TownBuildingData.h): each with its zone,
+/// size, footprint (in the lot's frame: x across, y back from the street; m) and parts, a part's material either a
+/// name or "@<kind>" for the walls (from wall_kinds, picked per lot).
+#[derive(serde::Deserialize)]
+struct TownBuildings {
+    wall_kinds: Vec<WallKind>,
+    buildings: Vec<TownBuilding>,
+}
+#[derive(serde::Deserialize)]
+struct WallKind {
+    kind: String,
+    materials: Vec<String>,
+}
+#[derive(serde::Deserialize)]
+struct TownBuilding {
+    zone: String,
+    level: i32,
+    #[serde(rename = "box")]
+    footprint: [f32; 4],
+    parts: Vec<TownPart>,
+}
+#[derive(serde::Deserialize)]
+struct TownPart {
+    model: String,
+    material: String,
+}
+
+/// The towns as laid out: ih-sim's world (lots, streets) round the main line's depots, and the woods to clear round
+/// each (x, y, radius).
+struct TownPlan {
+    world: ih_sim::economy::World,
+    clearings: Vec<Vec3>,
+}
+
+/// The C++ Towns::Build, for the main line's towns (the city lines' towns come with those lines): every station on
+/// the network, then each town site at its depot (the same towns every time, seed 1867); lots the ground or the
+/// railway won't take are blocked; the woods cleared out to each town's streets.
+fn towns_plan(net: &TrackNetwork, ground: Option<&GroundHeights>) -> TownPlan {
+    use ih_sim::economy::{add_station, seed_town, World};
+    let mut world = World { seed: 1867, ..World::default() };
+    let main = net.main();
+    let mut of = Vec::new();
+    let mut at = Vec::new();
+    for st in ih_sim::world_data::stations() {
+        let p = (st.line < 0).then(|| main.at(st.along.clamp(0.0, main.length())).position);
+        of.push(add_station(&mut world, &st.name, p.map(|p| p.x).unwrap_or(0.0), p.map(|p| p.y).unwrap_or(0.0)));
+        at.push(p.map(|p| Vec3::new(p.x as f32, p.y as f32, 22.0)));
+    }
+    for a in 0..world.stations.len() {
+        for b in 0..world.stations.len() {
+            world.linked[a][b] = if a != b { 1 } else { 0 };
+        }
+    }
+    for site in ih_sim::world_data::town_sites() {
+        let k = site.station;
+        if k < 0 || k as usize >= of.len() || at[k as usize].is_none() {
+            continue;
+        }
+        seed_town(&mut world, &site.name, of[k as usize], site.angle, site.size, site.left, site.right, site.along);
+    }
+    // what's taken: the tracks (8 m samples) and each depot (22 m round)
+    let mut track: Vec<[f32; 2]> = Vec::new();
+    let mut s = 0.0;
+    while s <= main.length() {
+        let q = main.at(s).position;
+        track.push([q.x as f32, q.y as f32]);
+        s += 8.0;
+    }
+    for i in 0..net.spur_count() {
+        let t = net.spur_track(i);
+        let mut s = 0.0;
+        while s <= t.length() {
+            let q = t.at(s).position;
+            track.push([q.x as f32, q.y as f32]);
+            s += 8.0;
+        }
+    }
+    let discs: Vec<Vec3> = at.iter().flatten().copied().collect();
+    let taken = |x: f32, y: f32, r: f32| {
+        let reach = r + 9.0;
+        track.iter().any(|q| (q[0] - x).powi(2) + (q[1] - y).powi(2) < reach * reach) || discs.iter().any(|d| (d.x - x).hypot(d.y - y) < d.z + r)
+    };
+    for lot in &mut world.lots {
+        if lot.blocked {
+            continue;
+        }
+        let (c, sn) = (lot.angle.cos() as f32, lot.angle.sin() as f32);
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for u in [-0.45f32, 0.45] {
+            for v in [-0.45f32, 0.45] {
+                let x = lot.x as f32 + c * v * lot.depth as f32 - sn * u * lot.width as f32;
+                let y = lot.y as f32 + sn * v * lot.depth as f32 + c * u * lot.width as f32;
+                let z = ground.map(|g| g.at(x, y)).unwrap_or(0.0);
+                lo = lo.min(z);
+                hi = hi.max(z);
+            }
+        }
+        if hi - lo > 6.0 || taken(lot.x as f32, lot.y as f32, 16.0) {
+            lot.blocked = true;
+        }
+    }
+    let clearings = world.towns.iter().map(|t| Vec3::new(t.x as f32, t.y as f32, (t.ring as f32 + 0.5) * 120.0 + 70.0)).collect();
+    TownPlan { world, clearings }
+}
+
+/// The towns drawn (C++ Towns::Update, all at once): each lot's lawn tilted to the ground, its building stood on the
+/// ground (a stone plinth under its low side) facing its street, and the streets (blacktop, curbs, sidewalks, an
+/// avenue's lines) laid on the ground in 30 ft pieces. Each model's copies are one instanced set: the parts seen far
+/// off (walls, roofs, glass) out to a mile, the rest to a third of one, the streets to 0.8 mile.
+fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+    let Ok(table) = serde_json::from_str::<TownBuildings>(include_str!("../data/town_buildings.json")) else {
+        notes.push("the town buildings' table couldn't be read".into());
+        return;
+    };
+    let gz = |x: f32, y: f32| ground.map(|g| g.at(x, y)).unwrap_or(0.0);
+    // every copy of every (model, material), then one set each
+    let mut copies: std::collections::BTreeMap<(String, String), (Vec<Mat4>, f32)> = std::collections::BTreeMap::new();
+    let mut put = |model: &str, material: &str, at: Mat4, reach: f32| {
+        let e = copies.entry((model.to_string(), material.to_string())).or_insert((Vec::new(), reach));
+        e.0.push(at);
+    };
+    let zone_name = |z: ih_sim::economy::Zone| format!("{z:?}");
+    let mut buildings = 0;
+    for lot in plan.world.lots.iter() {
+        let theta = lot.angle as f32 + std::f32::consts::FRAC_PI_2;
+        let (c, sn) = (theta.cos(), theta.sin());
+        let world_at = |lx: f32, ly: f32| Vec3::new(lot.x as f32 + c * lx - sn * ly, lot.y as f32 + sn * lx + c * ly, 0.0);
+        // the lawn (a grid lot takes its back yard too, to the middle of the block)
+        {
+            let back = if lot.road < 0 { 25.0 } else { 0.0 };
+            let (hw, hd) = (lot.width as f32 * 0.5, (lot.depth as f32 + back) * 0.5);
+            let shift = back * 0.5;
+            let cx = [-hw, hw, hw, -hw];
+            let cy = [-hd, -hd, hd, hd];
+            let z: Vec<f32> = (0..4).map(|k| {
+                let p = world_at(cx[k], cy[k] + shift);
+                gz(p.x, p.y)
+            }).collect();
+            let zm = z.iter().sum::<f32>() * 0.25;
+            let sx = ((z[1] + z[2]) - (z[0] + z[3])) * 0.5 / (2.0 * hw);
+            let sy = ((z[2] + z[3]) - (z[0] + z[1])) * 0.5 / (2.0 * hd);
+            let ax = Vec3::new(c, sn, sx);
+            let ay = Vec3::new(-sn, c, sy);
+            let up = ax.cross(ay).normalize_or(Vec3::Z);
+            let mid = world_at(0.0, shift);
+            let tm = frame_of(ax, up, Vec3::new(mid.x, mid.y, zm + 0.06)) * Mat4::from_scale(Vec3::new(2.0 * hw + 0.3, 2.0 * hd + 0.3, 1.0));
+            put("Yard", "TownLawn", tm, 1700.0);
+        }
+        if lot.blocked || lot.level <= 0 {
+            continue;
+        }
+        let fits: Vec<&TownBuilding> = table.buildings.iter().filter(|b| b.zone == zone_name(lot.zone) && b.level == lot.level).collect();
+        if fits.is_empty() {
+            continue;
+        }
+        let b = fits[(lot.style.max(0) as usize) % fits.len()];
+        let wall = ((lot.style.max(0) / 7) % 8) as usize;
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for lx in [b.footprint[0], b.footprint[1]] {
+            for ly in [b.footprint[2], b.footprint[3]] {
+                let p = world_at(lx, ly);
+                let z = gz(p.x, p.y);
+                lo = lo.min(z);
+                hi = hi.max(z);
+            }
+        }
+        let z = (lo + hi) * 0.5;
+        let tm = Mat4::from_rotation_translation(Quat::from_rotation_z(theta), Vec3::new(lot.x as f32, lot.y as f32, z));
+        for part in &b.parts {
+            let material = match part.material.strip_prefix('@') {
+                Some(kind) => table.wall_kinds.iter().find(|k| k.kind == kind).map(|k| k.materials[wall % k.materials.len()].clone()).unwrap_or_default(),
+                None => part.material.clone(),
+            };
+            let far = part.model.ends_with("Walls") || part.model.ends_with("Roof") || part.model.ends_with("Glass");
+            put(&part.model, &material, tm, if far { 1700.0 } else { 550.0 });
+        }
+        let drop = z - lo + 0.4;
+        if drop > 0.5 {
+            let mid = world_at((b.footprint[0] + b.footprint[1]) * 0.5, (b.footprint[2] + b.footprint[3]) * 0.5);
+            let ptm = Mat4::from_scale_rotation_translation(Vec3::new(b.footprint[1] - b.footprint[0] + 0.1, b.footprint[3] - b.footprint[2] + 0.1, drop), Quat::from_rotation_z(theta), Vec3::new(mid.x, mid.y, z));
+            put("Plinth", "StationStoneTrim", ptm, 1700.0);
+        }
+        buildings += 1;
+    }
+    // the streets
+    let mut pieces = 0;
+    for road in &plan.world.roads {
+        let avenue = road.width > 12.0;
+        let base = if avenue { "Street15" } else { "Street9" };
+        for k in 0..road.points.len().saturating_sub(1) {
+            let a = Vec3::new(road.points[k][0] as f32, road.points[k][1] as f32, 0.0);
+            let b = Vec3::new(road.points[k + 1][0] as f32, road.points[k + 1][1] as f32, 0.0);
+            let l = (b - a).length();
+            if l < 1.0 {
+                continue;
+            }
+            let n = ((l / 10.0).ceil() as i32).max(1);
+            let dir = (b - a) / l;
+            for i in 0..n {
+                let mut p0 = a + dir * (l * i as f32 / n as f32);
+                let mut p1 = a + dir * (l * (i + 1) as f32 / n as f32);
+                p0.z = gz(p0.x, p0.y) + 0.12;
+                p1.z = gz(p1.x, p1.y) + 0.12;
+                let along = (p1 - p0).normalize_or(dir);
+                let tm = frame_of(along, Vec3::Z, p0 - along * 0.05) * Mat4::from_scale(Vec3::new(((p1 - p0).length() + 0.1) / 10.0, 1.0, 1.0));
+                put(&format!("{base}Asphalt"), "TownStreet", tm, 1300.0);
+                put(&format!("{base}Curb"), "StationStoneTrim", tm, 1300.0);
+                put(&format!("{base}Walk"), "TownSidewalk", tm, 1300.0);
+                if avenue {
+                    put(&format!("{base}Paint"), "RoadPaintYellow", tm, 1300.0);
+                }
+                pieces += 1;
+            }
+        }
+    }
+    // the sets: each model's parts (turned round as our models load), each a set of its copies
+    if w.resource::<hearth_game::ModelCache>().is_none() {
+        w.insert_resource(hearth_game::ModelCache::default());
+    }
+    let turn = Mat4::from_quat(Quat::from_rotation_z(std::f32::consts::PI));
+    let mut mats: std::collections::HashMap<String, Material> = std::collections::HashMap::new();
+    let mut sets = Vec::new();
+    for ((model, material), (places, reach)) in copies {
+        let path = assets.join("Models").join("Town").join(&model).join(format!("{model}.fbx"));
+        let parts = {
+            let Some(cache) = w.resource_mut::<hearth_game::ModelCache>() else { break };
+            match cache.get(r, &path) {
+                Ok((up, n)) => {
+                    notes.extend(n);
+                    up.flat_parts()
+                }
+                Err(e) => {
+                    notes.push(format!("{}: {e}", path.display()));
+                    continue;
+                }
+            }
+        };
+        let mut m = *mats.entry(material.clone()).or_insert_with(|| o3de::material(r, pictures, &assets.join("Materials").join(format!("{material}.material"))));
+        // the streets and walks are kept clear of snow; lawns, roofs and the rest take the weather's
+        if material == "TownStreet" || material == "TownSidewalk" || material == "RoadPaintYellow" {
+            m.sheltered = true;
+        }
+        for (part, local) in parts {
+            let own = turn * local;
+            for chunk in places.chunks(hearth_render::instancing::MAX_COPIES) {
+                let at: Vec<Mat4> = chunk.iter().map(|p| *p * own).collect();
+                match r.add_instances(&at) {
+                    Ok(set) => sets.push(Instanced { mesh: part.mesh, material: m, set, max_distance: reach, min_distance: 0.0 }),
+                    Err(e) => notes.push(format!("{model}: {e}")),
+                }
+            }
+        }
+    }
+    let n = sets.len();
+    match w.resource_mut::<MoreInstanced>() {
+        Some(more) => more.0.extend(sets),
+        None => w.insert_resource(MoreInstanced(sets)),
+    }
+    println!("IH: {} towns, {} lots, {buildings} buildings, {pieces} street pieces, {n} sets", plan.world.towns.len(), plan.world.lots.len());
 }
 
 // ---------------------------------------------------------------------------------------------------------- stations
@@ -891,7 +1163,11 @@ fn track(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, pic
                 continue;
             }
         };
-        let mat = o3de::material(r, pictures, &assets.join("Materials").join(format!("{material}.material")));
+        let mut mat = o3de::material(r, pictures, &assets.join("Materials").join(format!("{material}.material")));
+        // the snow lies on the ballast and ties; the wheels keep the railheads bright
+        if model == "TrackRails30" {
+            mat.sheltered = true;
+        }
         let (lo, hi) = bounds(&piece, Mat4::IDENTITY);
         let length = (hi.x - lo.x).max(1.0) as f64;
         let stretch = (600.0 / length).round().max(1.0) * length;
@@ -961,7 +1237,8 @@ const KINDS: [&str; 17] = [
 
 /// Every tree in forest.bin (Tools/make_forest.py: 1.5 million within a mile of the line), each kind and variant's
 /// foliage and wood as a set of copies on the graphics card, culled there to the ones in view.
-fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, near_only: bool) -> Vec<String> {
+fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, near_only: bool, clearings: &[Vec3]) -> Vec<String> {
+    let cleared = |x: f32, y: f32| clearings.iter().any(|c| (x - c.x).powi(2) + (y - c.y).powi(2) < c.z * c.z);
     let mut notes = Vec::new();
     let data = match std::fs::read(assets.join("World").join("forest.bin")) {
         Ok(d) => d,
@@ -990,7 +1267,7 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
                 let ys = data[p + 7];
                 let yaw = (ys >> 4) as f32 / 16.0 * std::f32::consts::TAU;
                 let size = 0.55 + 0.04 * (ys & 15) as f32;
-                if kv < places.len() {
+                if kv < places.len() && !cleared(x, y) {
                     places[kv].push(Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_z(yaw), Vec3::new(x, y, z)));
                 }
             }
@@ -1048,7 +1325,7 @@ fn forest(w: &mut World, r: &mut Renderer, assets: &Path, pictures: &mut o3de::P
             }
         }
     }
-    let (far_sets, far_copies) = far_forest(r, assets, pictures, &mut notes);
+    let (far_sets, far_copies) = far_forest(r, assets, pictures, &mut notes, &cleared);
     println!("IH: forest: {} kinds and variants, {copies} copies; {far_copies} far stand-ins", sets.len());
     sets.extend(far_sets);
     w.insert_resource(MoreInstanced(sets));
@@ -1062,7 +1339,7 @@ const FAR_TO: f32 = 15000.0;
 /// The far forest (far_forest.bin: stand-ins over every mountainside, one for about nine real trees), each a pair of
 /// crossed pictures of its kind from the C++ game's winter atlas (far_winter.png, far_trees.json), cut out, both sides
 /// drawn: what the C++ game shows past its real trees.
-fn far_forest(r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, notes: &mut Vec<String>) -> (Vec<Instanced>, usize) {
+fn far_forest(r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, notes: &mut Vec<String>, cleared: &dyn Fn(f32, f32) -> bool) -> (Vec<Instanced>, usize) {
     let world = assets.join("World");
     let (Ok(data), Some(meta)) = (std::fs::read(world.join("far_forest.bin")), std::fs::read_to_string(world.join("far_trees.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())) else {
         notes.push("no far forest (far_forest.bin, far_trees.json)".into());
@@ -1096,7 +1373,7 @@ fn far_forest(r: &mut Renderer, assets: &Path, pictures: &mut o3de::Pictures, no
                 let ys = data[p + 7];
                 let size = 0.55 + 0.04 * (ys & 15) as f32;
                 let yaw = (ys >> 4) as f32 / 16.0 * std::f32::consts::TAU;
-                if kind < places.len() {
+                if kind < places.len() && !cleared(x, y) {
                     places[kind].push(Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::from_rotation_z(yaw), Vec3::new(x, y, z)));
                 }
             }
@@ -1463,7 +1740,13 @@ fn step(w: &mut World) {
     let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
     let next_mile = ((s.train.head_position() + 60.0) / 1609.344).ceil() * 1609.344;
     let next_crossing = s.crossings.views.iter().map(|v| v.station).filter(|&m| m > s.train.head_position() + 30.0).fold(f64::MAX, f64::min);
-    let (eye, target) = if s.station_view {
+    let (eye, target) = if s.town_view && !s.town_centres.is_empty() {
+        // over the nearest town, from 150 ft up and a block off its depot
+        let head = frame_at(&s.line, s.train.head_position()).0;
+        let c = s.town_centres.iter().copied().min_by(|a, b| a.distance(head).total_cmp(&b.distance(head))).unwrap_or(head);
+        let off = (c - head).truncate().normalize_or(Vec2::X).extend(0.0);
+        (c - off * 160.0 + Vec3::Z * 55.0, c + off * 120.0)
+    } else if s.station_view {
         // across the track from the nearest station on the main line, looking at its depot
         let head = s.train.head_position();
         let st = ih_sim::world_data::stations().iter().filter(|st| st.line < 0).min_by(|a, b| (a.along - head).abs().total_cmp(&(b.along - head).abs()));
