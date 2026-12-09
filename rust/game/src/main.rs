@@ -365,7 +365,9 @@ fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::
             Err(e) => notes.push(format!("the heightmap couldn't be read: {e}")),
         }
     }
-    let t = Terrain { size, spacing: size / 2048.0, height: hi - lo, heightmap: png.to_string_lossy().into_owned(), rock_slope: 90.0, ..Terrain::default() };
+    // every point of the heights (4,096 a side, 15 ft apart): the cuts and fills the C++ game graded for the track
+    // and the roads are only a few points wide, and lost at half that
+    let t = Terrain { size, spacing: size / 4096.0, height: hi - lo, heightmap: png.to_string_lossy().into_owned(), rock_slope: 90.0, ..Terrain::default() };
     let e = w.spawn_named("Ground", Transform::at(Vec3::new(min[0] + size * 0.5, min[1] + size * 0.5, lo)));
     w.insert(e, t);
     notes.extend(hearth_game::terrain::build(w, r, project));
