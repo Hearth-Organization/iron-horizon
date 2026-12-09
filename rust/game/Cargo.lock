@@ -1682,6 +1682,7 @@ dependencies = [
  "hearth-world",
  "ih-sim",
  "image",
+ "serde",
  "serde_json",
 ]
 

@@ -1,0 +1,1942 @@
+{
+"_note": "Written from Gem/Source/Game/TownBuildingData.h (Tools/make_town_buildings.py). Do not edit.",
+"wall_kinds": [
+{
+"kind": "siding",
+"materials": [
+"TownSidingWhite",
+"TownSidingCream",
+"TownSidingYellow",
+"TownSidingBlue",
+"TownSidingGreen",
+"TownSidingRed",
+"TownSidingGrey"
+]
+},
+{
+"kind": "brick",
+"materials": [
+"StationBrick",
+"TownBrick2"
+]
+},
+{
+"kind": "block",
+"materials": [
+"TownBlock"
+]
+},
+{
+"kind": "iron",
+"materials": [
+"TownIron"
+]
+},
+{
+"kind": "stone",
+"materials": [
+"StationStone"
+]
+},
+{
+"kind": "concrete",
+"materials": [
+"TownConcrete"
+]
+}
+],
+"buildings": [
+{
+"id": "R1a",
+"zone": "Residential",
+"level": 1,
+"box": [
+-3.8,
+3.8,
+-7.5,
+-0.1
+],
+"parts": [
+{
+"model": "R1aWalls",
+"material": "@siding"
+},
+{
+"model": "R1aGlass",
+"material": "TownGlass"
+},
+{
+"model": "R1aTrim",
+"material": "TownTrim"
+},
+{
+"model": "R1aShutter",
+"material": "StationTrim"
+},
+{
+"model": "R1aWood",
+"material": "StationWood"
+},
+{
+"model": "R1aMetal",
+"material": "StationIron"
+},
+{
+"model": "R1aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R1aRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R1b",
+"zone": "Residential",
+"level": 1,
+"box": [
+-3.2,
+3.2,
+-8.0,
+1.0
+],
+"parts": [
+{
+"model": "R1bWalls",
+"material": "@siding"
+},
+{
+"model": "R1bGlass",
+"material": "TownGlass"
+},
+{
+"model": "R1bTrim",
+"material": "TownTrim"
+},
+{
+"model": "R1bShutter",
+"material": "StationTrim"
+},
+{
+"model": "R1bWood",
+"material": "StationWood"
+},
+{
+"model": "R1bMetal",
+"material": "StationIron"
+},
+{
+"model": "R1bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R1bRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R2a",
+"zone": "Residential",
+"level": 2,
+"box": [
+-4.5,
+4.5,
+-8.0,
+2.5
+],
+"parts": [
+{
+"model": "R2aWalls",
+"material": "@siding"
+},
+{
+"model": "R2aGlass",
+"material": "TownGlass"
+},
+{
+"model": "R2aTrim",
+"material": "TownTrim"
+},
+{
+"model": "R2aShutter",
+"material": "StationTrim"
+},
+{
+"model": "R2aWood",
+"material": "StationWood"
+},
+{
+"model": "R2aMetal",
+"material": "StationIron"
+},
+{
+"model": "R2aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R2aRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R2b",
+"zone": "Residential",
+"level": 2,
+"box": [
+-4.8,
+4.8,
+-7.5,
+0.7
+],
+"parts": [
+{
+"model": "R2bWalls",
+"material": "@siding"
+},
+{
+"model": "R2bGlass",
+"material": "TownGlass"
+},
+{
+"model": "R2bTrim",
+"material": "TownTrim"
+},
+{
+"model": "R2bShutter",
+"material": "StationTrim"
+},
+{
+"model": "R2bWood",
+"material": "StationWood"
+},
+{
+"model": "R2bMetal",
+"material": "StationIron"
+},
+{
+"model": "R2bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R2bRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R3a",
+"zone": "Residential",
+"level": 3,
+"box": [
+-4.5,
+4.5,
+-8.0,
+1.0
+],
+"parts": [
+{
+"model": "R3aWalls",
+"material": "@siding"
+},
+{
+"model": "R3aGlass",
+"material": "TownGlass"
+},
+{
+"model": "R3aTrim",
+"material": "TownTrim"
+},
+{
+"model": "R3aShutter",
+"material": "StationTrim"
+},
+{
+"model": "R3aWood",
+"material": "StationWood"
+},
+{
+"model": "R3aMetal",
+"material": "StationIron"
+},
+{
+"model": "R3aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R3aRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R3b",
+"zone": "Residential",
+"level": 3,
+"box": [
+-4.1,
+4.1,
+-9.3,
+3.5
+],
+"parts": [
+{
+"model": "R3bWalls",
+"material": "@siding"
+},
+{
+"model": "R3bGlass",
+"material": "TownGlass"
+},
+{
+"model": "R3bTrim",
+"material": "TownTrim"
+},
+{
+"model": "R3bShutter",
+"material": "StationTrim"
+},
+{
+"model": "R3bWood",
+"material": "StationWood"
+},
+{
+"model": "R3bMetal",
+"material": "StationIron"
+},
+{
+"model": "R3bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R3bRoof",
+"material": "StationSlate"
+}
+]
+},
+{
+"id": "R4a",
+"zone": "Residential",
+"level": 4,
+"box": [
+-7.0,
+7.0,
+-11.5,
+0.5
+],
+"parts": [
+{
+"model": "R4aWalls",
+"material": "@brick"
+},
+{
+"model": "R4aGlass",
+"material": "TownGlass"
+},
+{
+"model": "R4aTrim",
+"material": "TownTrim"
+},
+{
+"model": "R4aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R4aWood",
+"material": "StationWood"
+},
+{
+"model": "R4aMetal",
+"material": "StationIron"
+},
+{
+"model": "R4aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "R4b",
+"zone": "Residential",
+"level": 4,
+"box": [
+-5.8,
+5.8,
+-9.0,
+2.0
+],
+"parts": [
+{
+"model": "R4bWalls",
+"material": "@siding"
+},
+{
+"model": "R4bGlass",
+"material": "TownGlass"
+},
+{
+"model": "R4bTrim",
+"material": "TownTrim"
+},
+{
+"model": "R4bShutter",
+"material": "StationTrim"
+},
+{
+"model": "R4bWood",
+"material": "StationWood"
+},
+{
+"model": "R4bMetal",
+"material": "StationIron"
+},
+{
+"model": "R4bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R4bRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "R5a",
+"zone": "Residential",
+"level": 5,
+"box": [
+-7.2,
+7.2,
+-13.0,
+9.0
+],
+"parts": [
+{
+"model": "R5aWalls",
+"material": "@brick"
+},
+{
+"model": "R5aGlass",
+"material": "TownGlass"
+},
+{
+"model": "R5aTrim",
+"material": "TownTrim"
+},
+{
+"model": "R5aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R5aWood",
+"material": "StationWood"
+},
+{
+"model": "R5aMetal",
+"material": "StationIron"
+},
+{
+"model": "R5aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "R5b",
+"zone": "Residential",
+"level": 5,
+"box": [
+-7.2,
+7.2,
+-13.0,
+11.0
+],
+"parts": [
+{
+"model": "R5bWalls",
+"material": "@brick"
+},
+{
+"model": "R5bGlass",
+"material": "TownGlass"
+},
+{
+"model": "R5bTrim",
+"material": "TownTrim"
+},
+{
+"model": "R5bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "R5bWood",
+"material": "StationWood"
+},
+{
+"model": "R5bMetal",
+"material": "StationIron"
+},
+{
+"model": "R5bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "C1a",
+"zone": "Commercial",
+"level": 1,
+"box": [
+-4.0,
+4.0,
+-14.55,
+-0.5
+],
+"parts": [
+{
+"model": "C1aWalls",
+"material": "@siding"
+},
+{
+"model": "C1aGlass",
+"material": "TownGlass"
+},
+{
+"model": "C1aTrim",
+"material": "TownTrim"
+},
+{
+"model": "C1aWood",
+"material": "StationWood"
+},
+{
+"model": "C1aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C1aMetal",
+"material": "StationIron"
+},
+{
+"model": "C1aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C1aInside",
+"material": "StationPlaster"
+},
+{
+"model": "C1aGoods",
+"material": "TownGoods"
+},
+{
+"model": "C1aLight",
+"material": "StationLight"
+},
+{
+"model": "C1aRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "C1b",
+"zone": "Commercial",
+"level": 1,
+"box": [
+-5.0,
+5.0,
+-14.5,
+1.5
+],
+"parts": [
+{
+"model": "C1bWalls",
+"material": "@brick"
+},
+{
+"model": "C1bGlass",
+"material": "TownGlass"
+},
+{
+"model": "C1bTrim",
+"material": "TownTrim"
+},
+{
+"model": "C1bWood",
+"material": "StationWood"
+},
+{
+"model": "C1bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C1bMetal",
+"material": "StationIron"
+},
+{
+"model": "C1bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C1bInside",
+"material": "StationPlaster"
+},
+{
+"model": "C1bGoods",
+"material": "TownGoods"
+},
+{
+"model": "C1bLight",
+"material": "StationLight"
+},
+{
+"model": "C1bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "C2a",
+"zone": "Commercial",
+"level": 2,
+"box": [
+-7.0,
+7.0,
+-14.7,
+5.3
+],
+"parts": [
+{
+"model": "C2aWalls",
+"material": "@brick"
+},
+{
+"model": "C2aGlass",
+"material": "TownGlass"
+},
+{
+"model": "C2aTrim",
+"material": "TownTrim"
+},
+{
+"model": "C2aWood",
+"material": "StationWood"
+},
+{
+"model": "C2aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C2aMetal",
+"material": "StationIron"
+},
+{
+"model": "C2aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C2aInside",
+"material": "StationPlaster"
+},
+{
+"model": "C2aGoods",
+"material": "TownGoods"
+},
+{
+"model": "C2aLight",
+"material": "StationLight"
+},
+{
+"model": "C2aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C2aAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "C2b",
+"zone": "Commercial",
+"level": 2,
+"box": [
+-6.0,
+6.0,
+-14.5,
+-0.5
+],
+"parts": [
+{
+"model": "C2bWalls",
+"material": "@siding"
+},
+{
+"model": "C2bGlass",
+"material": "TownGlass"
+},
+{
+"model": "C2bTrim",
+"material": "TownTrim"
+},
+{
+"model": "C2bWood",
+"material": "StationWood"
+},
+{
+"model": "C2bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C2bMetal",
+"material": "StationIron"
+},
+{
+"model": "C2bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C2bInside",
+"material": "StationPlaster"
+},
+{
+"model": "C2bGoods",
+"material": "TownGoods"
+},
+{
+"model": "C2bLight",
+"material": "StationLight"
+},
+{
+"model": "C2bRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C2bAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "C3a",
+"zone": "Commercial",
+"level": 3,
+"box": [
+-7.3,
+7.3,
+-15.0,
+7.0
+],
+"parts": [
+{
+"model": "C3aWalls",
+"material": "@brick"
+},
+{
+"model": "C3aGlass",
+"material": "TownGlass"
+},
+{
+"model": "C3aTrim",
+"material": "TownTrim"
+},
+{
+"model": "C3aWood",
+"material": "StationWood"
+},
+{
+"model": "C3aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C3aMetal",
+"material": "StationIron"
+},
+{
+"model": "C3aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C3aInside",
+"material": "StationPlaster"
+},
+{
+"model": "C3aGoods",
+"material": "TownGoods"
+},
+{
+"model": "C3aLight",
+"material": "StationLight"
+},
+{
+"model": "C3aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C3aAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "C3b",
+"zone": "Commercial",
+"level": 3,
+"box": [
+-7.3,
+7.3,
+-15.0,
+5.0
+],
+"parts": [
+{
+"model": "C3bWalls",
+"material": "@brick"
+},
+{
+"model": "C3bGlass",
+"material": "TownGlass"
+},
+{
+"model": "C3bTrim",
+"material": "TownTrim"
+},
+{
+"model": "C3bWood",
+"material": "StationWood"
+},
+{
+"model": "C3bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C3bMetal",
+"material": "StationIron"
+},
+{
+"model": "C3bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C3bInside",
+"material": "StationPlaster"
+},
+{
+"model": "C3bGoods",
+"material": "TownGoods"
+},
+{
+"model": "C3bLight",
+"material": "StationLight"
+},
+{
+"model": "C3bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "C4a",
+"zone": "Commercial",
+"level": 4,
+"box": [
+-7.4,
+7.4,
+-15.0,
+10.0
+],
+"parts": [
+{
+"model": "C4aWalls",
+"material": "@brick"
+},
+{
+"model": "C4aGlass",
+"material": "TownGlass"
+},
+{
+"model": "C4aTrim",
+"material": "TownTrim"
+},
+{
+"model": "C4aWood",
+"material": "StationWood"
+},
+{
+"model": "C4aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C4aMetal",
+"material": "StationIron"
+},
+{
+"model": "C4aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C4aInside",
+"material": "StationPlaster"
+},
+{
+"model": "C4aGoods",
+"material": "TownGoods"
+},
+{
+"model": "C4aLight",
+"material": "StationLight"
+},
+{
+"model": "C4aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C4aAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "C4b",
+"zone": "Commercial",
+"level": 4,
+"box": [
+-7.4,
+7.4,
+-15.0,
+9.0
+],
+"parts": [
+{
+"model": "C4bWalls",
+"material": "@brick"
+},
+{
+"model": "C4bGlass",
+"material": "TownGlass"
+},
+{
+"model": "C4bTrim",
+"material": "TownTrim"
+},
+{
+"model": "C4bWood",
+"material": "StationWood"
+},
+{
+"model": "C4bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C4bMetal",
+"material": "StationIron"
+},
+{
+"model": "C4bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C4bInside",
+"material": "StationPlaster"
+},
+{
+"model": "C4bGoods",
+"material": "TownGoods"
+},
+{
+"model": "C4bLight",
+"material": "StationLight"
+},
+{
+"model": "C4bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "C5a",
+"zone": "Commercial",
+"level": 5,
+"box": [
+-7.45,
+7.45,
+-15.0,
+13.0
+],
+"parts": [
+{
+"model": "C5aWalls",
+"material": "@brick"
+},
+{
+"model": "C5aGlass",
+"material": "TownGlass"
+},
+{
+"model": "C5aTrim",
+"material": "TownTrim"
+},
+{
+"model": "C5aWood",
+"material": "StationWood"
+},
+{
+"model": "C5aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C5aMetal",
+"material": "StationIron"
+},
+{
+"model": "C5aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C5aInside",
+"material": "StationPlaster"
+},
+{
+"model": "C5aGoods",
+"material": "TownGoods"
+},
+{
+"model": "C5aLight",
+"material": "StationLight"
+},
+{
+"model": "C5aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C5aAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "C5b",
+"zone": "Commercial",
+"level": 5,
+"box": [
+-7.45,
+7.45,
+-15.0,
+11.0
+],
+"parts": [
+{
+"model": "C5bWalls",
+"material": "@brick"
+},
+{
+"model": "C5bGlass",
+"material": "TownGlass"
+},
+{
+"model": "C5bTrim",
+"material": "TownTrim"
+},
+{
+"model": "C5bWood",
+"material": "StationWood"
+},
+{
+"model": "C5bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "C5bMetal",
+"material": "StationIron"
+},
+{
+"model": "C5bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "C5bInside",
+"material": "StationPlaster"
+},
+{
+"model": "C5bGoods",
+"material": "TownGoods"
+},
+{
+"model": "C5bLight",
+"material": "StationLight"
+},
+{
+"model": "C5bRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "C5bAwning",
+"material": "TownAwning"
+}
+]
+},
+{
+"id": "I1a",
+"zone": "Industrial",
+"level": 1,
+"box": [
+-5.0,
+5.0,
+-11.0,
+3.0
+],
+"parts": [
+{
+"model": "I1aWalls",
+"material": "@iron"
+},
+{
+"model": "I1aGlass",
+"material": "TownGlass"
+},
+{
+"model": "I1aTrim",
+"material": "TownTrim"
+},
+{
+"model": "I1aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I1aRoof",
+"material": "TownIron"
+}
+]
+},
+{
+"id": "I1b",
+"zone": "Industrial",
+"level": 1,
+"box": [
+-4.5,
+4.5,
+-11.0,
+1.0
+],
+"parts": [
+{
+"model": "I1bWalls",
+"material": "@block"
+},
+{
+"model": "I1bGlass",
+"material": "TownGlass"
+},
+{
+"model": "I1bTrim",
+"material": "TownTrim"
+},
+{
+"model": "I1bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I1bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "I2a",
+"zone": "Industrial",
+"level": 2,
+"box": [
+-6.5,
+6.5,
+-12.0,
+10.0
+],
+"parts": [
+{
+"model": "I2aWalls",
+"material": "@brick"
+},
+{
+"model": "I2aGlass",
+"material": "TownGlass"
+},
+{
+"model": "I2aTrim",
+"material": "TownTrim"
+},
+{
+"model": "I2aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I2aWood",
+"material": "StationWood"
+},
+{
+"model": "I2aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "I2aMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I2b",
+"zone": "Industrial",
+"level": 2,
+"box": [
+-6.5,
+6.5,
+-12.0,
+10.0
+],
+"parts": [
+{
+"model": "I2bWalls",
+"material": "@iron"
+},
+{
+"model": "I2bGlass",
+"material": "TownGlass"
+},
+{
+"model": "I2bTrim",
+"material": "TownTrim"
+},
+{
+"model": "I2bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I2bWood",
+"material": "StationWood"
+},
+{
+"model": "I2bRoof",
+"material": "TownIron"
+},
+{
+"model": "I2bMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I3a",
+"zone": "Industrial",
+"level": 3,
+"box": [
+-7.0,
+7.0,
+-12.5,
+11.5
+],
+"parts": [
+{
+"model": "I3aWalls",
+"material": "@brick"
+},
+{
+"model": "I3aGlass",
+"material": "TownGlass"
+},
+{
+"model": "I3aTrim",
+"material": "TownTrim"
+},
+{
+"model": "I3aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I3aWood",
+"material": "StationWood"
+},
+{
+"model": "I3aRoof",
+"material": "TownIron"
+},
+{
+"model": "I3aMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I3b",
+"zone": "Industrial",
+"level": 3,
+"box": [
+-7.0,
+7.0,
+-12.5,
+11.5
+],
+"parts": [
+{
+"model": "I3bWalls",
+"material": "@block"
+},
+{
+"model": "I3bGlass",
+"material": "TownGlass"
+},
+{
+"model": "I3bTrim",
+"material": "TownTrim"
+},
+{
+"model": "I3bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I3bWood",
+"material": "StationWood"
+},
+{
+"model": "I3bRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "I3bMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I4a",
+"zone": "Industrial",
+"level": 4,
+"box": [
+-7.25,
+7.25,
+-13.0,
+13.0
+],
+"parts": [
+{
+"model": "I4aWalls",
+"material": "@brick"
+},
+{
+"model": "I4aGlass",
+"material": "TownGlass"
+},
+{
+"model": "I4aTrim",
+"material": "TownTrim"
+},
+{
+"model": "I4aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I4aWood",
+"material": "StationWood"
+},
+{
+"model": "I4aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "I4aMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I4b",
+"zone": "Industrial",
+"level": 4,
+"box": [
+-7.25,
+7.25,
+-13.0,
+13.0
+],
+"parts": [
+{
+"model": "I4bWalls",
+"material": "@iron"
+},
+{
+"model": "I4bGlass",
+"material": "TownGlass"
+},
+{
+"model": "I4bTrim",
+"material": "TownTrim"
+},
+{
+"model": "I4bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I4bWood",
+"material": "StationWood"
+},
+{
+"model": "I4bRoof",
+"material": "TownIron"
+},
+{
+"model": "I4bMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I5a",
+"zone": "Industrial",
+"level": 5,
+"box": [
+-7.3,
+7.3,
+-13.0,
+13.0
+],
+"parts": [
+{
+"model": "I5aWalls",
+"material": "@brick"
+},
+{
+"model": "I5aGlass",
+"material": "TownGlass"
+},
+{
+"model": "I5aTrim",
+"material": "TownTrim"
+},
+{
+"model": "I5aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I5aWood",
+"material": "StationWood"
+},
+{
+"model": "I5aRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "I5aMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "I5b",
+"zone": "Industrial",
+"level": 5,
+"box": [
+-7.3,
+7.3,
+-13.0,
+13.0
+],
+"parts": [
+{
+"model": "I5bWalls",
+"material": "@brick"
+},
+{
+"model": "I5bGlass",
+"material": "TownGlass"
+},
+{
+"model": "I5bTrim",
+"material": "TownTrim"
+},
+{
+"model": "I5bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "I5bWood",
+"material": "StationWood"
+},
+{
+"model": "I5bRoof",
+"material": "TerminalRoof"
+},
+{
+"model": "I5bMetal",
+"material": "StationIron"
+}
+]
+},
+{
+"id": "O1a",
+"zone": "Office",
+"level": 1,
+"box": [
+-6.0,
+6.0,
+-12.0,
+2.0
+],
+"parts": [
+{
+"model": "O1aWalls",
+"material": "@brick"
+},
+{
+"model": "O1aGlass",
+"material": "TownGlass"
+},
+{
+"model": "O1aTrim",
+"material": "TownTrim"
+},
+{
+"model": "O1aWood",
+"material": "StationWood"
+},
+{
+"model": "O1aShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "O1aMetal",
+"material": "StationIron"
+},
+{
+"model": "O1aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O1aInside",
+"material": "StationPlaster"
+},
+{
+"model": "O1aGoods",
+"material": "TownGoods"
+},
+{
+"model": "O1aLight",
+"material": "StationLight"
+},
+{
+"model": "O1aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O1b",
+"zone": "Office",
+"level": 1,
+"box": [
+-5.0,
+5.0,
+-9.0,
+1.0
+],
+"parts": [
+{
+"model": "O1bWalls",
+"material": "@siding"
+},
+{
+"model": "O1bGlass",
+"material": "TownGlass"
+},
+{
+"model": "O1bTrim",
+"material": "TownTrim"
+},
+{
+"model": "O1bShutter",
+"material": "StationTrim"
+},
+{
+"model": "O1bWood",
+"material": "StationWood"
+},
+{
+"model": "O1bMetal",
+"material": "StationIron"
+},
+{
+"model": "O1bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O1bRoof",
+"material": "TownShingle"
+}
+]
+},
+{
+"id": "O2a",
+"zone": "Office",
+"level": 2,
+"box": [
+-6.5,
+6.5,
+-9.8,
+6.0
+],
+"parts": [
+{
+"model": "O2aWalls",
+"material": "@stone"
+},
+{
+"model": "O2aGlass",
+"material": "TownGlass"
+},
+{
+"model": "O2aTrim",
+"material": "TownTrim"
+},
+{
+"model": "O2aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O2aWood",
+"material": "StationWood"
+},
+{
+"model": "O2aMetal",
+"material": "StationIron"
+},
+{
+"model": "O2aStone",
+"material": "StationStone"
+},
+{
+"model": "O2aRoof",
+"material": "StationSlate"
+}
+]
+},
+{
+"id": "O2b",
+"zone": "Office",
+"level": 2,
+"box": [
+-7.0,
+7.0,
+-13.0,
+5.0
+],
+"parts": [
+{
+"model": "O2bWalls",
+"material": "@brick"
+},
+{
+"model": "O2bGlass",
+"material": "TownGlass"
+},
+{
+"model": "O2bTrim",
+"material": "TownTrim"
+},
+{
+"model": "O2bWood",
+"material": "StationWood"
+},
+{
+"model": "O2bShopGlass",
+"material": "TownShopGlass"
+},
+{
+"model": "O2bMetal",
+"material": "StationIron"
+},
+{
+"model": "O2bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O2bInside",
+"material": "StationPlaster"
+},
+{
+"model": "O2bGoods",
+"material": "TownGoods"
+},
+{
+"model": "O2bLight",
+"material": "StationLight"
+},
+{
+"model": "O2bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O3a",
+"zone": "Office",
+"level": 3,
+"box": [
+-7.0,
+7.0,
+-13.5,
+6.5
+],
+"parts": [
+{
+"model": "O3aWalls",
+"material": "@concrete"
+},
+{
+"model": "O3aGlass",
+"material": "TownGlass"
+},
+{
+"model": "O3aTrim",
+"material": "TownTrim"
+},
+{
+"model": "O3aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O3aWood",
+"material": "StationWood"
+},
+{
+"model": "O3aMetal",
+"material": "StationIron"
+},
+{
+"model": "O3aStone",
+"material": "StationStone"
+},
+{
+"model": "O3aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O3b",
+"zone": "Office",
+"level": 3,
+"box": [
+-7.0,
+7.0,
+-13.5,
+6.5
+],
+"parts": [
+{
+"model": "O3bWalls",
+"material": "@brick"
+},
+{
+"model": "O3bGlass",
+"material": "TownGlass"
+},
+{
+"model": "O3bTrim",
+"material": "TownTrim"
+},
+{
+"model": "O3bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O3bWood",
+"material": "StationWood"
+},
+{
+"model": "O3bMetal",
+"material": "StationIron"
+},
+{
+"model": "O3bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O4a",
+"zone": "Office",
+"level": 4,
+"box": [
+-7.2,
+7.2,
+-13.5,
+10.5
+],
+"parts": [
+{
+"model": "O4aWalls",
+"material": "@concrete"
+},
+{
+"model": "O4aGlass",
+"material": "TownGlass"
+},
+{
+"model": "O4aTrim",
+"material": "TownTrim"
+},
+{
+"model": "O4aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O4aWood",
+"material": "StationWood"
+},
+{
+"model": "O4aMetal",
+"material": "StationIron"
+},
+{
+"model": "O4aStone",
+"material": "StationStone"
+},
+{
+"model": "O4aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O4b",
+"zone": "Office",
+"level": 4,
+"box": [
+-7.2,
+7.2,
+-13.5,
+10.5
+],
+"parts": [
+{
+"model": "O4bWalls",
+"material": "@brick"
+},
+{
+"model": "O4bGlass",
+"material": "TownGlass"
+},
+{
+"model": "O4bTrim",
+"material": "TownTrim"
+},
+{
+"model": "O4bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O4bWood",
+"material": "StationWood"
+},
+{
+"model": "O4bMetal",
+"material": "StationIron"
+},
+{
+"model": "O4bRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O5a",
+"zone": "Office",
+"level": 5,
+"box": [
+-7.3,
+7.3,
+-13.5,
+12.5
+],
+"parts": [
+{
+"model": "O5aWalls",
+"material": "@concrete"
+},
+{
+"model": "O5aGlass",
+"material": "TownGlass"
+},
+{
+"model": "O5aTrim",
+"material": "TownTrim"
+},
+{
+"model": "O5aBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O5aWood",
+"material": "StationWood"
+},
+{
+"model": "O5aMetal",
+"material": "StationIron"
+},
+{
+"model": "O5aStone",
+"material": "StationStone"
+},
+{
+"model": "O5aRoof",
+"material": "TerminalRoof"
+}
+]
+},
+{
+"id": "O5b",
+"zone": "Office",
+"level": 5,
+"box": [
+-7.3,
+7.3,
+-13.5,
+12.5
+],
+"parts": [
+{
+"model": "O5bWalls",
+"material": "@stone"
+},
+{
+"model": "O5bGlass",
+"material": "TownGlass"
+},
+{
+"model": "O5bTrim",
+"material": "TownTrim"
+},
+{
+"model": "O5bBase",
+"material": "StationStoneTrim"
+},
+{
+"model": "O5bWood",
+"material": "StationWood"
+},
+{
+"model": "O5bMetal",
+"material": "StationIron"
+},
+{
+"model": "O5bStone",
+"material": "StationStone"
+},
+{
+"model": "O5bRoof",
+"material": "TerminalRoof"
+}
+]
+}
+]
+}
