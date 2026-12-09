@@ -41,6 +41,7 @@ struct Args {
     frames: u64,
     warmup: u64,
     cars: usize,
+    cars_given: bool,
     trees: bool,
     inspect: Option<PathBuf>,
 }
@@ -58,6 +59,7 @@ fn args() -> Args {
         frames: 1800,
         warmup: 240,
         cars: 30,
+        cars_given: false,
         trees: true,
         inspect: None,
     };
@@ -88,6 +90,7 @@ fn args() -> Args {
             }
             "--cars" => {
                 a.cars = value(i).parse().unwrap_or(a.cars);
+                a.cars_given = true;
                 i += 1;
             }
             "--inspect" => {
@@ -339,10 +342,13 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees"), &town_plan.clearings));
     }
     w.insert_resource(hearth_game::profile::Profile::default());
-    let (mut train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
     // playing: the whole drive, from the yard at the bottom of the line (level: the main climbs at 2% from the
-    // first mile, too steep to start a loaded train on), standing, to the end of the line
+    // first mile, too steep to start a loaded train on), standing, to the end of the line. One engine's tonnage up
+    // 11 miles of 2%: 12 loaded hoppers (about 1,700 tons; she climbs at 10 mph, the whole line in about 1 h 25 min;
+    // 20 stall on the grade, as they would without a helper). --cars sets another train.
     let playing = !a.bench || a.variant.split('-').any(|p| p == "play");
+    let car_count = if playing && !a.cars_given { 12 } else { a.cars };
+    let (mut train, cars, steam, moving) = consist(w, r, &assets, &line, car_count, &mut notes, &mut pictures);
     if playing {
         let length: f64 = train.cars().iter().map(|c| c.spec.length).sum();
         train.place_at((length + 40.0).min(line.length()));
