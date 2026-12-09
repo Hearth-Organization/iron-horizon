@@ -217,9 +217,12 @@ struct State {
     crossing_view: bool,
     /// A view of the nearest station, and over the nearest town.
     station_view: bool,
+    street_view: bool,
     /// "atNNNN": from 85 ft right of the main line at NNNN m along, looking back at it
     at_view: Option<f64>,
     town_view: bool,
+    /// the street corners in the towns (for the "street" view)
+    corners: Vec<(Vec3, Vec3)>,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -315,7 +318,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     signs(w, r, &assets, &net, ground_heights.as_ref(), &mut notes, &mut pictures);
     let crossings = crossings(w, r, &assets, &net, &mut notes, &mut pictures);
     stations(w, r, &assets, &net, &mut notes, &mut pictures);
-    draw_towns(w, r, &assets, &town_plan, ground_heights.as_ref(), &mut notes, &mut pictures);
+    let corners = draw_towns(w, r, &assets, &town_plan, ground_heights.as_ref(), &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -327,6 +330,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         signals,
         signal_clock: 0.0,
         crossings,
+        corners,
         town_centres: town_plan.world.towns.iter().map(|t| Vec3::new(t.x as f32, t.y as f32, ground_heights.as_ref().map(|g| g.at(t.x as f32, t.y as f32)).unwrap_or(0.0))).collect(),
         train,
         driver: EasyDriver::new(),
@@ -342,6 +346,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         milepost_view: a.variant.split('-').any(|p| p == "milepost"),
         crossing_view: a.variant.split('-').any(|p| p == "crossing"),
         station_view: a.variant.split('-').any(|p| p == "station"),
+        street_view: a.variant.split('-').any(|p| p == "street"),
         at_view: a.variant.split('-').find_map(|p| p.strip_prefix("at")?.parse().ok()),
         town_view: a.variant.split('-').any(|p| p == "town"),
         camera,
@@ -910,14 +915,177 @@ fn towns_plan(net: &TrackNetwork, ground: Option<&GroundHeights>) -> TownPlan {
     TownPlan { world, clearings }
 }
 
+/// The streets' paint, laid on the blacktop as US towns paint theirs: a dashed yellow centre line on a 30 ft street
+/// (10 ft dashes, 30 ft gaps), a double yellow one on an avenue, white edge lines a foot in from the curbs, and at every
+/// corner a white stop bar across the near lane and a zebra crosswalk across the street, the lines stopping short of
+/// the corner.
+fn street_marks(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Vec<(Vec3, Vec3)> {
+    let gz = |x: f32, y: f32| ground.map(|g| g.at(x, y)).unwrap_or(0.0);
+    let roads = &plan.world.roads;
+    // the corners: where three or more street ends meet (a street's own bend counts two)
+    let key = |p: [f64; 2]| ((p[0] / 2.0).round() as i64, (p[1] / 2.0).round() as i64);
+    let mut meets: std::collections::HashMap<(i64, i64), (u32, [f64; 2], f32, Vec3)> = std::collections::HashMap::new();
+    for road in roads {
+        let last = road.points.len().saturating_sub(1);
+        for (k, p) in road.points.iter().enumerate() {
+            let other = road.points[if k == last { k.saturating_sub(1) } else { k + 1 }];
+            let dir = Vec3::new((other[0] - p[0]) as f32, (other[1] - p[1]) as f32, 0.0).normalize_or(Vec3::X);
+            let e = meets.entry(key(*p)).or_insert((0, *p, 0.0, dir));
+            e.0 += if k == 0 || k == last { 1 } else { 2 };
+            e.2 = e.2.max(road.width as f32);
+            e.3 = dir;
+        }
+    }
+    let corner_at = |p: [f64; 2]| {
+        let (kx, ky) = key(p);
+        let mut best: Option<f32> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(&(n, q, width, _)) = meets.get(&(kx + dx, ky + dy)) {
+                    if n >= 3 && (q[0] - p[0]).hypot(q[1] - p[1]) < 2.5 {
+                        best = Some(best.unwrap_or(0.0).max(width));
+                    }
+                }
+            }
+        }
+        best
+    };
+    let corners = meets.values().filter(|m| m.0 >= 3).count();
+    let mut white = MeshData::default();
+    let mut yellow = MeshData::default();
+    let origin = roads.first().and_then(|r| r.points.first()).map(|p| Vec3::new(p[0] as f32, p[1] as f32, 0.0)).unwrap_or(Vec3::ZERO);
+    // a flat painted strip on the blacktop from along `a` to `b`, `across` from the middle, `wide` wide
+    let strip = |mesh: &mut MeshData, path: &dyn Fn(f32) -> (Vec3, Vec3), a: f32, b: f32, across: f32, wide: f32| {
+        if b - a < 0.05 {
+            return;
+        }
+        let n = ((b - a) / 4.0).ceil().max(1.0) as usize;
+        let first = mesh.vertices.len() as u32;
+        for k in 0..=n {
+            let t = a + (b - a) * k as f32 / n as f32;
+            let (c, side) = path(t);
+            for o in [across - wide * 0.5, across + wide * 0.5] {
+                let p = c + side * o;
+                let z = gz(p.x, p.y) + 0.126;
+                mesh.vertices.push(Vertex { pos: (Vec3::new(p.x, p.y, z) - origin).to_array(), normal: [0.0, 0.0, 1.0], uv: [o, t * 0.25] });
+            }
+        }
+        for k in 0..n as u32 {
+            // facing up (the second of each pair is on the street's left)
+            let i = first + k * 2;
+            mesh.indices.extend([i, i + 3, i + 1, i, i + 2, i + 3]);
+        }
+    };
+    for road in roads {
+        if road.points.len() < 2 {
+            continue;
+        }
+        let avenue = road.width > 12.0;
+        let half = road.width as f32 * 0.5;
+        // the road as a path: along -> (middle, left)
+        let pts: Vec<Vec3> = road.points.iter().map(|p| Vec3::new(p[0] as f32, p[1] as f32, 0.0)).collect();
+        let mut at = vec![0.0f32];
+        for k in 1..pts.len() {
+            at.push(at[k - 1] + (pts[k] - pts[k - 1]).length());
+        }
+        let total = *at.last().unwrap_or(&0.0);
+        if total < 2.0 {
+            continue;
+        }
+        let path = |t: f32| {
+            let t = t.clamp(0.0, total);
+            let k = at.iter().rposition(|&s| s <= t).unwrap_or(0).min(pts.len() - 2);
+            let seg = (pts[k + 1] - pts[k]).length().max(1e-3);
+            let dir = (pts[k + 1] - pts[k]) / seg;
+            (pts[k] + dir * (t - at[k]), Vec3::new(-dir.y, dir.x, 0.0))
+        };
+        // the corners on this street: where along it, and how wide the street crossing it is
+        let mut stops: Vec<(f32, f32)> = vec![];
+        for (k, p) in road.points.iter().enumerate() {
+            if let Some(cross) = corner_at(*p) {
+                stops.push((at[k], cross));
+            }
+        }
+        // the painted stretches: clear of each corner by half the crossing street, a 10 ft crosswalk and 4 ft
+        let clear = |cross: f32| cross * 0.5 + 0.5 + 3.0 + 1.2;
+        let mut runs: Vec<(f32, f32)> = vec![(0.0, total)];
+        for &(s, cross) in &stops {
+            let (lo, hi) = (s - clear(cross), s + clear(cross));
+            runs = runs.into_iter().flat_map(|(a, b)| {
+                let mut out = vec![];
+                if lo > a {
+                    out.push((a, lo.min(b)));
+                }
+                if hi < b {
+                    out.push((hi.max(a), b));
+                }
+                out
+            }).filter(|(a, b)| b > a).collect();
+        }
+        for &(a, b) in &runs {
+            // the edge lines
+            for side in [-1.0f32, 1.0] {
+                strip(&mut white, &path, a, b, side * (half - 0.35), 0.12);
+            }
+            if avenue {
+                strip(&mut yellow, &path, a, b, -0.12, 0.1);
+                strip(&mut yellow, &path, a, b, 0.12, 0.1);
+            } else {
+                let mut t = a + 1.0;
+                while t < b {
+                    strip(&mut yellow, &path, t, (t + 3.05).min(b), 0.0, 0.1);
+                    t += 12.2;
+                }
+            }
+        }
+        // each corner's crosswalk (bars along the street, 2 ft wide, 2 ft apart) and stop bar on the near lane
+        for &(s, cross) in &stops {
+            for dir in [-1.0f32, 1.0] {
+                let inner = s + dir * (cross * 0.5 + 0.5);
+                let outer = inner + dir * 3.0;
+                if outer < 0.0 || outer > total {
+                    continue;
+                }
+                let (a, b) = if dir > 0.0 { (inner, outer) } else { (outer, inner) };
+                let mut o = -half + 0.6;
+                while o + 0.6 <= half - 0.4 {
+                    strip(&mut white, &path, a, b, o + 0.3, 0.6);
+                    o += 1.2;
+                }
+                // the stop bar: on the lane coming to the corner (traffic keeps right)
+                let bar = outer + dir * 0.9;
+                let (a, b) = if dir > 0.0 { (bar, bar + 0.45) } else { (bar - 0.45, bar) };
+                let lane = if dir > 0.0 { half * 0.5 } else { -half * 0.5 };
+                strip(&mut white, &path, a, b, lane, half - 0.3);
+            }
+        }
+    }
+    for (mesh, name) in [(white, "RoadPaintWhite"), (yellow, "RoadPaintYellow")] {
+        if mesh.indices.is_empty() {
+            continue;
+        }
+        let mut m = o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material")));
+        m.sheltered = true;
+        match r.add_mesh(&mesh) {
+            Ok(id) => {
+                let e = w.spawn_named(name, Transform::at(origin));
+                w.insert(e, Model { mesh: id, material: m });
+            }
+            Err(e) => notes.push(format!("street paint: {e}")),
+        }
+    }
+    println!("IH: street paint: {corners} corners");
+    meets.values().filter(|m| m.0 >= 3).map(|m| (Vec3::new(m.1[0] as f32, m.1[1] as f32, gz(m.1[0] as f32, m.1[1] as f32)), m.3)).collect()
+}
+
 /// The towns drawn (C++ Towns::Update, all at once): each lot's lawn tilted to the ground, its building stood on the
 /// ground (a stone plinth under its low side) facing its street, and the streets (blacktop, curbs, sidewalks, an
 /// avenue's lines) laid on the ground in 30 ft pieces. Each model's copies are one instanced set: the parts seen far
 /// off (walls, roofs, glass) out to a mile, the rest to a third of one, the streets to 0.8 mile.
-fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, ground: Option<&GroundHeights>, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) -> Vec<(Vec3, Vec3)> {
     let Ok(table) = serde_json::from_str::<TownBuildings>(include_str!("../data/town_buildings.json")) else {
         notes.push("the town buildings' table couldn't be read".into());
-        return;
+        return Vec::new();
     };
     let gz = |x: f32, y: f32| ground.map(|g| g.at(x, y)).unwrap_or(0.0);
     // every copy of every (model, material), then one set each
@@ -1013,9 +1181,6 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
                 put(&format!("{base}Asphalt"), "TownStreet", tm, 1300.0);
                 put(&format!("{base}Curb"), "StationStoneTrim", tm, 1300.0);
                 put(&format!("{base}Walk"), "TownSidewalk", tm, 1300.0);
-                if avenue {
-                    put(&format!("{base}Paint"), "RoadPaintYellow", tm, 1300.0);
-                }
                 pieces += 1;
             }
         }
@@ -1047,6 +1212,10 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
         if material == "TownStreet" || material == "TownSidewalk" || material == "RoadPaintYellow" {
             m.sheltered = true;
         }
+        // fresh, dark blacktop under bright paint (the scan is a worn, sun-bleached grey)
+        if material == "TownStreet" {
+            m.color = [0.6, 0.6, 0.62, 1.0];
+        }
         for (part, local) in parts {
             let own = turn * local;
             for chunk in places.chunks(hearth_render::instancing::MAX_COPIES) {
@@ -1064,6 +1233,7 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
         None => w.insert_resource(MoreInstanced(sets)),
     }
     println!("IH: {} towns, {} lots, {buildings} buildings, {pieces} street pieces, {n} sets", plan.world.towns.len(), plan.world.lots.len());
+    street_marks(w, r, assets, plan, ground, notes, pictures)
 }
 
 // ---------------------------------------------------------------------------------------------------------- stations
@@ -2076,7 +2246,14 @@ fn step(w: &mut World) {
         let head = frame_at(&s.line, s.train.head_position()).0;
         let c = s.town_centres.iter().copied().min_by(|a, b| a.distance(head).total_cmp(&b.distance(head))).unwrap_or(head);
         let off = (c - head).truncate().normalize_or(Vec2::X).extend(0.0);
-        (c - off * 160.0 + Vec3::Z * 55.0, c + off * 120.0)
+        if s.street_view {
+            // at the street corner nearest the town's middle, from up a lamp post, looking along the street
+            // in the middle of the street 100 ft back from the corner, at a lamp's height, looking over the crossing
+            let (k, d) = s.corners.iter().copied().min_by(|a, b| a.0.distance(c).total_cmp(&b.0.distance(c))).unwrap_or((c, off));
+            (k + d * 30.0 + Vec3::Z * 5.0, k - d * 20.0 + Vec3::Z * 0.5)
+        } else {
+            (c - off * 160.0 + Vec3::Z * 55.0, c + off * 120.0)
+        }
     } else if let Some(along) = s.at_view {
         let (sp, sf) = frame_at(&s.line, along);
         (sp - sf.y_axis * 26.0 - sf.x_axis * 22.0 + Vec3::Z * 1.0, sp + sf.x_axis * 6.0 - Vec3::Z * 3.0)
