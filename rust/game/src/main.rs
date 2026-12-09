@@ -1060,6 +1060,10 @@ fn street_lights(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan
         w.insert(l, Model { mesh: lens_id, material: dark });
         let _ = w.set_parent(l, Some(e));
         lenses.push(l);
+        // the light it throws (given its Lamp at dusk): a pool on the street under the head
+        let glow = w.spawn_named("StreetLightGlow", Transform::at(Vec3::new(2.65, 0.0, height - 0.6)));
+        let _ = w.set_parent(glow, Some(e));
+        lenses.push(glow);
         count += 1;
     };
     for road in &plan.world.roads {
@@ -1147,6 +1151,10 @@ fn set_time(w: &mut World, sun: Entity, hour: f64, lamps_lit: &mut Option<bool>,
                 // high-pressure sodium: warm orange-white
                 m.material.emissive = if lit { [6.0, 3.6, 1.5] } else { [0.0; 3] };
                 m.material.color = if lit { [1.0, 0.85, 0.6, 1.0] } else { [0.55, 0.56, 0.55, 1.0] };
+            } else if lit {
+                w.insert(e, hearth_game::Lamp { color: [1.0, 0.72, 0.42], intensity: 40.0, range: 24.0, cone: None, shadows: false, size: 0.4, length: 0.0, width: 0.0 });
+            } else {
+                w.remove::<hearth_game::Lamp>(e);
             }
         }
     }
