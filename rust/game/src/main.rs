@@ -213,6 +213,8 @@ struct State {
     milepost_view: bool,
     /// A view from the road at the next crossing ahead.
     crossing_view: bool,
+    /// A view of the nearest station.
+    station_view: bool,
     camera: Entity,
     steam: Option<Entity>,
     bench: Option<Bench>,
@@ -301,6 +303,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     let signals = signals(w, r, &assets, &net, &railway, &mut notes, &mut pictures);
     signs(w, r, &assets, &net, &mut notes, &mut pictures);
     let crossings = crossings(w, r, &assets, &net, &mut notes, &mut pictures);
+    stations(w, r, &assets, &net, &mut notes, &mut pictures);
 
     let camera = w.spawn_named("Camera", Transform::default());
     w.insert(camera, View { far: 30000.0, near: 0.2, ..View::default() });
@@ -325,6 +328,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         signal_view: a.variant.split('-').any(|p| p == "signal"),
         milepost_view: a.variant.split('-').any(|p| p == "milepost"),
         crossing_view: a.variant.split('-').any(|p| p == "crossing"),
+        station_view: a.variant.split('-').any(|p| p == "station"),
         camera,
         steam,
         bench: a.bench.then(|| Bench { warmup: a.warmup.min(a.frames / 4), frames: a.frames.max(60), times: Vec::new(), done: false, quit_at: None }),
@@ -552,6 +556,62 @@ fn signs(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, not
         posts += 1;
     }
     println!("IH: {boards} speed boards, {posts} mileposts");
+}
+
+// ---------------------------------------------------------------------------------------------------------- stations
+
+/// The main line's stations (C++ LayStations; the city lines' come with those lines): a low platform of pavers along
+/// the track, in 30 ft pieces, and the depot behind it with its name board facing the track. In a station's frame x
+/// runs along the line (turned round when it stands on the right), y to the left, z up from the rail tops.
+fn stations(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, notes: &mut Vec<String>, pictures: &mut o3de::Pictures) {
+    let main = net.main();
+    let model = |name: &str| assets.join("Models").join("Stations").join(name).join(format!("{name}.fbx"));
+    let mut mats: std::collections::HashMap<String, Material> = std::collections::HashMap::new();
+    let mut mat = |r: &mut Renderer, pictures: &mut o3de::Pictures, name: &str| *mats.entry(name.to_string()).or_insert_with(|| o3de::material(r, pictures, &assets.join("Materials").join(format!("{name}.material"))));
+    let frame_on = |s: f64, back: bool| {
+        let p = main.at(s.clamp(0.0, main.length()));
+        let mut f = Vec3::new(p.forward.x as f32, p.forward.y as f32, 0.0).normalize_or(Vec3::X);
+        if back {
+            f = -f;
+        }
+        frame_of(f, Vec3::Z, Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32))
+    };
+    const HOUSE_PARTS: [&str; 14] = ["Stone", "StoneTrim", "Trim", "Brick", "Plaster", "WindowPaint", "GlassClear", "Wood", "Iron", "FloorWood", "Ceiling", "Light", "Slate", "Marble"];
+    let mut count = 0;
+    for st in ih_sim::world_data::stations().iter().filter(|st| st.line < 0) {
+        let back = st.side < 0;
+        let union = st.building != 0 && (st.kind == 3 || st.name.contains("Union Station"));
+        let big = union && st.building == 1;
+        let pieces = ((st.length / 10.0).round() as i32).max(2);
+        let first = st.along - pieces as f64 * 5.0;
+        let (pavers, coping, yellow) = (mat(r, pictures, "PlatformPavers"), mat(r, pictures, "PlatformCoping"), mat(r, pictures, "PlatformYellow"));
+        for k in 0..pieces {
+            let s = if back { first + (k + 1) as f64 * 10.0 } else { first + k as f64 * 10.0 };
+            let tm = frame_on(s, back);
+            place_model(w, r, &model("LowSlab"), pavers, tm, notes);
+            place_model(w, r, &model("LowCurb"), coping, tm, notes);
+            place_model(w, r, &model("LowEdge"), yellow, tm, notes);
+        }
+        if st.building != 0 {
+            let mid = frame_on(st.along, back);
+            let base = if big { "UnionStation" } else { "StationHouse" };
+            for part in HOUSE_PARTS {
+                if !big && part == "Marble" {
+                    continue;
+                }
+                let m = mat(r, pictures, &format!("Station{part}"));
+                place_model(w, r, &model(&format!("{base}{part}")), m, mid, notes);
+            }
+            // its name board on the awning's fascia, facing the track
+            let sign = mid * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.25 + 3.0));
+            let board = mat(r, pictures, &format!("StationName_{}", st.board));
+            let trim = mat(r, pictures, "StationTrim");
+            place_model(w, r, &model("NameBoardHouse"), board, sign, notes);
+            place_model(w, r, &model("NameBoardHouseBack"), trim, sign, notes);
+        }
+        count += 1;
+    }
+    println!("IH: {count} stations on the main line");
 }
 
 // --------------------------------------------------------------------------------------------------------- crossings
@@ -1403,7 +1463,14 @@ fn step(w: &mut World) {
     let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
     let next_mile = ((s.train.head_position() + 60.0) / 1609.344).ceil() * 1609.344;
     let next_crossing = s.crossings.views.iter().map(|v| v.station).filter(|&m| m > s.train.head_position() + 30.0).fold(f64::MAX, f64::min);
-    let (eye, target) = if s.crossing_view && next_crossing < f64::MAX {
+    let (eye, target) = if s.station_view {
+        // across the track from the nearest station on the main line, looking at its depot
+        let head = s.train.head_position();
+        let st = ih_sim::world_data::stations().iter().filter(|st| st.line < 0).min_by(|a, b| (a.along - head).abs().total_cmp(&(b.along - head).abs()));
+        let (along, side) = st.map(|st| (st.along, st.side as f32)).unwrap_or((head, 1.0));
+        let (sp, sf) = frame_at(&s.line, along);
+        (sp - sf.y_axis * side * 30.0 - sf.x_axis * 25.0 + Vec3::Z * 5.0, sp + sf.y_axis * side * 12.0 + Vec3::Z * 4.0)
+    } else if s.crossing_view && next_crossing < f64::MAX {
         // on the road 80 ft back from the crossing ahead, on the track's left, looking at it
         let (cp, cf) = frame_at(&s.line, next_crossing);
         (cp + cf.y_axis * 24.0 - cf.x_axis * 6.0 + Vec3::Z * 2.0, cp + Vec3::Z * 1.5)
