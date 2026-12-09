@@ -362,7 +362,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
 /// terrain, wearing the C++ game's ground colour from afar.
 /// The graded heights' file (the C++ game's heights, cut and filled for the railway: see grade). Its name changes
 /// with the grading's rules, so a new rule makes a new file.
-const GRADED: &str = "mountainline-graded-v5.png";
+const GRADED: &str = "mountainline-graded-v6.png";
 
 /// Grade the ground to what's built on it, as a railway's builders would (Dec 8, the owner: "100% real on everything,
 /// building must be on the ground, same for roads tracks everywhere"): every depot on a level pad cut and filled
@@ -507,6 +507,53 @@ fn grade(img: &mut image::ImageBuffer<image::Luma<u16>, Vec<u16>>, min: [f32; 2]
                     if made_by >= 0 && made_by != ti as i32 && h > to + 0.01 {
                         img.put_pixel(i as u32, j as u32, image::Luma([enc(to)]));
                     }
+                }
+            }
+        }
+    }
+    // the crossings' roads: the ground cut or filled to each road's profile under its blacktop and shoulders (4 ft
+    // each side), blending back over 30 ft, as a county grades a road (the C++ game's GroundPatch)
+    {
+        use ih_sim::world_data::{CROSSING_HEIGHTS, CROSSING_STEP};
+        let base = img.clone();
+        for c in ih_sim::world_data::crossings() {
+            if c.station <= 0.0 || c.station >= main.length() {
+                continue;
+            }
+            let p = main.at(c.station);
+            let f = Vec2::new(p.forward.x as f32, p.forward.y as f32).normalize_or(Vec2::X);
+            let nrm = Vec2::new(-f.y, f.x);
+            let origin = Vec2::new(p.position.x as f32, p.position.y as f32);
+            let road_z = |y: f32| {
+                let k = ((y as f64 + c.length) / CROSSING_STEP).clamp(0.0, (CROSSING_HEIGHTS - 1) as f64);
+                let i = (k as usize).min(CROSSING_HEIGHTS - 2);
+                (c.profile[i] + (c.profile[i + 1] - c.profile[i]) * (k - i as f64)) as f32
+            };
+            let (flat, blend) = (c.width as f32 * 0.5 + 1.2, 9.0);
+            let len = c.length as f32;
+            let (cu, cv) = to_px(origin.x, origin.y);
+            let r = ((len + blend) / px).ceil() as i64;
+            for j in (cv as i64 - r).max(0)..=(cv as i64 + r).min(n - 1) {
+                for i in (cu as i64 - r).max(0)..=(cu as i64 + r).min(n - 1) {
+                    let (x, y) = to_world(i, j);
+                    let d = Vec2::new(x, y) - origin;
+                    let (along_track, across) = (d.dot(f), d.dot(nrm));
+                    // the road runs along the track's normal; the part on the track (the panels) is the track's
+                    if across.abs() < 2.16 || across.abs() > len {
+                        continue;
+                    }
+                    let out = (along_track.abs() - flat).max(0.0);
+                    if out >= blend {
+                        continue;
+                    }
+                    let k = 1.0 - out / blend;
+                    let k = k * k * (3.0 - 2.0 * k);
+                    // and back to the ground at the road's far ends
+                    let end = ((len - across.abs()) / blend).clamp(0.0, 1.0);
+                    let k = k * end * end * (3.0 - 2.0 * end);
+                    let h = get(&base, i, j);
+                    let target = road_z(across) - 0.13;
+                    img.put_pixel(i as u32, j as u32, image::Luma([enc(h + (target - h) * k)]));
                 }
             }
         }
