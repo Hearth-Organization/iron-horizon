@@ -2470,11 +2470,21 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
         painter.text(c + vec2(0.0, 88.0 * k), Align2::CENTER_CENTER, set_txt, font(24.0), Color32::from_rgb(250, 190, 60));
         // back / stop / ahead
         let reverse = s.target < 0.0 || (s.target == 0.0 && s.train.speed() < -0.1);
-        for (i, (label, which)) in [("◀", -1), ("■", 0), ("▶", 1)].into_iter().enumerate() {
+        for (i, which) in [-1, 0, 1].into_iter().enumerate() {
             let r = Rect::from_center_size(pos2(c.x - outer - 120.0 * k, c.y - 70.0 * k + i as f32 * 70.0 * k), vec2(78.0, 60.0) * k);
             let lit = match which { -1 => reverse, 1 => !reverse && s.target > 0.0, _ => s.target == 0.0 };
             painter.rect_filled(r, 8.0 * k, if lit { if which == 0 { Color32::from_gray(110) } else { Color32::from_rgb(70, 180, 100) } } else { Color32::from_rgba_unmultiplied(60, 64, 70, 225) });
-            painter.text(r.center(), Align2::CENTER_CENTER, label, font(28.0), Color32::WHITE);
+            // drawn, not typed (the font has no arrows)
+            let (m, h) = (r.center(), 12.0 * k);
+            match which {
+                0 => {
+                    painter.rect_filled(Rect::from_center_size(m, vec2(h, h) * 1.7), 2.0 * k, Color32::WHITE);
+                }
+                d => {
+                    let d = d as f32;
+                    painter.add(egui::Shape::convex_polygon(vec![m + vec2(d * h, 0.0), m + vec2(-d * h * 0.8, -h), m + vec2(-d * h * 0.8, h)], Color32::WHITE, Stroke::NONE));
+                }
+            }
             if ui.interact(r, egui::Id::new(("ih-dir", i)), Sense::click()).clicked() {
                 s.play.auto = false;
                 let v = s.target.abs().max(if which == 0 { 0.0 } else { 5.0 * MPH });
@@ -2507,7 +2517,7 @@ fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
                 }
             }
         }
-        painter.text(pos2(screen.center().x, bar.top() - 10.0 * k), Align2::CENTER_BOTTOM, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(15.0), Color32::from_gray(200));
+        painter.text(pos2(screen.center().x, bar.top() - 10.0 * k), Align2::CENTER_BOTTOM, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(17.0), Color32::from_gray(235));
     }
     w.insert_resource(s);
 }
