@@ -629,15 +629,18 @@ fn lay_block(w: &mut World, ti: i32, bi: i32, bj: i32, zone: bool) {
         return;
     }
     // lots: a row facing the inner street and a row facing the outer, 7 a side, 100 ft deep
-    let half = 4.5; // half a street
+    // set back from each street by half its width (Front Street and Main Street are avenues: 50 ft, not 30)
+    let half_of = |avenue: bool| if avenue { 7.5 } else { 4.5 };
+    let (left_half, right_half) = (half_of(bi == 0 || bi == 1), half_of(bi == 0 || bi == -1));
     let n = 7;
-    let span = BLOCK - 2.0 * half;
+    let span = BLOCK - left_half - right_half;
     let sidef = side as f64;
     for row in 0..2 {
+        let half = if row == 0 { half_of(aj == 1) } else { half_of(false) };
         let v = if row == 0 { vin + sidef * (half + LOT_D / 2.0) } else { vout - sidef * (half + LOT_D / 2.0) };
         let face = if row == 0 { -sidef } else { sidef }; // which way across the front looks (to its street)
         for k in 0..n {
-            let u = u0 + half + span * (k as f64 + 0.5) / n as f64;
+            let u = u0 + left_half + span * (k as f64 + 0.5) / n as f64;
             let (x, y) = to_map(tx, ty, tangle, u, v);
             // where another town's lots already stand (towns grown into each other), none here
             if w.lots.iter().any(|o| o.town != ti && (o.x - x).abs() < 14.0 && (o.y - y).abs() < 14.0) {

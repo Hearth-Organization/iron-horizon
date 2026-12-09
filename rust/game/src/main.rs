@@ -218,6 +218,7 @@ struct State {
     /// A view of the nearest station, and over the nearest town.
     station_view: bool,
     street_view: bool,
+    from_above: bool,
     /// "atNNNN": from 85 ft right of the main line at NNNN m along, looking back at it
     at_view: Option<f64>,
     town_view: bool,
@@ -347,6 +348,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         crossing_view: a.variant.split('-').any(|p| p == "crossing"),
         station_view: a.variant.split('-').any(|p| p == "station"),
         street_view: a.variant.split('-').any(|p| p == "street"),
+        from_above: a.variant.split('-').any(|p| p == "above"),
         at_view: a.variant.split('-').find_map(|p| p.strip_prefix("at")?.parse().ok()),
         town_view: a.variant.split('-').any(|p| p == "town"),
         camera,
@@ -915,6 +917,14 @@ fn towns_plan(net: &TrackNetwork, ground: Option<&GroundHeights>) -> TownPlan {
     TownPlan { world, clearings }
 }
 
+/// A street's blacktop at `at`: its height in the middle (a few inches over the ground) and how it slopes across
+/// (rise per metre to the left), following the ground at its two edges.
+fn street_level(gz: &dyn Fn(f32, f32) -> f32, at: Vec3, left: Vec3, half: f32) -> (f32, f32) {
+    let (l, r) = (at + left * half, at - left * half);
+    let (zl, zr) = (gz(l.x, l.y), gz(r.x, r.y));
+    ((gz(at.x, at.y).max((zl + zr) * 0.5)) + 0.12, (zl - zr) / (2.0 * half))
+}
+
 /// The streets' paint, laid on the blacktop as US towns paint theirs: a dashed yellow centre line on a 30 ft street
 /// (10 ft dashes, 30 ft gaps), a double yellow one on an avenue, white edge lines a foot in from the curbs, and at every
 /// corner a white stop bar across the near lane and a zebra crosswalk across the street, the lines stopping short of
@@ -965,9 +975,9 @@ fn street_marks(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
             let t = a + (b - a) * k as f32 / n as f32;
             let (c, side) = path(t);
             for o in [across - wide * 0.5, across + wide * 0.5] {
-                let p = c + side * o;
-                let z = gz(p.x, p.y) + 0.126;
-                mesh.vertices.push(Vertex { pos: (Vec3::new(p.x, p.y, z) - origin).to_array(), normal: [0.0, 0.0, 1.0], uv: [o, t * 0.25] });
+                // on the banked blacktop, a hair over it
+                let p = c + side * o + Vec3::Z * 0.006;
+                mesh.vertices.push(Vertex { pos: (p - origin).to_array(), normal: [0.0, 0.0, 1.0], uv: [o, t * 0.25] });
             }
         }
         for k in 0..n as u32 {
@@ -997,7 +1007,10 @@ fn street_marks(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan,
             let k = at.iter().rposition(|&s| s <= t).unwrap_or(0).min(pts.len() - 2);
             let seg = (pts[k + 1] - pts[k]).length().max(1e-3);
             let dir = (pts[k + 1] - pts[k]) / seg;
-            (pts[k] + dir * (t - at[k]), Vec3::new(-dir.y, dir.x, 0.0))
+            let c = pts[k] + dir * (t - at[k]);
+            let left = Vec3::new(-dir.y, dir.x, 0.0);
+            let (z, slope) = street_level(&gz, c, left, half);
+            (Vec3::new(c.x, c.y, z), left + Vec3::Z * slope)
         };
         // the corners on this street: where along it, and how wide the street crossing it is
         let mut stops: Vec<(f32, f32)> = vec![];
@@ -1171,13 +1184,19 @@ fn draw_towns(w: &mut World, r: &mut Renderer, assets: &Path, plan: &TownPlan, g
             }
             let n = ((l / 10.0).ceil() as i32).max(1);
             let dir = (b - a) / l;
+            let left = Vec3::new(-dir.y, dir.x, 0.0);
+            let half = road.width as f32 * 0.5;
             for i in 0..n {
                 let mut p0 = a + dir * (l * i as f32 / n as f32);
                 let mut p1 = a + dir * (l * (i + 1) as f32 / n as f32);
-                p0.z = gz(p0.x, p0.y) + 0.12;
-                p1.z = gz(p1.x, p1.y) + 0.12;
+                // the blacktop banked to the ground across it (laid level across, a hillside came up through it)
+                let (z0, s0) = street_level(&gz, p0, left, half);
+                let (z1, s1) = street_level(&gz, p1, left, half);
+                p0.z = z0;
+                p1.z = z1;
                 let along = (p1 - p0).normalize_or(dir);
-                let tm = frame_of(along, Vec3::Z, p0 - along * 0.05) * Mat4::from_scale(Vec3::new(((p1 - p0).length() + 0.1) / 10.0, 1.0, 1.0));
+                let up = along.cross(left + Vec3::Z * ((s0 + s1) * 0.5)).normalize_or(Vec3::Z);
+                let tm = frame_of(along, up, p0 - along * 0.05) * Mat4::from_scale(Vec3::new(((p1 - p0).length() + 0.1) / 10.0, 1.0, 1.0));
                 put(&format!("{base}Asphalt"), "TownStreet", tm, 1300.0);
                 put(&format!("{base}Curb"), "StationStoneTrim", tm, 1300.0);
                 put(&format!("{base}Walk"), "TownSidewalk", tm, 1300.0);
@@ -2250,7 +2269,11 @@ fn step(w: &mut World) {
             // at the street corner nearest the town's middle, from up a lamp post, looking along the street
             // in the middle of the street 100 ft back from the corner, at a lamp's height, looking over the crossing
             let (k, d) = s.corners.iter().copied().min_by(|a, b| a.0.distance(c).total_cmp(&b.0.distance(c))).unwrap_or((c, off));
-            (k + d * 30.0 + Vec3::Z * 5.0, k - d * 20.0 + Vec3::Z * 0.5)
+            if s.from_above {
+                (k + d * 0.5 + Vec3::Z * 45.0, k)
+            } else {
+                (k + d * 30.0 + Vec3::Z * 5.0, k - d * 20.0 + Vec3::Z * 0.5)
+            }
         } else {
             (c - off * 160.0 + Vec3::Z * 55.0, c + off * 120.0)
         }
