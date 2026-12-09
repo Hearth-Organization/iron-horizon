@@ -336,8 +336,25 @@ impl TrackNetwork {
             if spec.points.len() < 2 {
                 continue;
             }
-            let track = TrackSpline::new(spec.points.clone(), 0.25);
             let mut spec = spec.clone();
+            // a station's team track runs beside the main line at its grade (laid level, the main climbing past it, it
+            // was 20 ft below it at its end, 15 ft away)
+            if spec.kind == 3 && spec.parent < 0 {
+                for q in spec.points.iter_mut() {
+                    let mut best = (f64::MAX, q.z);
+                    let mut d = spec.from - 60.0;
+                    while d <= spec.from + 500.0 {
+                        let p = net.main.at(if net.main.closed() { d } else { clamp(d, 0.0, net.main.length()) }).position;
+                        let dd = (p.x - q.x).powi(2) + (p.y - q.y).powi(2);
+                        if dd < best.0 {
+                            best = (dd, p.z);
+                        }
+                        d += 1.0;
+                    }
+                    q.z = best.1;
+                }
+            }
+            let track = TrackSpline::new(spec.points.clone(), 0.25);
             // where the switch is along the parent as this spline measures it: the nearest point to the spur's first
             // point near `from`
             let parent: Option<&TrackSpline> = if spec.parent < 0 {

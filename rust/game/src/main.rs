@@ -217,6 +217,8 @@ struct State {
     crossing_view: bool,
     /// A view of the nearest station, and over the nearest town.
     station_view: bool,
+    /// "atNNNN": from 85 ft right of the main line at NNNN m along, looking back at it
+    at_view: Option<f64>,
     town_view: bool,
     camera: Entity,
     steam: Option<Entity>,
@@ -288,17 +290,20 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
     w.insert(sun, SunLight { intensity: 5.0, ..SunLight::default() });
 
     println!("IH: test \"{}\"", a.variant);
+    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
     if !a.variant.contains("noground") {
-        notes.extend(ground(w, r, &a.project, &mut pictures));
+        notes.extend(ground(w, r, &a.project, &mut pictures, &net));
     }
     let line = TrackSpline::new(test_line_points(), 0.5);
     if !a.variant.contains("notrack") {
         notes.extend(track(w, r, &assets, &line, &mut pictures));
     }
     // the towns round the main line's depots (laid out now: the woods are cleared round each before they're planted)
-    let net = TrackNetwork::new(test_line_points(), &test_line_sidings(), &test_line_spurs());
     let ground_heights = GroundHeights::load(&a.project);
     let town_plan = towns_plan(&net, ground_heights.as_ref());
+    if let Some(g) = ground_heights.as_ref() {
+        notes.extend(walls(w, r, &assets, &net, g, &mut pictures));
+    }
     if a.trees && !a.variant.contains("notrees") {
         notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees"), &town_plan.clearings));
     }
@@ -337,6 +342,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         milepost_view: a.variant.split('-').any(|p| p == "milepost"),
         crossing_view: a.variant.split('-').any(|p| p == "crossing"),
         station_view: a.variant.split('-').any(|p| p == "station"),
+        at_view: a.variant.split('-').find_map(|p| p.strip_prefix("at")?.parse().ok()),
         town_view: a.variant.split('-').any(|p| p == "town"),
         camera,
         steam,
@@ -354,7 +360,161 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
 
 /// The mountain line's heightmap (Assets/Terrain/mountainline, made by Tools/make_heightmap.py) as the engine's
 /// terrain, wearing the C++ game's ground colour from afar.
-fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::Pictures) -> Vec<String> {
+/// The graded heights' file (the C++ game's heights, cut and filled for the railway: see grade). Its name changes
+/// with the grading's rules, so a new rule makes a new file.
+const GRADED: &str = "mountainline-graded-v5.png";
+
+/// Grade the ground to what's built on it, as a railway's builders would (Dec 8, the owner: "100% real on everything,
+/// building must be on the ground, same for roads tracks everywhere"): every depot on a level pad cut and filled
+/// round it, and every track's formation an embankment where the ground falls away beside it (the ballast's foot
+/// 4.9 m out, a 1 in 1.5 slope from there down to the ground). Bridges (the rails over 20 ft up) and tunnels are
+/// left alone.
+fn grade(img: &mut image::ImageBuffer<image::Luma<u16>, Vec<u16>>, min: [f32; 2], size: f32, lo: f32, hi: f32, net: &TrackNetwork, tunnels: &[[f64; 2]]) -> (usize, usize) {
+    let (n, _) = img.dimensions();
+    let n = n as i64;
+    let to_px = |x: f32, y: f32| (((x - min[0]) / size) * (n - 1) as f32, (1.0 - (y - min[1]) / size) * (n - 1) as f32);
+    let to_world = |i: i64, j: i64| (min[0] + i as f32 / (n - 1) as f32 * size, min[1] + (1.0 - j as f32 / (n - 1) as f32) * size);
+    let get = |img: &image::ImageBuffer<image::Luma<u16>, Vec<u16>>, i: i64, j: i64| lo + img.get_pixel(i as u32, j as u32).0[0] as f32 / 65535.0 * (hi - lo);
+    let enc = |h: f32| (((h - lo) / (hi - lo)).clamp(0.0, 1.0) * 65535.0).round() as u16;
+    let original = img.clone();
+    let ground_at = |x: f32, y: f32| {
+        let (u, v) = to_px(x, y);
+        let (i, j) = ((u.round() as i64).clamp(0, n - 1), (v.round() as i64).clamp(0, n - 1));
+        get(&original, i, j)
+    };
+    let px = size / (n - 1) as f32;
+    // the depots' pads: the building's footprint (12 to 56 ft back from the track, 86 ft along) and 6 ft round it
+    // at a foot below the rail tops, blending back to the ground over 40 ft
+    let main = net.main();
+    let mut pads = 0;
+    for st in ih_sim::world_data::stations().iter().filter(|st| st.line < 0 && st.building != 0) {
+        let p = main.at(st.along.clamp(0.0, main.length()));
+        let mut f = Vec2::new(p.forward.x as f32, p.forward.y as f32).normalize_or(Vec2::X);
+        if st.side < 0 {
+            f = -f;
+        }
+        let left = Vec2::new(-f.y, f.x);
+        let origin = Vec2::new(p.position.x as f32, p.position.y as f32);
+        let pad = p.position.z as f32 - 0.3;
+        let (x0, x1, y0, y1) = (-13.06 - 2.0, 13.06 + 2.0, 5.94, 17.06 + 2.0);
+        let blend = 12.0;
+        let reach = 30.0 + blend;
+        let (cu, cv) = to_px(origin.x, origin.y);
+        let r = (reach / px).ceil() as i64;
+        for j in (cv as i64 - r).max(0)..=(cv as i64 + r).min(n - 1) {
+            for i in (cu as i64 - r).max(0)..=(cu as i64 + r).min(n - 1) {
+                let (x, y) = to_world(i, j);
+                let d = Vec2::new(x, y) - origin;
+                let (lx, ly) = (d.dot(f), d.dot(left));
+                let out = (x0 - lx).max(lx - x1).max(0.0).hypot((y0 - ly).max(ly - y1).max(0.0));
+                if out >= blend || ly < 2.5 {
+                    continue;
+                }
+                let k = 1.0 - out / blend;
+                let k = k * k * (3.0 - 2.0 * k);
+                let h = get(img, i, j);
+                img.put_pixel(i as u32, j as u32, image::Luma([enc(h + (pad - h) * k)]));
+            }
+        }
+        pads += 1;
+    }
+    // the embankments: only ever filling (the cuttings are graded already)
+    let mut tracks: Vec<&TrackSpline> = vec![main];
+    for i in 0..net.spur_count() {
+        tracks.push(net.spur_track(i));
+    }
+    let mut filled = 0;
+    // which track's embankment each point's fill is (a track never trims its own)
+    // (kept only for the points touched, not the whole 4,096 x 4,096: a first run's memory)
+    let mut owner: std::collections::HashMap<i64, i32> = std::collections::HashMap::new();
+    // and the nearest track's bed under each point near the tracks: (distance, formation, track)
+    let mut core: std::collections::HashMap<i64, (f32, f32, i32)> = std::collections::HashMap::new();
+    for (ti, t) in tracks.iter().enumerate() {
+        let mut s = 0.0;
+        while s <= t.length() {
+            let p = t.at(s);
+            s += 2.0;
+            let (x, y, rail) = (p.position.x as f32, p.position.y as f32, p.position.z as f32);
+            let under = rail - ground_at(x, y);
+            // the main line: everything but its bridges' spans and its tunnels is on the ground (a bridge's high
+            // approaches are embankment); other tracks: up to 20 ft
+            let on_main = ti == 0;
+            let at = s - 2.0;
+            let spanned = on_main && ih_sim::world_data::bridges().bridges.iter().any(|b| at > b.from + 1.0 && at < b.to - 1.0);
+            let tunnel = on_main && tunnels.iter().any(|t| at > t[0] && at < t[1]);
+            if spanned || tunnel || under < -0.5 || under > if on_main { 40.0 } else { 6.0 } {
+                continue;
+            }
+            let formation = rail - 1.09;
+            let reach = (4.9 + under.max(1.0) * 1.5f32 + 3.0).min(70.0);
+            let (cu, cv) = to_px(x, y);
+            let r = (reach / px).ceil() as i64;
+            for j in (cv as i64 - r).max(0)..=(cv as i64 + r).min(n - 1) {
+                for i in (cu as i64 - r).max(0)..=(cu as i64 + r).min(n - 1) {
+                    let (wx, wy) = to_world(i, j);
+                    let d = (wx - x).hypot(wy - y);
+                    if d > reach {
+                        continue;
+                    }
+                    let target = if d <= 4.9 { formation } else { formation - (d - 4.9) / 1.5 };
+                    let c = core.entry(j * n + i).or_insert((f32::MAX, 0.0, -1));
+                    if d <= 4.9 + px && d < c.0 {
+                        *c = (d, formation, ti as i32);
+                    }
+                    let h = get(img, i, j);
+                    if target > h + 0.01 {
+                        img.put_pixel(i as u32, j as u32, image::Luma([enc(target)]));
+                        owner.insert(j * n + i, ti as i32);
+                        filled += 1;
+                    }
+                }
+            }
+        }
+    }
+    // and no fill over any track's own formation (where tracks at different heights pass near each other, one's
+    // embankment mustn't bury the other): our fill is cut back to each track's prism, the natural ground kept
+    for (ti, t) in tracks.iter().enumerate() {
+        let mut s = 0.0;
+        while s <= t.length() {
+            let p = t.at(s);
+            s += 2.0;
+            let (x, y, rail) = (p.position.x as f32, p.position.y as f32, p.position.z as f32);
+            // only tracks on the ground (a metro line's tunnel or a viaduct takes no ground of its own)
+            if !(-0.5..=6.0).contains(&(rail - ground_at(x, y))) {
+                continue;
+            }
+            let formation = rail - 1.09;
+            let reach = 12.0;
+            let (cu, cv) = to_px(x, y);
+            let r = (reach / px).ceil() as i64;
+            for j in (cv as i64 - r).max(0)..=(cv as i64 + r).min(n - 1) {
+                for i in (cu as i64 - r).max(0)..=(cu as i64 + r).min(n - 1) {
+                    let (wx, wy) = to_world(i, j);
+                    let d = (wx - x).hypot(wy - y);
+                    if d > reach {
+                        continue;
+                    }
+                    let h = get(img, i, j);
+                    let natural = get(&original, i, j);
+                    let cap = formation + (d - 4.9).max(0.0) / 1.5;
+                    let made_by = owner.get(&(j * n + i)).copied().unwrap_or(-1);
+                    // a point holding up another track's shoulder keeps that bed unless it's under this track's own
+                    // ballast (where a yard sits below a main on a grade there's a wall between them, not a missing
+                    // shoulder: the ground's points are 15 ft apart)
+                    let (_, cz, ct) = core.get(&(j * n + i)).copied().unwrap_or((f32::MAX, 0.0, -1));
+                    let keep = if ct >= 0 && ct != ti as i32 && d > 4.4 { cz } else { f32::MIN };
+                    let to = natural.max(cap).max(keep);
+                    if made_by >= 0 && made_by != ti as i32 && h > to + 0.01 {
+                        img.put_pixel(i as u32, j as u32, image::Luma([enc(to)]));
+                    }
+                }
+            }
+        }
+    }
+    (pads, filled)
+}
+
+fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::Pictures, net: &TrackNetwork) -> Vec<String> {
     let mut notes = Vec::new();
     let dir = project.join("Assets").join("Terrain").join("mountainline");
     let meta: serde_json::Value = match std::fs::read_to_string(dir.join("terrain.json")).ok().and_then(|t| serde_json::from_str(&t).ok()) {
@@ -378,9 +538,26 @@ fn ground(w: &mut World, r: &mut Renderer, project: &Path, pictures: &mut o3de::
             Err(e) => notes.push(format!("the heightmap couldn't be read: {e}")),
         }
     }
+    // graded for the railway (see grade): made once per grading's rules, kept beside the program
+    let graded = cache.join(GRADED);
+    if !graded.exists() {
+        match image::open(&png) {
+            Ok(img) => {
+                let mut img = img.into_luma16();
+                let tunnels: Vec<[f64; 2]> = meta["tunnels"].as_array().into_iter().flatten().filter_map(|t| Some([t[0].as_f64()?, t[1].as_f64()?])).collect();
+                let (pads, filled) = grade(&mut img, min, size, lo, hi, net, &tunnels);
+                println!("IH: graded the ground: {pads} depot pads, {filled} points of embankment");
+                if let Err(e) = img.save(&graded) {
+                    notes.push(format!("the graded heights couldn't be saved: {e}"));
+                }
+            }
+            Err(e) => notes.push(format!("the heights couldn't be read for grading: {e}")),
+        }
+    }
+    let heights = if graded.exists() { &graded } else { &png };
     // every point of the heights (4,096 a side, 15 ft apart): the cuts and fills the C++ game graded for the track
     // and the roads are only a few points wide, and lost at half that
-    let t = Terrain { size, spacing: size / 4096.0, height: hi - lo, heightmap: png.to_string_lossy().into_owned(), rock_slope: 90.0, ..Terrain::default() };
+    let t = Terrain { size, spacing: size / 4096.0, height: hi - lo, heightmap: heights.to_string_lossy().into_owned(), rock_slope: 90.0, ..Terrain::default() };
     let e = w.spawn_named("Ground", Transform::at(Vec3::new(min[0] + size * 0.5, min[1] + size * 0.5, lo)));
     w.insert(e, t);
     notes.extend(hearth_game::terrain::build(w, r, project));
@@ -903,7 +1080,9 @@ impl GroundHeights {
         let dir = project.join("Assets").join("Terrain").join("mountainline");
         let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("terrain.json")).ok()?).ok()?;
         let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
-        let img = image::open(project.join("rust").join("cache").join("mountainline-height16.png")).ok()?.into_luma16();
+        let cache = project.join("rust").join("cache");
+        let file = if cache.join(GRADED).exists() { cache.join(GRADED) } else { cache.join("mountainline-height16.png") };
+        let img = image::open(file).ok()?.into_luma16();
         Some(GroundHeights { img, min: [f(&meta["min"][0]), f(&meta["min"][1])], size: f(&meta["size"][0]), lo: f(&meta["height_min"]), hi: f(&meta["height_max"]) })
     }
 
@@ -918,6 +1097,99 @@ impl GroundHeights {
         let t = p(i, j) * (1.0 - fx) * (1.0 - fy) + p(i + 1, j) * fx * (1.0 - fy) + p(i, j + 1) * (1.0 - fx) * fy + p(i + 1, j + 1) * fx * fy;
         self.lo + t * (self.hi - self.lo)
     }
+}
+
+/// Concrete retaining walls where the main line's ballast would hang over a drop (a yard or a team track below a main
+/// on a grade, a bridge's approach): the ground's points are 15 ft apart, too far apart to hold a shoulder that steep.
+/// A coped wall under each shoulder, from the ballast's toe down into the ground below.
+fn walls(w: &mut World, r: &mut Renderer, assets: &Path, net: &TrackNetwork, g: &GroundHeights, pictures: &mut o3de::Pictures) -> Vec<String> {
+    let main = net.main();
+    let mat = o3de::material(r, pictures, &assets.join("Materials").join("BridgeConcrete.material"));
+    let bridges = &ih_sim::world_data::bridges().bridges;
+    let meta: Option<serde_json::Value> = std::fs::read_to_string(assets.join("Terrain").join("mountainline").join("terrain.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let tunnels: Vec<[f64; 2]> = meta.as_ref().and_then(|m| m["tunnels"].as_array().cloned()).unwrap_or_default().iter().filter_map(|t| Some([t[0].as_f64()?, t[1].as_f64()?])).collect();
+    let step = 2.0;
+    let (inner, outer) = (3.9f32, 5.0f32);
+    let mut total = 0.0;
+    let mut meshes = 0;
+    let mut notes = Vec::new();
+    for side in [1.0f32, -1.0] {
+        // the runs needing a wall: the ground 15 to 20 ft out more than 7 ft under the rail tops
+        let at = |s: f64| {
+            let p = main.at(s);
+            let f = Vec2::new(p.forward.x as f32, p.forward.y as f32).normalize_or(Vec2::X);
+            let out = Vec2::new(-f.y, f.x) * side;
+            (Vec3::new(p.position.x as f32, p.position.y as f32, p.position.z as f32), out)
+        };
+        let needs = |s: f64| {
+            if bridges.iter().any(|b| s > b.from - 1.0 && s < b.to + 1.0) || tunnels.iter().any(|t| s > t[0] && s < t[1]) {
+                return false;
+            }
+            let (c, out) = at(s);
+            let under = |d: f32| c.z - g.at(c.x + out.x * d, c.y + out.y * d);
+            c.z - g.at(c.x, c.y) < 3.0 && under(4.4).max(under(6.0)) > 2.2
+        };
+        let mut runs: Vec<(f64, f64)> = vec![];
+        let mut s = 0.0;
+        while s < main.length() {
+            if needs(s) {
+                match runs.last_mut() {
+                    Some(r) if s - r.1 <= 3.0 * step => r.1 = s,
+                    _ => runs.push((s, s)),
+                }
+            }
+            s += step;
+        }
+        for (a, b) in runs {
+            let (a, b) = ((a - 4.0).max(0.0), (b + 4.0).min(main.length()));
+            let mut mesh = MeshData::default();
+            let n = ((b - a) / step).ceil().max(1.0) as usize;
+            let mid = at((a + b) * 0.5).0;
+            for k in 0..=n {
+                let (c, out) = at(a + (b - a) * k as f64 / n as f64);
+                let top = c.z - 1.85;
+                let foot = |d: f32| g.at(c.x + out.x * d, c.y + out.y * d).min(top) - 0.6;
+                let o3 = Vec3::new(out.x, out.y, 0.0);
+                let p = |d: f32, z: f32| (Vec3::new(c.x, c.y, 0.0) + o3 * d + Vec3::Z * z - mid).to_array();
+                let along = (k as f64 * step) as f32 * 0.25;
+                // inner foot, inner top, outer top, outer foot (each corner twice: hard edges)
+                let ring = [
+                    (p(inner, foot(inner)), -o3, [along, 0.0]),
+                    (p(inner, top), -o3, [along, 0.5]),
+                    (p(inner, top), Vec3::Z, [along, 0.0]),
+                    (p(outer, top), Vec3::Z, [along, 0.3]),
+                    (p(outer, top), o3, [along, 0.0]),
+                    (p(outer, foot(outer)), o3, [along, (top - foot(outer)) * 0.25]),
+                ];
+                for (pos, normal, uv) in ring {
+                    mesh.vertices.push(Vertex { pos, normal: normal.to_array(), uv });
+                }
+            }
+            for k in 0..n as u32 {
+                let (i0, i1) = (k * 6, (k + 1) * 6);
+                for f in [0u32, 2, 4] {
+                    let (a0, a1, b0, b1) = (i0 + f, i0 + f + 1, i1 + f, i1 + f + 1);
+                    // facing out on the right of the line, so flipped on its left
+                    if side > 0.0 {
+                        mesh.indices.extend([a0, b0, b1, a0, b1, a1]);
+                    } else {
+                        mesh.indices.extend([a0, b1, b0, a0, a1, b1]);
+                    }
+                }
+            }
+            match r.add_mesh(&mesh) {
+                Ok(id) => {
+                    let e = w.spawn_named("RetainingWall", Transform::at(mid));
+                    w.insert(e, Model { mesh: id, material: mat });
+                    meshes += 1;
+                    total += b - a;
+                }
+                Err(err) => notes.push(format!("wall: {err}")),
+            }
+        }
+    }
+    println!("IH: {meshes} retaining walls, {total:.0} m");
+    notes
 }
 
 /// A crossing's live parts: where it is, how far out a train starts its warning, its lamps (left and right of each
@@ -1746,6 +2018,9 @@ fn step(w: &mut World) {
         let c = s.town_centres.iter().copied().min_by(|a, b| a.distance(head).total_cmp(&b.distance(head))).unwrap_or(head);
         let off = (c - head).truncate().normalize_or(Vec2::X).extend(0.0);
         (c - off * 160.0 + Vec3::Z * 55.0, c + off * 120.0)
+    } else if let Some(along) = s.at_view {
+        let (sp, sf) = frame_at(&s.line, along);
+        (sp - sf.y_axis * 26.0 - sf.x_axis * 22.0 + Vec3::Z * 1.0, sp + sf.x_axis * 6.0 - Vec3::Z * 3.0)
     } else if s.station_view {
         // across the track from the nearest station on the main line, looking at its depot
         let head = s.train.head_position();
