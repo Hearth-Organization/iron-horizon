@@ -256,6 +256,8 @@ struct Play {
     /// the trackside camera's post (where along the line), moved on ahead once the train is by
     trackside: Option<f64>,
     time_scale: u32,
+    /// the next signal ahead: where, and its aspect (0 clear, 1 approach, 2 stop)
+    next_signal: Option<(f64, u8)>,
 }
 
 // (no cab view until there is a proper inside of the cab: the owner, Dec 3)
@@ -383,7 +385,7 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         sound: None,
         target: if playing { 0.0 } else { CHASE_SPEED },
         playing,
-        play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None, time_scale: 1 },
+        play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None, time_scale: 1, next_signal: None },
         cars,
         moving,
         side: a.variant.split('-').any(|p| p == "side"),
@@ -2313,33 +2315,201 @@ fn step_sounds(w: &mut World, s: &mut State, dt: f64, whistle_key: bool) {
     }
 }
 
-/// The driving panel: speed, the speed set, the posted limit, the autopilot, where on the line, the next depot, and
-/// the keys.
+/// The driver's panel (the owner's pick, the Trains 2010-style "T4", iron-horizon/mockups/2026-12-03-driver-hud in
+/// hearth-workspace): the job and where you are (top left); the speed-limit sign (red when you're over it), the next
+/// signal and how far, and the next junction (top right); a round map, north up, 2 miles across the ring (bottom
+/// left); the speed dial with its ring to drag the speed you want, and back / stop / ahead (bottom right); and the
+/// driver's commands along the bottom.
+#[allow(deprecated)]
 fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
-    let Some(s) = w.resource::<State>() else { return };
+    use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke};
+    let Some(mut s) = w.remove_resource::<State>() else { return };
+    let screen = ui.ctx().content_rect();
+    let k = (screen.height() / 1440.0).clamp(0.5, 2.0);
+    let panel = Color32::from_rgba_unmultiplied(40, 44, 50, 215);
+    let dim = Color32::from_gray(170);
     let head = s.train.head_position();
-    let mph = s.train.speed().abs() / MPH;
-    let next = ih_sim::world_data::stations().iter().filter(|st| st.line < 0 && st.along > head + 20.0).min_by(|a, b| a.along.total_cmp(&b.along));
+    let mph = s.train.speed() / MPH;
     let miles = |m: f64| m / 1609.344;
-    let left = s.line.length() - head;
-    let over = mph > s.play.limit_mph + 2.0;
-    egui::Area::new(egui::Id::unique("ih-driving")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(18.0, -18.0)).show(ui.ctx(), |ui| {
-        egui::Frame::new().fill(egui::Color32::from_black_alpha(150)).corner_radius(8.0).inner_margin(12.0).show(ui, |ui| {
-            let big = egui::FontId::proportional(40.0);
-            let small = egui::FontId::proportional(15.0);
-            let colour = if over { egui::Color32::from_rgb(255, 120, 90) } else { egui::Color32::WHITE };
-            ui.label(egui::RichText::new(format!("{mph:.0} mph")).font(big).color(colour));
-            ui.label(egui::RichText::new(format!(
-                "Set {:.0} mph   Limit {:.0} mph   {}",
-                s.target / MPH,
-                s.play.limit_mph,
-                if s.play.auto { "Autopilot on" } else if s.play.brake > 0.0 { "Braking" } else { "" }
-            )).font(small.clone()).color(egui::Color32::WHITE));
-            let next = next.map(|st| format!("Next: {} in {:.1} mi", st.name, miles(st.along - head))).unwrap_or_else(|| "No more depots".into());
-            ui.label(egui::RichText::new(format!("Mile {:.1} of {:.1}   {}   ({:.1} mi to go)", miles(head), miles(s.line.length()), next, miles(left))).font(small.clone()).color(egui::Color32::from_gray(220)));
-            ui.label(egui::RichText::new(format!("W/S or arrows: speed   Space: brake   A: autopilot   H: whistle   T: time x{}   C: camera ({})", s.play.time_scale, CAMERAS[s.play.camera as usize])).font(egui::FontId::proportional(13.0)).color(egui::Color32::from_gray(180)));
-        });
-    });
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ih-t4")));
+    let font = |size: f32| FontId::proportional(size * k);
+
+    // top left: the job, the grade, the milepost
+    {
+        let grade = (s.line.at((head + 50.0).min(s.line.length())).position.z - s.line.at(head).position.z) / 50.0 * 100.0;
+        let job = if s.play.auto { "Job: Run your train to the end of the line (autopilot)".to_string() } else { "Job: Run your train to the end of the line".to_string() };
+        let r = Rect::from_min_size(pos2(32.0, 32.0) * k, vec2(560.0, 92.0) * k);
+        painter.rect_filled(r, 12.0 * k, panel);
+        painter.text(r.min + vec2(26.0, 20.0) * k, Align2::LEFT_TOP, job, font(24.0), Color32::WHITE);
+        let extra = if s.play.time_scale > 1 { format!("   Time x{}", s.play.time_scale) } else { String::new() };
+        painter.text(r.min + vec2(26.0, 56.0) * k, Align2::LEFT_TOP, format!("Grade {grade:+.1}%   Milepost {:.2}{extra}", miles(head)), font(20.0), dim);
+    }
+
+    // top right: limit, signal, junction
+    {
+        let col = Rect::from_min_size(pos2(screen.right() - 178.0 * k, 32.0 * k), vec2(146.0, 440.0) * k);
+        painter.rect_filled(col, 14.0 * k, panel);
+        let sign = Rect::from_center_size(pos2(col.center().x, col.top() + 82.0 * k), vec2(92.0, 116.0) * k);
+        let over = mph.abs() > s.play.limit_mph + 2.0;
+        painter.rect_filled(sign, 6.0 * k, if over { Color32::from_rgb(214, 48, 40) } else { Color32::WHITE });
+        painter.rect_stroke(sign.shrink(5.0 * k), 4.0 * k, Stroke::new(3.0 * k, if over { Color32::WHITE } else { Color32::BLACK }), egui::StrokeKind::Inside);
+        let ink = if over { Color32::WHITE } else { Color32::BLACK };
+        painter.text(sign.center_top() + vec2(0.0, 18.0 * k), Align2::CENTER_TOP, "SPEED\nLIMIT", font(13.0), ink);
+        painter.text(sign.center_bottom() - vec2(0.0, 14.0 * k), Align2::CENTER_BOTTOM, format!("{:.0}", s.play.limit_mph), font(44.0), ink);
+        let lamp_box = Rect::from_center_size(pos2(col.center().x, col.top() + 230.0 * k), vec2(46.0, 120.0) * k);
+        painter.rect_filled(lamp_box, 23.0 * k, Color32::from_gray(25));
+        let aspect = s.play.next_signal.map(|x| x.1);
+        for (i, on) in [Color32::from_rgb(80, 230, 120), Color32::from_rgb(250, 200, 60), Color32::from_rgb(240, 60, 50)].iter().enumerate() {
+            let c = pos2(lamp_box.center().x, lamp_box.top() + (22.0 + 38.0 * i as f32) * k);
+            painter.circle_filled(c, 14.0 * k, if aspect == Some(i as u8) { *on } else { Color32::from_gray(50) });
+        }
+        let sig = s.play.next_signal.map(|(m, _)| format!("{:.1} mi", miles(m - head))).unwrap_or_else(|| "none".into());
+        painter.text(pos2(col.center().x, col.top() + 318.0 * k), Align2::CENTER_CENTER, sig, font(20.0), Color32::WHITE);
+        // the next junction (a passing siding's switch) within two miles
+        let junction = (0..s.net.siding_count()).flat_map(|i| [s.net.siding(i).from, s.net.siding(i).to]).filter(|&m| m > head && m - head < 3218.0).fold(f64::MAX, f64::min);
+        let jb = Rect::from_center_size(pos2(col.center().x, col.top() + 386.0 * k), vec2(72.0, 72.0) * k);
+        painter.rect_filled(jb, 8.0 * k, Color32::from_gray(if junction < f64::MAX { 70 } else { 45 }));
+        let line_col = if junction < f64::MAX { Color32::WHITE } else { Color32::from_gray(110) };
+        painter.line_segment([jb.center_bottom() - vec2(0.0, 12.0 * k), jb.center_top() + vec2(0.0, 12.0 * k)], Stroke::new(4.0 * k, line_col));
+        painter.line_segment([jb.center() + vec2(0.0, 8.0 * k), jb.left_top() + vec2(16.0, 14.0) * k], Stroke::new(4.0 * k, line_col));
+        if junction < f64::MAX {
+            painter.text(jb.center_bottom() + vec2(0.0, 4.0 * k), Align2::CENTER_TOP, format!("{:.1} mi", miles(junction - head)), font(15.0), dim);
+        }
+    }
+
+    // bottom left: the round map, north up, a mile to the ring's inner circle
+    {
+        let c = pos2(232.0 * k, screen.bottom() - 232.0 * k);
+        let rad = 190.0 * k;
+        painter.circle_filled(c, rad, Color32::from_rgba_unmultiplied(28, 34, 30, 225));
+        painter.circle_stroke(c, rad, Stroke::new(8.0 * k, Color32::from_gray(150)));
+        for f in [0.33f32, 0.66] {
+            painter.circle_stroke(c, rad * f, Stroke::new(1.0 * k, Color32::from_rgba_unmultiplied(120, 140, 120, 90)));
+        }
+        let me = s.line.at(head).position;
+        let scale = rad / 3218.0 as f32; // the ring is 2 miles out
+        let to_map = |x: f64, y: f64| -> Pos2 { c + vec2((x - me.x) as f32 * scale, -((y - me.y) as f32) * scale) };
+        let mut pts = Vec::new();
+        let mut m = (head - 4000.0).max(0.0);
+        while m < (head + 4000.0).min(s.line.length()) {
+            let p = s.line.at(m).position;
+            let q = to_map(p.x, p.y);
+            if q.distance(c) < rad - 6.0 * k {
+                pts.push(q);
+            } else if pts.len() > 1 {
+                painter.add(egui::Shape::line(std::mem::take(&mut pts), Stroke::new(3.0 * k, Color32::from_gray(225))));
+            } else {
+                pts.clear();
+            }
+            m += 40.0;
+        }
+        if pts.len() > 1 {
+            painter.add(egui::Shape::line(pts, Stroke::new(3.0 * k, Color32::from_gray(225))));
+        }
+        for st in ih_sim::world_data::stations().iter().filter(|st| st.line < 0) {
+            let p = s.line.at(st.along).position;
+            let q = to_map(p.x, p.y);
+            if q.distance(c) < rad - 8.0 * k {
+                painter.circle_filled(q, 7.0 * k, Color32::from_rgb(90, 200, 110));
+            }
+        }
+        if let Some((m, a)) = s.play.next_signal {
+            let p = s.line.at(m).position;
+            let q = to_map(p.x, p.y);
+            if q.distance(c) < rad - 8.0 * k {
+                painter.circle_filled(q, 7.0 * k, [Color32::from_rgb(80, 150, 240), Color32::from_rgb(250, 200, 60), Color32::from_rgb(240, 60, 50)][a.min(2) as usize]);
+            }
+        }
+        // the train: a triangle pointing the way she's heading
+        let f = s.line.at(head).forward;
+        let d = vec2(f.x as f32, -(f.y as f32)).normalized();
+        let n = vec2(-d.y, d.x);
+        let tip = c + d * 18.0 * k;
+        painter.add(egui::Shape::convex_polygon(vec![tip, c - d * 10.0 * k + n * 11.0 * k, c - d * 10.0 * k - n * 11.0 * k], Color32::from_rgb(250, 170, 40), Stroke::NONE));
+        painter.text(c - vec2(0.0, rad - 26.0 * k), Align2::CENTER_CENTER, "N", font(20.0), Color32::from_gray(220));
+        painter.text(c + vec2(0.0, rad - 26.0 * k), Align2::CENTER_CENTER, "2 mi", font(17.0), dim);
+    }
+
+    // bottom right: the speed dial and its ring
+    {
+        let c = pos2(screen.right() - 290.0 * k, screen.bottom() - 285.0 * k);
+        let (outer, inner) = (200.0 * k, 150.0 * k);
+        let top = 70.0f64;
+        // 0 mph at the lower left, sweeping clockwise round the top to 70 at the lower right
+        let angle_of = |v: f64| -> f32 { (225.0 - 270.0 * (v / top).clamp(0.0, 1.0)) as f32 * std::f32::consts::PI / 180.0 };
+        let at = |a: f32, r: f32| c + vec2(a.cos(), -a.sin()) * r;
+        painter.circle_filled(c, outer + 14.0 * k, Color32::from_rgba_unmultiplied(70, 74, 80, 215));
+        painter.circle_filled(c, inner, Color32::from_rgb(30, 33, 38));
+        let arc = |from: f64, to: f64, col: Color32, width: f32| {
+            let n = 48;
+            let pts: Vec<Pos2> = (0..=n).map(|i| at(angle_of(from + (to - from) * i as f64 / n as f64), (outer + inner) * 0.5)).collect();
+            painter.add(egui::Shape::line(pts, Stroke::new(width, col)));
+        };
+        arc(0.0, top, Color32::from_gray(55), 34.0 * k);
+        arc(0.0, mph.abs().min(top), if mph.abs() > s.play.limit_mph + 2.0 { Color32::from_rgb(230, 80, 60) } else { Color32::from_rgb(76, 200, 110) }, 34.0 * k);
+        // the ring's handle at the speed set: drag it round to set the speed (that takes over from the autopilot)
+        let set = (s.target / MPH).abs();
+        let handle = at(angle_of(set), (outer + inner) * 0.5);
+        let ring = ui.interact(Rect::from_center_size(c, vec2(outer, outer) * 2.0), egui::Id::new("ih-dial"), Sense::click_and_drag());
+        if let Some(p) = ring.interact_pointer_pos().filter(|_| ring.dragged() || ring.clicked()) {
+            let d = p - c;
+            if d.length() > inner * 0.8 {
+                let mut a = (-d.y).atan2(d.x).to_degrees() as f64;
+                if a < -45.0 {
+                    a += 360.0;
+                }
+                let v = ((225.0 - a) / 270.0 * top).clamp(0.0, top);
+                s.target = v.round() * MPH * if s.target < 0.0 { -1.0 } else { 1.0 };
+                s.play.auto = false;
+            }
+        }
+        painter.circle_filled(handle, 19.0 * k, Color32::from_gray(235));
+        painter.text(c - vec2(0.0, 22.0 * k), Align2::CENTER_CENTER, format!("{:.0}", mph.abs()), font(92.0), Color32::WHITE);
+        painter.text(c + vec2(0.0, 48.0 * k), Align2::CENTER_CENTER, "MPH", font(24.0), dim);
+        let set_txt = if s.play.auto { format!("auto {set:.0}") } else { format!("set {set:.0}") };
+        painter.text(c + vec2(0.0, 88.0 * k), Align2::CENTER_CENTER, set_txt, font(24.0), Color32::from_rgb(250, 190, 60));
+        // back / stop / ahead
+        let reverse = s.target < 0.0 || (s.target == 0.0 && s.train.speed() < -0.1);
+        for (i, (label, which)) in [("◀", -1), ("■", 0), ("▶", 1)].into_iter().enumerate() {
+            let r = Rect::from_center_size(pos2(c.x - outer - 120.0 * k, c.y - 70.0 * k + i as f32 * 70.0 * k), vec2(78.0, 60.0) * k);
+            let lit = match which { -1 => reverse, 1 => !reverse && s.target > 0.0, _ => s.target == 0.0 };
+            painter.rect_filled(r, 8.0 * k, if lit { if which == 0 { Color32::from_gray(110) } else { Color32::from_rgb(70, 180, 100) } } else { Color32::from_rgba_unmultiplied(60, 64, 70, 225) });
+            painter.text(r.center(), Align2::CENTER_CENTER, label, font(28.0), Color32::WHITE);
+            if ui.interact(r, egui::Id::new(("ih-dir", i)), Sense::click()).clicked() {
+                s.play.auto = false;
+                let v = s.target.abs().max(if which == 0 { 0.0 } else { 5.0 * MPH });
+                s.target = match which { -1 => -v, 1 => v, _ => 0.0 };
+            }
+        }
+    }
+
+    // along the bottom: the driver's commands (those not built yet are greyed)
+    {
+        let names = ["Drive to", "Couple", "Decouple", "Drive via", "Wait", "Load", "Stop"];
+        let (bw, bh, gap) = (138.0 * k, 56.0 * k, 12.0 * k);
+        let total = names.len() as f32 * (bw + gap) + gap;
+        let bar = Rect::from_min_size(pos2(screen.center().x - total * 0.5, screen.bottom() - bh - 40.0 * k), vec2(total, bh + 2.0 * gap));
+        painter.rect_filled(bar, 10.0 * k, panel);
+        for (i, name) in names.iter().enumerate() {
+            let r = Rect::from_min_size(pos2(bar.left() + gap + i as f32 * (bw + gap), bar.top() + gap), vec2(bw, bh));
+            let works = matches!(*name, "Drive to" | "Stop" | "Wait");
+            let on = (*name == "Drive to" && s.play.auto) || (*name == "Stop" && !s.play.auto && s.target == 0.0);
+            painter.rect_filled(r, 7.0 * k, if on { Color32::from_rgb(40, 44, 50) } else { Color32::from_rgba_unmultiplied(58, 62, 68, 235) });
+            painter.text(r.center(), Align2::CENTER_CENTER, *name, font(22.0), if works { Color32::WHITE } else { Color32::from_gray(120) });
+            let resp = ui.interact(r, egui::Id::new(("ih-cmd", i)), Sense::click());
+            if resp.clicked() && works {
+                match *name {
+                    "Drive to" => s.play.auto = true,
+                    _ => {
+                        s.play.auto = false;
+                        s.target = 0.0;
+                    }
+                }
+            }
+        }
+        painter.text(pos2(screen.center().x, bar.top() - 10.0 * k), Align2::CENTER_BOTTOM, "W/S speed   Space brake   A autopilot   H whistle   T time   C camera", font(15.0), Color32::from_gray(200));
+    }
+    w.insert_resource(s);
 }
 
 fn look_at(eye: Vec3, target: Vec3) -> Quat {
@@ -2482,6 +2652,12 @@ fn step(w: &mut World) {
         let moves = [Movement { train: &s.train, route: &s.net, westbound: false }];
         s.railway.update(&moves);
         let infos = s.railway.signals(&moves);
+        let head = s.train.head_position();
+        s.play.next_signal = s.signals.places.iter().zip(&infos).filter(|((m, west), _)| !*west && *m > head).min_by(|a, b| a.0 .0.total_cmp(&b.0 .0)).map(|((m, _), i)| (*m, match i.aspect {
+            Aspect::Clear => 0u8,
+            Aspect::Approach => 1,
+            Aspect::Stop => 2,
+        }));
         for (lamps, info) in s.signals.lamps.iter().zip(&infos) {
             let lit = match info.aspect {
                 Aspect::Clear => 0,
