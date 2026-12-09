@@ -162,6 +162,9 @@ fn main() {
     }
     let mut game = Game::new(TITLE);
     game.update.add("iron horizon", step);
+    if !a.bench || a.variant.split('-').any(|p| p == "play") {
+        game.add_ui("driving", driving_panel);
+    }
     // A resolution scale from the test's name ("s67": 67%); else full size.
     // (playing: 67%, the size that holds about 60 fps on the RTX 5070 with everything on)
     let scale = a.variant.split('-').find_map(|p| p.strip_prefix('s').and_then(|n| n.parse::<f32>().ok())).map(|n| n / 100.0).unwrap_or(if a.bench { 1.0 } else { 0.67 });
@@ -197,6 +200,9 @@ struct State {
     train: Train,
     driver: EasyDriver,
     target: f64,
+    /// driving it yourself (or the "play" test: the same, on autopilot)
+    playing: bool,
+    play: Play,
     /// each sim car's root entity
     cars: Vec<Entity>,
     /// Each car's wheels and trucks.
@@ -231,6 +237,22 @@ struct State {
     last_report: f64,
     frames_since: u32,
 }
+
+/// Driving it yourself: the speed you've set (W/S or the arrows, 5 mph a press, held to keep going), the train
+/// brake (Space), the autopilot that keeps to the posted speeds (A), and which camera (C).
+struct Play {
+    auto: bool,
+    brake: f64,
+    camera: u8,
+    zones: Vec<ih_sim::line_plan::SpeedZone>,
+    limit_mph: f64,
+    /// the trackside camera's post (where along the line), moved on ahead once the train is by
+    trackside: Option<f64>,
+}
+
+// (no cab view until there is a proper inside of the cab: the owner, Dec 3)
+const CAMERAS: [&str; 4] = ["Chase", "Beside the drivers", "Trackside", "From above"];
+const MPH: f64 = 0.44704;
 
 struct Bench {
     warmup: u64,
@@ -312,7 +334,17 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         notes.extend(forest(w, r, &assets, &mut pictures, a.variant.contains("neartrees"), &town_plan.clearings));
     }
     w.insert_resource(hearth_game::profile::Profile::default());
-    let (train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
+    let (mut train, cars, steam, moving) = consist(w, r, &assets, &line, a.cars, &mut notes, &mut pictures);
+    // playing: the whole drive, from the yard at the bottom of the line (level: the main climbs at 2% from the
+    // first mile, too steep to start a loaded train on), standing, to the end of the line
+    let playing = !a.bench || a.variant.split('-').any(|p| p == "play");
+    if playing {
+        let length: f64 = train.cars().iter().map(|c| c.spec.length).sum();
+        train.place_at((length + 40.0).min(line.length()));
+        train.set_speed(0.0);
+    }
+    let speed_plan = ih_sim::line_plan::test_line_plan(line.length(), &test_line_sidings());
+    let zones = ih_sim::line_plan::posted_speeds(&line, &speed_plan, false);
     // the railway's blocks and signals (the C++ BuildSignals: a signal each way at every block boundary)
     let railway = Railway::new(&net, 2400.0);
     let signals = signals(w, r, &assets, &net, &railway, ground_heights.as_ref(), &mut notes, &mut pictures);
@@ -335,7 +367,9 @@ fn setup(w: &mut World, r: &mut Renderer, a: &Args) -> Vec<String> {
         town_centres: town_plan.world.towns.iter().map(|t| Vec3::new(t.x as f32, t.y as f32, ground_heights.as_ref().map(|g| g.at(t.x as f32, t.y as f32)).unwrap_or(0.0))).collect(),
         train,
         driver: EasyDriver::new(),
-        target: CHASE_SPEED,
+        target: if playing { 0.0 } else { CHASE_SPEED },
+        playing,
+        play: Play { auto: true, brake: 0.0, camera: 0, zones, limit_mph: 0.0, trackside: None },
         cars,
         moving,
         side: a.variant.split('-').any(|p| p == "side"),
@@ -2152,6 +2186,35 @@ fn consist(w: &mut World, r: &mut Renderer, assets: &Path, line: &TrackSpline, c
 
 // ---------------------------------------------------------------------------------------------------------- each frame
 
+/// The driving panel: speed, the speed set, the posted limit, the autopilot, where on the line, the next depot, and
+/// the keys.
+fn driving_panel(ui: &mut egui::Ui, w: &mut World) {
+    let Some(s) = w.resource::<State>() else { return };
+    let head = s.train.head_position();
+    let mph = s.train.speed().abs() / MPH;
+    let next = ih_sim::world_data::stations().iter().filter(|st| st.line < 0 && st.along > head + 20.0).min_by(|a, b| a.along.total_cmp(&b.along));
+    let miles = |m: f64| m / 1609.344;
+    let left = s.line.length() - head;
+    let over = mph > s.play.limit_mph + 2.0;
+    egui::Area::new(egui::Id::unique("ih-driving")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(18.0, -18.0)).show(ui.ctx(), |ui| {
+        egui::Frame::new().fill(egui::Color32::from_black_alpha(150)).corner_radius(8.0).inner_margin(12.0).show(ui, |ui| {
+            let big = egui::FontId::proportional(40.0);
+            let small = egui::FontId::proportional(15.0);
+            let colour = if over { egui::Color32::from_rgb(255, 120, 90) } else { egui::Color32::WHITE };
+            ui.label(egui::RichText::new(format!("{mph:.0} mph")).font(big).color(colour));
+            ui.label(egui::RichText::new(format!(
+                "Set {:.0} mph   Limit {:.0} mph   {}",
+                s.target / MPH,
+                s.play.limit_mph,
+                if s.play.auto { "Autopilot on" } else if s.play.brake > 0.0 { "Braking" } else { "" }
+            )).font(small.clone()).color(egui::Color32::WHITE));
+            let next = next.map(|st| format!("Next: {} in {:.1} mi", st.name, miles(st.along - head))).unwrap_or_else(|| "No more depots".into());
+            ui.label(egui::RichText::new(format!("Mile {:.1} of {:.1}   {}   ({:.1} mi to go)", miles(head), miles(s.line.length()), next, miles(left))).font(small.clone()).color(egui::Color32::from_gray(220)));
+            ui.label(egui::RichText::new(format!("W/S or arrows: speed   Space: brake   A: autopilot   C: camera ({})", CAMERAS[s.play.camera as usize])).font(egui::FontId::proportional(13.0)).color(egui::Color32::from_gray(180)));
+        });
+    });
+}
+
 fn look_at(eye: Vec3, target: Vec3) -> Quat {
     // the camera looks along its +Y with +Z up
     let fwd = (target - eye).normalize_or(Vec3::Y);
@@ -2165,8 +2228,64 @@ fn step(w: &mut World) {
     let Some(mut s) = w.remove_resource::<State>() else { return };
     // the sim: the easy driver holds 40 mph; up to a tenth of a second a frame (a long frame doesn't run away)
     let sim_dt = (dt as f64).clamp(0.0, 0.1);
+    if s.playing {
+        use hearth_game::input::KeyCode;
+        use hearth_game::Control;
+        let head = s.train.head_position();
+        s.play.limit_mph = ih_sim::line_plan::zone_mph(&s.play.zones, head);
+        if let Some(input) = w.resource::<hearth_game::Input>() {
+            let held = |k: KeyCode| input.is_held(Control::Key(k));
+            let tap = |k: KeyCode| input.just_pressed(Control::Key(k));
+            let up = tap(KeyCode::KeyW) || tap(KeyCode::ArrowUp);
+            let down = tap(KeyCode::KeyS) || tap(KeyCode::ArrowDown);
+            if up || down {
+                s.play.auto = false;
+                let mph = (s.target / MPH / 5.0).round() * 5.0 + if up { 5.0 } else { -5.0 };
+                s.target = mph.clamp(0.0, 70.0) * MPH;
+            } else if !s.play.auto {
+                // held: on up (or down) 5 mph a second
+                let rate = 5.0 * MPH * sim_dt;
+                if held(KeyCode::KeyW) || held(KeyCode::ArrowUp) {
+                    s.target = (s.target + rate).min(70.0 * MPH);
+                }
+                if held(KeyCode::KeyS) || held(KeyCode::ArrowDown) {
+                    s.target = (s.target - rate).max(0.0);
+                }
+            }
+            s.play.brake = if held(KeyCode::Space) { 1.0 } else { 0.0 };
+            if s.play.brake > 0.0 {
+                s.target = 0.0;
+                s.play.auto = false;
+            }
+            if tap(KeyCode::KeyA) {
+                s.play.auto = !s.play.auto;
+            }
+            if tap(KeyCode::KeyC) {
+                s.play.camera = (s.play.camera + 1) % CAMERAS.len() as u8;
+                s.play.trackside = None;
+            }
+        }
+        if s.play.auto {
+            // the posted speed, slowing in time for the next lower one (the lowest over the next half mile)
+            let mut lowest = s.play.limit_mph;
+            let mut m = head;
+            while m < head + 800.0 {
+                lowest = lowest.min(ih_sim::line_plan::zone_mph(&s.play.zones, m));
+                m += 50.0;
+            }
+            s.target = lowest * MPH;
+            // and to a stand at the end of the line
+            if head > s.line.length() - 400.0 {
+                s.target = 0.0;
+            }
+        }
+    }
+    // standing with nothing set: the brakes held on (she'd roll back down a grade)
+    if s.playing && s.target < 0.2 && s.train.speed().abs() < 1.0 {
+        s.play.brake = s.play.brake.max(0.6);
+    }
     if sim_dt > 0.0 {
-        let c = s.driver.drive(&s.train, s.target, 0.0, sim_dt);
+        let c = s.driver.drive(&s.train, s.target, s.play.brake, sim_dt);
         s.train.step(&s.line, sim_dt, &c, &Weather::default());
     }
     // each car on the rails where the sim has it
@@ -2260,7 +2379,29 @@ fn step(w: &mut World) {
     let next_signal = s.signals.places.iter().filter(|(m, west)| !*west && *m > s.train.head_position() + 40.0).map(|(m, _)| *m).fold(f64::MAX, f64::min);
     let next_mile = ((s.train.head_position() + 60.0) / 1609.344).ceil() * 1609.344;
     let next_crossing = s.crossings.views.iter().map(|v| v.station).filter(|&m| m > s.train.head_position() + 30.0).fold(f64::MAX, f64::min);
-    let (eye, target) = if s.town_view && !s.town_centres.is_empty() {
+    // playing: the camera chosen with C
+    let head_now = s.train.head_position();
+    let play_cam = if s.playing {
+        match s.play.camera {
+            1 => Some((at + f.x_axis * 2.0 + f.y_axis * 9.0 + Vec3::Z * 2.2, at + f.x_axis * 1.0 + Vec3::Z * 1.4)),
+            2 => {
+                let post = match s.play.trackside {
+                    Some(p) if p > head_now - 120.0 => p,
+                    _ => head_now + 260.0,
+                };
+                s.play.trackside = Some(post);
+                let (pp, pf) = frame_at(&s.line, post.min(s.line.length()));
+                Some((pp - pf.y_axis * 14.0 + Vec3::Z * 2.5, at + Vec3::Z * 2.0))
+            }
+            3 => Some((at - f.x_axis * 90.0 + f.y_axis * 30.0 + Vec3::Z * 110.0, at + f.x_axis * 40.0)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let (eye, target) = if let Some(v) = play_cam {
+        v
+    } else if s.town_view && !s.town_centres.is_empty() {
         // over the nearest town, from 150 ft up and a block off its depot
         let head = frame_at(&s.line, s.train.head_position()).0;
         let c = s.town_centres.iter().copied().min_by(|a, b| a.distance(head).total_cmp(&b.distance(head))).unwrap_or(head);

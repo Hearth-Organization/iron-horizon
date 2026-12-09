@@ -12,6 +12,7 @@ name = "ironhorizon"
 path = "src/main.rs"
 
 [dependencies]
+egui = "0.37"
 ih-sim = { path = "../crates/ih-sim" }
 hearth-game = { path = "../../../hearth-engine/hearth-rust/hearth-game" }
 hearth-render = { path = "../../../hearth-engine/hearth-rust/hearth-render" }
